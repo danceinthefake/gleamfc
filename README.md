@@ -163,4 +163,4 @@ Version 0 is a draft. The markup syntax and the component model are not locked. 
 <a id="readme-license"></a>
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

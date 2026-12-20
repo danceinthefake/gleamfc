@@ -51,12 +51,13 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | Error mapping | Find each markup expression in both files with white space ignored. Map script lines by text. | Positions stay exact after `gleam format`, with no change to the Gleam compiler. |
 | Watch mode | Compare the files by content, each 300 milliseconds. | The standard library has no file events. A content check also finds two saves in the same second. |
 | Keyed lists | A key in parentheses at the end of the `{#each}` header, as in Svelte. It generates `keyed.fragment`. | A component with local state must keep its state when a list changes order. |
+| License | MIT. | Lustre and Svelte use MIT. It is short, and Hex accepts it. |
 | Hydration safety | Empty branches are `fragment([])`, and adjacent text is one text node. | `none()` and split text nodes do not match the server HTML. The browser test found both problems. |
 
 <a id="plan-open"></a>
 ## Open questions
 
-1. Which license does the project use for release? The repository uses Apache-2.0 for now.
+No question is open for version 0. The release in phase 9 needs a decision on where to host the repository.
 
 <a id="plan-proof"></a>
 ## Proof
