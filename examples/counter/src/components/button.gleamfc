@@ -1,0 +1,27 @@
+<!-- A stateless button. The parent gives the label and the message. -->
+<template args="label: String, on_press: msg">
+  <button class="button" on:click={on_press}>{label}</button>
+</template>
+
+<style>
+.button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #3b4a6b;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1c2540;
+  font: inherit;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: #e8edf7;
+}
+
+.button:focus-visible {
+  outline: 2px solid #2459c8;
+  outline-offset: 2px;
+}
+</style>

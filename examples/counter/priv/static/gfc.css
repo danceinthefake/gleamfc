@@ -1,0 +1,59 @@
+/* src/components/button.gleamfc */
+.button.gfc-components-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #3b4a6b;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1c2540;
+  font: inherit;
+  cursor: pointer;
+}
+.button:hover.gfc-components-button {
+  background: #e8edf7;
+}
+.button:focus-visible.gfc-components-button {
+  outline: 2px solid #2459c8;
+  outline-offset: 2px;
+}
+/* src/components/counter.gleamfc */
+.counter.gfc-components-counter {
+  max-width: 480px;
+  margin: 32px auto;
+  padding: 24px;
+  border-radius: 12px;
+  background: #f4f6fb;
+  color: #1c2540;
+  font-family: system-ui, sans-serif;
+}
+.row.gfc-components-counter {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.count.gfc-components-counter {
+  font-size: 24px;
+}
+.badge.gfc-components-counter {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #d6f5e3;
+  color: #0e5132;
+}
+.badge.warn.gfc-components-counter {
+  background: #fde2e1;
+  color: #7a1712;
+}
+.empty.gfc-components-counter {
+  color: #4a5573;
+}
+input.gfc-components-counter {
+  min-height: 44px;
+  margin-left: 8px;
+  padding: 0 8px;
+  border: 1px solid #3b4a6b;
+  border-radius: 8px;
+  font: inherit;
+}

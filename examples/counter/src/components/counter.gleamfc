@@ -1,0 +1,130 @@
+<script>
+import components/button
+import gleam/int
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import lustre/attribute
+
+pub type Model {
+  Model(count: Int, history: List(Int), draft: String, note: Option(String))
+}
+
+pub type Msg {
+  Increment
+  Decrement
+  Reset
+  DraftChanged(String)
+  NoteSaved
+}
+
+pub fn init(_flags) -> Model {
+  Model(count: 0, history: [], draft: "", note: None)
+}
+
+pub fn update(model: Model, msg: Msg) -> Model {
+  case msg {
+    Increment -> step(model, model.count + 1)
+    Decrement -> step(model, model.count - 1)
+    Reset -> step(model, 0)
+    DraftChanged(text) -> Model(..model, draft: text)
+    NoteSaved -> Model(..model, note: Some(model.draft), draft: "")
+  }
+}
+
+fn step(model: Model, count: Int) -> Model {
+  Model(..model, count:, history: [model.count, ..model.history])
+}
+</script>
+
+<template args="model: Model">
+  <section class="counter">
+    <h1>gfc counter</h1>
+    <p class="count" data-count="{int.to_string(model.count)}">
+      Count: {int.to_string(model.count)}
+    </p>
+
+    <div class="row">
+      <button.view label="-1" on_press={Decrement} />
+      <button.view label="+1" on_press={Increment} />
+      <button.view label="Reset" on_press={Reset} />
+    </div>
+
+    {#if model.count > 9}
+      <p class="badge">Double digits!</p>
+    {:else if model.count < 0}
+      <p class="badge warn">Below zero</p>
+    {/if}
+
+    <h2>History</h2>
+    {#if model.history == []}
+      <p class="empty">No clicks yet.</p>
+    {:else}
+      <ol>
+        {#each list.take(model.history, 5) as value, index}
+          <li>Step {int.to_string(index + 1)}: the count was {int.to_string(value)}</li>
+        {/each}
+      </ol>
+    {/if}
+
+    <h2>Note</h2>
+    <div class="row">
+      <label>
+        Text
+        <input {attribute.value(model.draft)} on:input={DraftChanged} />
+      </label>
+      <button.view label="Save" on_press={NoteSaved} />
+    </div>
+    {#case model.note}
+      {:is Some(note)} <p>Saved note: <strong>{note}</strong></p>
+      {:is None} <p class="empty">No note saved.</p>
+    {/case}
+  </section>
+</template>
+
+<style>
+.counter {
+  max-width: 480px;
+  margin: 32px auto;
+  padding: 24px;
+  border-radius: 12px;
+  background: #f4f6fb;
+  color: #1c2540;
+  font-family: system-ui, sans-serif;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.count {
+  font-size: 24px;
+}
+
+.badge {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #d6f5e3;
+  color: #0e5132;
+}
+
+.badge.warn {
+  background: #fde2e1;
+  color: #7a1712;
+}
+
+.empty {
+  color: #4a5573;
+}
+
+input {
+  min-height: 44px;
+  margin-left: 8px;
+  padding: 0 8px;
+  border: 1px solid #3b4a6b;
+  border-radius: 8px;
+  font: inherit;
+}
+</style>

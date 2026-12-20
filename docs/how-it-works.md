@@ -1,0 +1,164 @@
+# How gfc works
+
+<a id="how-problem"></a>
+## Problem
+
+Lustre is a front-end framework for Gleam. In Lustre, a view is a Gleam function that returns a tree of elements. A view for a real page is a deep tree of nested function calls. Its markup, its logic, and its styles are in different places.
+
+gfc (Gleam file components) is a community tool for Gleam. It gives you one file per component, with the markup in a template. The gfc compiler changes that file into a normal Gleam module, so the Gleam compiler and Lustre do all other work.
+
+<a id="how-concepts"></a>
+## Concepts
+
+Component file
+: A `.gleamfc` file. It has up to three blocks: `<script>`, `<template>`, and `<style>`. The [spec](spec.md#spec-file) gives the full rules.
+
+Generated module
+: The `.gleam` file that gfc writes next to the component file. You commit it with your code. Do not edit it.
+
+View function
+: The function `view` in the generated module. gfc makes it from the template. It returns a Lustre `Element`.
+
+Scope class
+: A class such as `gfc-components-button`. gfc adds it to each element of a component and to each CSS selector of that component. Thus, the styles of one component do not change other components.
+
+<a id="how-mechanism"></a>
+## Mechanism
+
+<a id="how-pipeline"></a>
+### The pipeline
+
+gfc is a source-to-source compiler. It does not replace the Gleam compiler. It runs before the Gleam compiler.
+
+```mermaid
+flowchart LR
+  A["button.gleamfc"] --> B["Block splitter<br/>(sfc.gleam)"]
+  B -- "script" --> E["Code generator<br/>(codegen.gleam)"]
+  B -- "template" --> C["Template parser<br/>(template.gleam)"]
+  C -- "node tree" --> E
+  B -- "style" --> D["CSS scoper<br/>(css.gleam)"]
+  E --> F["button.gleam"]
+  D --> G["priv/static/gfc.css"]
+  F --> H["gleam build"]
+  H --> I["JavaScript for the browser"]
+```
+
+1. The block splitter reads the file and finds the three blocks. It records the line and the column of each block, for error messages.
+2. The template parser changes the template text into a tree of nodes: elements, text, expressions, and control blocks.
+3. The code generator writes the module: a header, the imports, the script, and the view function. Then gfc formats the module with `gleam format`.
+4. The CSS scoper adds the scope class to each selector. gfc writes the CSS of all components to one file.
+5. `gleam build` compiles the generated modules with all other Gleam code.
+
+<a id="how-mapping"></a>
+### From a component file to a module
+
+Each block goes to a different place. The script goes into the module without changes. The template becomes the body of `view`. The style goes to the CSS file.
+
+```mermaid
+flowchart TB
+  subgraph source["counter.gleamfc"]
+    S1["&lt;script&gt;<br/>types, init, update"]
+    T1["&lt;template args=&quot;model: Model&quot;&gt;<br/>markup"]
+    Y1["&lt;style&gt;<br/>CSS"]
+  end
+  subgraph module["counter.gleam"]
+    H2["header comment"]
+    I2["imports that gfc needs"]
+    S2["script, unchanged"]
+    V2["pub fn view(model model: Model)"]
+  end
+  S1 --> S2
+  T1 --> V2
+  Y1 --> CSS["gfc.css<br/>.count.gfc-components-counter"]
+```
+
+This template:
+
+```html
+<template args="model: Model">
+  <p class="count">Count: {int.to_string(model.count)}</p>
+  <button.view label="+1" on_press={Increment} />
+</template>
+```
+
+gives this view function (shortened):
+
+```gleam
+pub fn view(model model: Model) {
+  gfc_element.fragment([
+    gfc_element.element(
+      "p",
+      [
+        gfc_attribute.attribute("class", "count"),
+        gfc_attribute.class("gfc-components-counter"),
+      ],
+      [
+        gfc_element.text("Count: "),
+        gfc_element.text(int.to_string(model.count)),
+      ],
+    ),
+    button.view(label: "+1", on_press: Increment),
+  ])
+}
+```
+
+<a id="how-runtime"></a>
+### At run time
+
+gfc adds no run-time library. The generated code calls Lustre only. A component file fits the Lustre model-view-update loop: the script defines `init` and `update`, and gfc makes `view`.
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant L as Lustre runtime
+  participant C as counter.gleam
+  L->>C: init(Nil)
+  C-->>L: Model(count: 0, ...)
+  L->>C: view(model)
+  C-->>L: Element tree
+  L->>U: Show the page
+  U->>L: Click "+1"
+  L->>C: update(model, Increment)
+  C-->>L: Model(count: 1, ...)
+  L->>C: view(model)
+  L->>U: Update the page
+```
+
+<a id="how-files"></a>
+### The source files
+
+| File | Job |
+| --- | --- |
+| `src/gfc.gleam` | The command line interface: `build`, `check`, and `help`. |
+| `src/gfc/compiler.gleam` | The pipeline for one file. It has no side effects. |
+| `src/gfc/sfc.gleam` | The block splitter. |
+| `src/gfc/template.gleam` | The template parser and the node tree. |
+| `src/gfc/codegen.gleam` | The code generator. |
+| `src/gfc/css.gleam` | The CSS scoper. |
+| `src/gfc/cursor.gleam` | The read position that the parsers share. |
+| `src/gfc/text.gleam` | Text helpers: splitting, escaping, and character references. |
+| `src/gfc/diagnostic.gleam` | Error messages with a line and a column. |
+| `src/gfc_ffi.mjs` | JavaScript code that runs `gleam format` and sets the exit code. |
+
+<a id="how-decisions"></a>
+### Design decisions
+
+1. **The script is not parsed.** gfc copies the script as text. Thus, each Gleam feature works in a script, and the Gleam compiler gives the type errors.
+2. **Imports are reused.** If the script imports `lustre/element`, the generated code uses the alias of the script. Otherwise, gfc adds an import with a `gfc_` alias, so that it cannot hide a name in your code.
+3. **Parameters get labels.** gfc adds a label to each view parameter. Thus, `<button.view label="Add" />` becomes the call `button.view(label: "Add")`.
+4. **The output is formatted.** gfc runs `gleam format --stdin` on each module. Thus, `gleam format --check` in your CI accepts the generated modules.
+5. **gfc never overwrites your code.** gfc writes a `.gleam` file only if the file does not exist or starts with the gfc header.
+
+<a id="how-proof"></a>
+## Proof
+
+These commands show that the pipeline works. Run them from the repository root.
+
+| Command | What it shows |
+| --- | --- |
+| `gleam test` | 36 unit tests for the splitter, the parser, the code generator, and the CSS scoper pass. |
+| `cd examples/counter && gleam run -m gfc -- build` | gfc compiles the two example components. |
+| `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
+| `cd examples/counter && gleam test` | The views render to the expected HTML. |
+| `cd examples/counter && gleam run -m gfc -- check` | The committed modules are current. |
+| `cd examples/counter && node browser_test.mjs` | In Chromium, the buttons, the input, and the scoped styles work. Start `python3 -m http.server 8000` first. |

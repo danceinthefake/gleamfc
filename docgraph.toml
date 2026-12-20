@@ -1,0 +1,18 @@
+# Node types for docgraph: each anchor ID starts with the prefix of its document.
+# Each document can link to a section of each other document.
+
+[nodes.readme]
+desc = "A section of README.md"
+rules = [{ dir = "to", targets = ["readme", "spec", "how", "plan"] }]
+
+[nodes.spec]
+desc = "A section of docs/spec.md"
+rules = [{ dir = "to", targets = ["spec", "how", "plan", "readme"] }]
+
+[nodes.how]
+desc = "A section of docs/how-it-works.md"
+rules = [{ dir = "to", targets = ["how", "spec", "plan", "readme"] }]
+
+[nodes.plan]
+desc = "A section of docs/plan.md"
+rules = [{ dir = "to", targets = ["plan", "spec", "how", "readme"] }]

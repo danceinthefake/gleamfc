@@ -1,0 +1,362 @@
+import gfc/codegen
+import gfc/compiler
+import gfc/css
+import gfc/diagnostic.{Diagnostic}
+import gfc/sfc
+import gfc/template.{
+  Call, Case, Code, Each, Element, Event, Expression, Flag, If, Literal, Render,
+  Spread, Text, Value,
+}
+import gfc/text
+import gleam/option.{None, Some}
+import gleam/string
+import gleeunit
+
+pub fn main() -> Nil {
+  gleeunit.main()
+}
+
+// BLOCK SPLITTER --------------------------------------------------------------
+
+pub fn splits_three_blocks_test() {
+  let source =
+    "<script>\nconst a = 1\n</script>\n\n<template args=\"x: Int\"><p /></template>\n<style global>p {}</style>\n"
+  let assert Ok(component) = sfc.parse(source)
+  let assert Some(script) = component.script
+  assert script.content == "\nconst a = 1\n"
+  assert script.line == 1
+  assert script.column == 9
+  let assert Some(template) = component.template
+  assert template.attributes == [#("args", "x: Int")]
+  assert template.line == 5
+  let assert Some(style) = component.style
+  assert style.attributes == [#("global", "")]
+}
+
+pub fn blocks_can_be_missing_and_in_any_order_test() {
+  let assert Ok(component) =
+    sfc.parse("<!-- c -->\n<style>a{}</style><template>x</template>")
+  assert component.script == None
+  assert option.is_some(component.template)
+}
+
+pub fn nested_template_elements_are_counted_test() {
+  let assert Ok(component) =
+    sfc.parse("<template><template><b/></template></template>")
+  let assert Some(block) = component.template
+  assert block.content == "<template><b/></template>"
+}
+
+pub fn crlf_is_normalized_test() {
+  let assert Ok(component) = sfc.parse("<script>\r\na\r\n</script>")
+  let assert Some(script) = component.script
+  assert script.content == "\na\n"
+}
+
+pub fn duplicate_block_is_an_error_test() {
+  let assert Error(Diagnostic(message:, line: 2, column: 1)) =
+    sfc.parse("<script></script>\n<script></script>")
+  assert string.contains(message, "more than one <script>")
+}
+
+pub fn stray_text_is_an_error_test() {
+  let assert Error(Diagnostic(line: 1, column: 1, ..)) = sfc.parse("hello")
+}
+
+pub fn missing_close_tag_is_an_error_test() {
+  let assert Error(Diagnostic(message:, ..)) = sfc.parse("<script>\nx")
+  assert string.contains(message, "</script>")
+}
+
+// TEMPLATE PARSER -------------------------------------------------------------
+
+fn parse(source: String) {
+  template.parse(source, 1, 1)
+}
+
+pub fn elements_and_attributes_test() {
+  let assert Ok(nodes) =
+    parse(
+      "<div class=\"a {b}\" id={c} hidden on:click={Go} {attribute.value(v)}><br></div>",
+    )
+  assert nodes
+    == [
+      Element(
+        "div",
+        [
+          Value("class", [Literal("a "), Code("b")]),
+          Value("id", [Code("c")]),
+          Flag("hidden"),
+          Event("click", "Go"),
+          Spread("attribute.value(v)"),
+        ],
+        [Element("br", [], [])],
+      ),
+    ]
+}
+
+pub fn text_whitespace_rules_test() {
+  let assert Ok(nodes) = parse("<p>\n  Count: {n}\n</p>\n<b>a</b> <i>b</i>")
+  assert nodes
+    == [
+      Element("p", [], [Text("Count: "), Expression("n")]),
+      Element("b", [], [Text("a")]),
+      Text(" "),
+      Element("i", [], [Text("b")]),
+    ]
+}
+
+pub fn pre_keeps_whitespace_test() {
+  let assert Ok([Element("pre", [], [Text(content)])]) =
+    parse("<pre>\n  a\n    b</pre>")
+  assert content == "\n  a\n    b"
+}
+
+pub fn entities_are_decoded_test() {
+  let assert Ok([Text(content)]) = parse("a &amp; b &lt; &#65;&#x42; &unknown;")
+  assert content == "a & b < AB &unknown;"
+}
+
+pub fn braces_in_strings_do_not_close_an_expression_test() {
+  let assert Ok([Expression(code)]) = parse("{string.join([\"}\", \"{\"], x)}")
+  assert code == "string.join([\"}\", \"{\"], x)"
+}
+
+pub fn if_chain_test() {
+  let assert Ok([If(branches, otherwise)]) =
+    parse("{#if a}<p>A</p>{:else if b}B{:else}{c}{/if}")
+  assert branches
+    == [#("a", [Element("p", [], [Text("A")])]), #("b", [Text("B")])]
+  assert otherwise == [Expression("c")]
+}
+
+pub fn each_with_index_test() {
+  let assert Ok([Each(items, pattern, index, body)]) =
+    parse("{#each list.take(xs, 3) as x, i} <li>{x}</li> {/each}")
+  assert items == "list.take(xs, 3)"
+  assert pattern == "x"
+  assert index == Some("i")
+  assert body == [Element("li", [], [Expression("x")])]
+}
+
+pub fn each_with_tuple_pattern_test() {
+  let assert Ok([Each(_, pattern, index, _)]) =
+    parse("{#each pairs as #(a, b)}{a}{/each}")
+  assert pattern == "#(a, b)"
+  assert index == None
+}
+
+pub fn case_block_test() {
+  let assert Ok([Case(subject, clauses)]) =
+    parse(
+      "{#case user}\n  {:is Some(u) if u.admin} <b>A</b>\n  {:is _} {@render none}\n{/case}",
+    )
+  assert subject == "user"
+  assert clauses
+    == [
+      #("Some(u) if u.admin", [Element("b", [], [Text("A")])]),
+      #("_", [Render("none")]),
+    ]
+}
+
+pub fn component_call_test() {
+  let assert Ok([Call(function, attributes, children)]) =
+    parse("<card.view title=\"Hi\" wide><p>x</p></card.view>")
+  assert function == "card.view"
+  assert attributes == [Value("title", [Literal("Hi")]), Flag("wide")]
+  assert children == [Element("p", [], [Text("x")])]
+}
+
+pub fn unclosed_element_reports_the_open_line_test() {
+  let assert Error(Diagnostic(message:, line: 3, ..)) =
+    parse("<div>\n<p>\n</div>")
+  assert string.contains(message, "Expected </p>")
+  assert string.contains(message, "on line 2")
+}
+
+pub fn uppercase_tag_is_an_error_test() {
+  let assert Error(Diagnostic(message:, ..)) = parse("<Button />")
+  assert string.contains(message, "module.view")
+}
+
+pub fn event_on_component_call_is_an_error_test() {
+  let assert Error(_) = parse("<button.view on:click={Go} />")
+}
+
+pub fn unquoted_value_is_an_error_test() {
+  let assert Error(Diagnostic(message:, ..)) = parse("<a href=x></a>")
+  assert string.contains(message, "quotes")
+}
+
+pub fn stray_closer_is_an_error_test() {
+  let assert Error(Diagnostic(message:, ..)) = parse("a{/if}")
+  assert string.contains(message, "{/if}")
+}
+
+// CODE GENERATOR --------------------------------------------------------------
+
+pub fn parameters_get_labels_test() {
+  assert codegen.parameters("model: Model") == "model model: Model"
+  assert codegen.parameters("label: String, on_press: msg,")
+    == "label label: String, on_press on_press: msg"
+  assert codegen.parameters("text label: String, _unused: Int, x")
+    == "text label: String, _unused: Int, x x"
+  assert codegen.parameters("") == ""
+}
+
+pub fn imports_are_found_with_aliases_test() {
+  let script =
+    "import gleam/int\nimport lustre/element.{\n  text,\n} as el\nimport lustre/event as ev\n"
+  assert codegen.imports(script)
+    == [
+      #("gleam/int", "int"),
+      #("lustre/element", "el"),
+      #("lustre/event", "ev"),
+    ]
+}
+
+pub fn module_reuses_script_imports_test() {
+  let assert Ok(nodes) = parse("<p on:click={Go}>Hi</p>")
+  let module =
+    codegen.module(
+      source_path: "src/a.gleamfc",
+      script: "import lustre/event as ev\n\npub type Msg {\n  Go\n}",
+      view: Some(codegen.View("", nodes)),
+      scope_class: None,
+    )
+  assert string.starts_with(module, codegen.header_prefix)
+  assert string.contains(module, "import lustre/element as gfc_element\n")
+  assert !string.contains(module, "import lustre/attribute")
+  assert !string.contains(module, "as gfc_event")
+  assert string.contains(module, "ev.on_click(Go)")
+  assert string.contains(module, "pub fn view() {")
+}
+
+pub fn group_rules_test() {
+  let generate = fn(source) {
+    let assert Ok(nodes) = parse(source)
+    codegen.module(
+      source_path: "x",
+      script: "",
+      view: Some(codegen.View("", nodes)),
+      scope_class: None,
+    )
+  }
+  assert string.contains(generate(""), "gfc_element.none()")
+  assert string.contains(generate("a{b}"), "gfc_element.fragment([")
+  assert string.contains(
+    generate("{#if c}x{/if}"),
+    "False -> gfc_element.none()",
+  )
+  assert string.contains(
+    generate("{#each xs as #(a, b)}{a}{/each}"),
+    "fn(gfc_item) {\ncase gfc_item {\n#(a, b) -> gfc_element.text(a)",
+  )
+  assert string.contains(
+    generate("<a href=\"/x?a={b}\" />"),
+    "gfc_attribute.attribute(\"href\", \"/x?a=\" <> { b })",
+  )
+  assert string.contains(
+    generate("<i on:scroll={decoder} />"),
+    "gfc_event.on(\"scroll\", decoder)",
+  )
+}
+
+pub fn scope_class_is_added_to_elements_only_test() {
+  let assert Ok(nodes) = parse("<p><x.view a=\"1\" /></p>")
+  let module =
+    codegen.module(
+      source_path: "x",
+      script: "",
+      view: Some(codegen.View("", nodes)),
+      scope_class: Some("gfc-x"),
+    )
+  assert string.contains(
+    module,
+    "gfc_attribute.class(\"gfc-x\")], [x.view(a: \"1\")]",
+  )
+}
+
+pub fn gleam_string_escapes_test() {
+  assert text.gleam_string("a\"b\\c\nd") == "\"a\\\"b\\\\c\\nd\""
+}
+
+// CSS SCOPER ------------------------------------------------------------------
+
+pub fn scopes_last_compound_selector_test() {
+  assert css.scope_selectors(".a .b, p > span", "s") == ".a .b.s, p > span.s"
+  assert css.scope_selectors("a:hover::after", "s") == "a:hover.s::after"
+  assert css.scope_selectors("a:before", "s") == "a.s:before"
+  assert css.scope_selectors("li:not(.x .y)", "s") == "li:not(.x .y).s"
+  assert css.scope_selectors(":global(body) .a", "s") == "body .a"
+  assert css.scope_selectors(".a\n  .b", "s") == ".a .b.s"
+}
+
+pub fn scopes_rules_in_media_but_not_keyframes_test() {
+  let scoped =
+    css.scope(
+      "/* c */ @media (min-width: 1px) { .a { color: red } } @keyframes k { from { opacity: 0 } }",
+      "s",
+    )
+  assert string.contains(scoped, "@media (min-width: 1px) {\n  .a.s {")
+  assert string.contains(scoped, "@keyframes k { from { opacity: 0 } }")
+  assert !string.contains(scoped, "/* c */")
+}
+
+// COMPILER --------------------------------------------------------------------
+
+pub fn compile_full_component_test() {
+  let source =
+    "<script>\nimport gleam/int\n</script>\n<template args=\"n: Int\"><p class=\"x\">{int.to_string(n)}</p></template>\n<style>.x { color: red; }</style>"
+  let assert Ok(output) =
+    compiler.compile(source:, path: "src/ui/num.gleamfc", module_name: "ui/num")
+  assert string.contains(output.module, "pub fn view(n n: Int) {")
+  assert string.contains(output.module, "gfc_attribute.class(\"gfc-ui-num\")")
+  assert output.css == Some(".x.gfc-ui-num {\n  color: red;\n}")
+}
+
+pub fn global_style_is_not_scoped_test() {
+  let assert Ok(output) =
+    compiler.compile(
+      source: "<template><p /></template><style global>p { margin: 0 }</style>",
+      path: "x",
+      module_name: "x",
+    )
+  assert output.css == Some("p { margin: 0 }")
+  assert !string.contains(output.module, "gfc-x")
+}
+
+pub fn script_must_not_define_view_test() {
+  let assert Error(Diagnostic(message:, line: 3, column: 1)) =
+    compiler.compile(
+      source: "<script>\nimport x\npub fn view() { 1 }\n</script>",
+      path: "x",
+      module_name: "x",
+    )
+  assert string.contains(message, "view")
+}
+
+pub fn unknown_block_attribute_is_an_error_test() {
+  let assert Error(Diagnostic(message:, ..)) =
+    compiler.compile(
+      source: "<template prop=\"x\"></template>",
+      path: "x",
+      module_name: "x",
+    )
+  assert string.contains(message, "prop")
+}
+
+pub fn other_script_language_is_an_error_test() {
+  let assert Error(_) =
+    compiler.compile(
+      source: "<script lang=\"ts\"></script>",
+      path: "x",
+      module_name: "x",
+    )
+}
+
+pub fn diagnostic_shows_source_line_test() {
+  let shown =
+    diagnostic.to_string(Diagnostic("bad", 2, 3), "a.gleamfc", "one\ntwo\n")
+  assert shown == "a.gleamfc:2:3: error: bad\n2 | two\n      ^"
+}

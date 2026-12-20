@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96" role="img" aria-labelledby="title">
+  <title id="title">gfc logo: one file with three layers</title>
+  <!-- The file: one page with a folded corner. -->
+  <path d="M12 8h44l20 20v56a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V12a4 4 0 0 1 4-4z" fill="#22304f"/>
+  <path d="M56 8v16a4 4 0 0 0 4 4h16z" fill="#4c5f8c"/>
+  <!-- The three layers: script, template, style. -->
+  <rect x="18" y="38" width="48" height="10" rx="3" fill="#2fb59a"/>
+  <rect x="18" y="54" width="40" height="10" rx="3" fill="#f2b441"/>
+  <rect x="18" y="70" width="30" height="10" rx="3" fill="#6fa8ff"/>
+  <text x="92" y="66" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="44" font-weight="700" fill="#22304f">gfc</text>
+</svg>

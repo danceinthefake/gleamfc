@@ -1,0 +1,64 @@
+// Opens the counter example in Chromium, clicks the buttons, and makes sure
+// that the page changes. Start a static server in this directory first:
+//   python3 -m http.server 8000
+import { chromium } from "playwright";
+
+const url = process.env.GFC_EXAMPLE_URL ?? "http://localhost:8000/";
+const browser = await chromium.launch();
+const page = await browser.newPage();
+const errors = [];
+page.on("pageerror", (error) => errors.push(error.message));
+
+function check(condition, message) {
+  if (!condition) {
+    console.error(`FAIL: ${message}`);
+    process.exitCode = 1;
+  } else {
+    console.log(`ok: ${message}`);
+  }
+}
+
+// Lustre renders on the next animation frame. Wait for the text to appear.
+async function shows(locator, text) {
+  try {
+    await locator.filter({ hasText: text }).first().waitFor({ timeout: 3000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+await page.goto(url);
+const count = page.locator(".count");
+await count.waitFor();
+check(await shows(count, "Count: 0"), "the count starts at 0");
+
+const plus = page.getByRole("button", { name: "+1" });
+for (let i = 0; i < 10; i++) await plus.click();
+check(await shows(count, "Count: 10"), "ten clicks give 10");
+check(await shows(page.locator(".badge"), "Double digits!"), "the badge shows at 10");
+check((await page.locator("li").count()) === 5, "the history shows 5 steps");
+
+await page.getByRole("button", { name: "Reset" }).click();
+await page.getByRole("button", { name: "-1" }).click();
+check(await shows(page.locator(".badge"), "Below zero"), "the warning shows below 0");
+
+await page.locator("input").fill("hello");
+await page.getByRole("button", { name: "Save" }).click();
+check(await shows(page.locator("p"), "Saved note: hello"), "the note is saved");
+await page.waitForFunction(() => document.querySelector("input").value === "");
+check((await page.locator("input").inputValue()) === "", "the input is cleared");
+
+const background = await page
+  .locator(".counter")
+  .evaluate((node) => getComputedStyle(node).backgroundColor);
+check(background === "rgb(244, 246, 251)", "the scoped style applies");
+
+const buttonClass = await plus.getAttribute("class");
+check(buttonClass === "button gfc-components-button", "the button has its scope class");
+
+if (process.env.GFC_SCREENSHOT) {
+  await page.screenshot({ path: process.env.GFC_SCREENSHOT, fullPage: true });
+}
+check(errors.length === 0, `no page errors ${errors.join("; ")}`);
+await browser.close();

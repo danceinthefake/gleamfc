@@ -1,0 +1,148 @@
+<p align="center"><img src="assets/logo.svg" alt="gfc logo" width="240"></p>
+
+# gfc
+
+gfc means Gleam file components. gfc is a community tool for Gleam. It lets you write a [Lustre](https://hexdocs.pm/lustre/) view as a single-file component: one `.gleamfc` file that holds a template, a Gleam script, and a style.
+
+The gfc compiler changes each `.gleamfc` file into a real `.gleam` module. Then the Gleam compiler compiles the module as usual. gfc is not part of the official Gleam project.
+
+<a id="readme-example"></a>
+## Example
+
+`src/components/button.gleamfc`:
+
+```html
+<template args="label: String, on_press: msg">
+  <button class="button" on:click={on_press}>{label}</button>
+</template>
+
+<style>
+.button { min-height: 44px; padding: 0 16px; border-radius: 8px; }
+</style>
+```
+
+`src/components/counter.gleamfc`:
+
+```html
+<script>
+import components/button
+import gleam/int
+
+pub type Msg {
+  Increment
+}
+
+pub fn init(_flags) -> Int {
+  0
+}
+
+pub fn update(count: Int, msg: Msg) -> Int {
+  case msg {
+    Increment -> count + 1
+  }
+}
+</script>
+
+<template args="count: Int">
+  <p>Count: {int.to_string(count)}</p>
+  {#if count > 9}
+    <p>Double digits!</p>
+  {/if}
+  <button.view label="+1" on_press={Increment} />
+</template>
+```
+
+`src/app.gleam` is ordinary Gleam:
+
+```gleam
+import components/counter
+import lustre
+
+pub fn main() {
+  let app = lustre.simple(counter.init, counter.update, counter.view)
+  let assert Ok(_) = lustre.start(app, "#app", Nil)
+  Nil
+}
+```
+
+<a id="readme-start"></a>
+## Quick start
+
+gfc runs on the JavaScript target with Node.js. You need Gleam 1.19 or later and Node.js.
+
+1. Add Lustre and gfc to your project. gfc is not on Hex yet. Use a path or a git dependency.
+
+   ```toml
+   [dependencies]
+   lustre = ">= 5.8.0 and < 6.0.0"
+
+   [dev_dependencies]
+   gfc = { path = "../gfc" }
+   ```
+
+2. Write `.gleamfc` files in `src`.
+3. Compile the component files:
+
+   ```sh
+   gleam run -m gfc -- build
+   ```
+
+4. Build your app as usual:
+
+   ```sh
+   gleam build
+   ```
+
+5. Link `priv/static/gfc.css` from your HTML page.
+
+Commit the generated `.gleam` files. In CI, run `gleam run -m gfc -- check` to make sure that they are current.
+
+<a id="readme-syntax"></a>
+## Template syntax
+
+| Syntax | Meaning |
+| --- | --- |
+| `{expr}` | Show a `String` as text. |
+| `<a href={url}>`, `<a class="x {y}">` | Dynamic attributes. |
+| `on:click={Msg}`, `on:input={Changed}` | Lustre event handlers. |
+| `<input {attribute.value(text)} />` | Spread one Lustre `Attribute`. |
+| `{#if c}...{:else if d}...{:else}...{/if}` | Conditions. |
+| `{#each items as item, index}...{/each}` | Lists. |
+| `{#case value}{:is Some(x)}...{:is None}...{/case}` | Gleam pattern matching. |
+| `{@render element}` | Insert an `Element`. |
+| `<button.view label="Add" />` | Call another component. |
+
+The [spec](docs/spec.md) gives the full rules.
+
+<a id="readme-docs"></a>
+## Documents
+
+| Document | Content |
+| --- | --- |
+| [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. Start here. |
+| [docs/spec.md](docs/spec.md) | The `.gleamfc` format, version 0. |
+| [docs/plan.md](docs/plan.md) | The phases, the decisions, and the open questions. |
+| [examples/counter](examples/counter) | A Lustre app with two components. |
+
+<a id="readme-development"></a>
+## Development
+
+```sh
+gleam test                                   # unit tests of the compiler
+cd examples/counter
+gleam run -m gfc -- build                    # compile the components
+gleam test                                   # render tests
+python3 -m http.server 8000                  # serve the example page
+```
+
+Then open <http://localhost:8000/>.
+
+<a id="readme-status"></a>
+## Status
+
+Version 0 is a draft. The template syntax and the component model are not locked. Editor support is a later step.
+
+<a id="readme-license"></a>
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
