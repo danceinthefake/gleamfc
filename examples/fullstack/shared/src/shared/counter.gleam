@@ -6,6 +6,7 @@ import lustre/element as gfc_element
 import lustre/event as gfc_event
 
 import gleam/int
+import shared/clicker
 import shared/state.{type Model, Decrement, Increment}
 
 pub fn view(model model: Model) {
@@ -22,10 +23,7 @@ pub fn view(model model: Model) {
           gfc_attribute.attribute("class", "count"),
           gfc_attribute.class("gfc-shared-counter"),
         ],
-        [
-          gfc_element.text("Count: "),
-          gfc_element.text(int.to_string(model.count)),
-        ],
+        [gfc_element.text("Count: " <> { int.to_string(model.count) })],
       ),
       gfc_element.element(
         "div",
@@ -62,8 +60,15 @@ pub fn view(model model: Model) {
             ],
             [gfc_element.text("Double digits!")],
           )
-        False -> gfc_element.none()
+        False -> gfc_element.fragment([])
       },
+      clicker.element(
+        [
+          gfc_attribute.attribute("start", "3"),
+          gfc_attribute.class("gfc-shared-counter"),
+        ],
+        [],
+      ),
     ],
   )
 }

@@ -7,6 +7,7 @@ import gfc/css
 import gfc/diagnostic.{type Diagnostic, Diagnostic}
 import gfc/sfc.{type Block}
 import gfc/template.{type Node}
+import gfc/text
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -42,13 +43,17 @@ pub fn compile(
       }
     _ -> None
   }
-  let module = codegen.module(source_path: path, script:, view:, scope_class:)
-  let style_css = case style, scope_class {
-    None, _ -> None
-    Some(block), None -> Some(css.unscoped(block.content))
-    Some(block), Some(class) -> Some(css.scope(block.content, class))
-  }
-  Ok(Output(module:, css: option.then(style_css, non_empty)))
+  let style_css =
+    case style, scope_class {
+      None, _ -> None
+      Some(block), None -> Some(css.unscoped(block.content))
+      Some(block), Some(class) -> Some(css.scope(block.content, class))
+    }
+    |> option.then(non_empty)
+  use stateful <- result.try(stateful(component.script, view, style_css))
+  let module =
+    codegen.module(source_path: path, script:, view:, scope_class:, stateful:)
+  Ok(Output(module:, css: style_css))
 }
 
 /// The scope class of a module, for example `gfc-ui-button`.
@@ -64,12 +69,18 @@ fn non_empty(text: String) -> Option(String) {
 }
 
 fn script(block: Option(Block)) -> Result(String, Diagnostic) {
-  use block <- result.try(check_attributes(block, "script", ["lang", "args"]))
+  use block <- result.try(
+    check_attributes(block, "script", ["lang", "args", "component"]),
+  )
   case block {
     None -> Ok("")
     Some(block) -> {
       use Nil <- result.try(check_lang(block))
-      use Nil <- result.try(check_no_view(block))
+      let reserved = case list.key_find(block.attributes, "component") {
+        Ok(_) -> ["view", ..component_names]
+        Error(Nil) -> ["view"]
+      }
+      use Nil <- result.try(check_reserved(block, reserved))
       Ok(block.content)
     }
   }
@@ -87,32 +98,118 @@ fn check_lang(block: Block) -> Result(Nil, Diagnostic) {
   }
 }
 
-fn check_no_view(block: Block) -> Result(Nil, Diagnostic) {
+/// The public names that gfc adds for a component with local state.
+const component_names = ["tag_name", "component", "register", "element"]
+
+/// Makes sure that the script does not define a name that gfc generates.
+fn check_reserved(
+  block: Block,
+  names: List(String),
+) -> Result(Nil, Diagnostic) {
   let found =
     block.content
     |> string.split("\n")
     |> list.index_map(fn(line, index) { #(line, index) })
-    |> list.find(fn(pair) {
-      let trimmed = string.trim_start(pair.0)
-      string.starts_with(trimmed, "pub fn view(")
-      || string.starts_with(trimmed, "fn view(")
+    |> list.find_map(fn(pair) {
+      list.find(names, defines(pair.0, _))
+      |> result.map(fn(name) { #(name, pair.0, pair.1) })
     })
-    |> result.map(fn(pair) {
-      let indent =
-        string.length(pair.0) - string.length(string.trim_start(pair.0))
-      let column = case pair.1 {
+  case found {
+    Error(Nil) -> Ok(Nil)
+    Ok(#(name, line, index)) -> {
+      let indent = string.length(line) - string.length(string.trim_start(line))
+      let column = case index {
         0 -> block.column + indent
         _ -> 1 + indent
       }
-      Diagnostic(
-        "The script must not define a function named view. gfc makes it from the markup.",
-        block.line + pair.1,
+      Error(Diagnostic(
+        "The script must not define "
+          <> name
+          <> ". gfc generates it for this file.",
+        block.line + index,
         column,
-      )
-    })
-  case found {
-    Ok(diagnostic) -> Error(diagnostic)
-    Error(Nil) -> Ok(Nil)
+      ))
+    }
+  }
+}
+
+/// True if a line of the script starts a function or a constant `name`.
+fn defines(line: String, name: String) -> Bool {
+  let trimmed = string.trim_start(line)
+  list.any(["pub fn ", "fn ", "pub const ", "const "], fn(prefix) {
+    let start = prefix <> name
+    string.starts_with(trimmed, start <> "(")
+    || string.starts_with(trimmed, start <> " ")
+    || string.starts_with(trimmed, start <> ":")
+  })
+}
+
+/// Reads the `component` attribute of the script. For a component with
+/// local state, the script must define `init` and `update`, and the view
+/// must have exactly one parameter: the model.
+fn stateful(
+  script: Option(Block),
+  view: Option(codegen.View),
+  css: Option(String),
+) -> Result(Option(codegen.Stateful), Diagnostic) {
+  let tag = case script {
+    Some(block) -> list.key_find(block.attributes, "component")
+    None -> Error(Nil)
+  }
+  case script, tag {
+    Some(block), Ok(tag) -> {
+      let error = fn(message) {
+        Error(Diagnostic(message, block.line, block.column))
+      }
+      let lines = string.split(block.content, "\n")
+      let has = fn(name) { list.any(lines, defines(_, name)) }
+      let parameters = case view {
+        Some(view) ->
+          text.split_top_level(view.args, ",")
+          |> list.filter(fn(part) { string.trim(part) != "" })
+          |> list.length
+        None -> 0
+      }
+      case
+        is_custom_element_name(tag),
+        has("init") && has("update"),
+        parameters
+      {
+        False, _, _ ->
+          error(
+            "The component name must be lowercase, start with a letter, and contain a hyphen, for example my-counter.",
+          )
+        _, False, _ ->
+          error(
+            "A component needs the functions init and update in the script.",
+          )
+        _, _, count if count != 1 ->
+          error(
+            "A component view needs exactly one parameter, the model, for example args=\"model: Model\".",
+          )
+        _, _, _ ->
+          Ok(
+            Some(codegen.Stateful(
+              tag:,
+              has_options: has("options"),
+              css: option.unwrap(css, ""),
+            )),
+          )
+      }
+    }
+    _, _ -> Ok(None)
+  }
+}
+
+fn is_custom_element_name(name: String) -> Bool {
+  let chars = string.to_graphemes(name)
+  let allowed = "abcdefghijklmnopqrstuvwxyz0123456789-._"
+  case chars {
+    [first, ..] ->
+      string.contains("abcdefghijklmnopqrstuvwxyz", first)
+      && string.contains(name, "-")
+      && list.all(chars, fn(c) { string.contains(allowed, c) })
+    [] -> False
   }
 }
 

@@ -137,8 +137,9 @@ sequenceDiagram
 | `src/gfc/text.gleam` | Text helpers: splitting, escaping, and character references. |
 | `src/gfc/diagnostic.gleam` | Error messages with a line and a column. |
 | `src/gfc/hydration.gleam` | The model handoff for SSR and SSG: `json_script` and `read_json_script`. |
+| `src/gfc/component.gleam` | `render`: draws a component with local state, with a declarative shadow root outside the browser. |
 | `src/gfc_ffi.mjs`, `src/gfc_ffi.erl` | Run a program (`gleam format`) and set the exit code, on JavaScript and on Erlang. |
-| `src/gfc_hydration_ffi.mjs` | Reads an element of the page in the browser. |
+| `src/gfc_runtime_ffi.mjs` | Browser side of the runtime helpers. |
 
 <a id="how-decisions"></a>
 ### Design decisions
@@ -156,7 +157,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 44 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, and the hydration helper. |
+| `gleam test` and `gleam test --target erlang` | 48 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, and the runtime helpers. |
 | `cd examples/counter && gleam run -m gfc -- build` | gfc compiles the two example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
 | `cd examples/counter && gleam test` | The views render to the expected HTML. |

@@ -172,6 +172,8 @@ The compiler applies these white space rules to static text:
 
 To keep a space that rule 2 removes, write `{" "}`.
 
+The compiler joins each run of static text and `{expr}` into one text node. For example, `Count: {n}` becomes `element.text("Count: " <> { n })`. An HTML parser also makes one text node from adjacent text. Thus, hydration finds the same nodes in the server HTML.
+
 The compiler decodes these character references: `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;`, `&#NNN;`, and `&#xHHH;`. To write a literal brace, use `{"{"}` or `{"}"}`.
 
 <a id="spec-template-blocks"></a>
@@ -199,14 +201,17 @@ The compiler decodes these character references: `&amp;`, `&lt;`, `&gt;`, `&quot
 | Block | Generated Gleam |
 | --- | --- |
 | `{#if c}A{:else}B{/if}` | `case c { True -> A False -> B }` |
+| `{#if c}A{/if}` | `case c { True -> A False -> element.fragment([]) }` |
 | `{#each xs as x}A{/each}` | `element.fragment(list.map(xs, fn(x) { A }))` |
 | `{#each xs as x, i}A{/each}` | `element.fragment(list.index_map(xs, fn(x, i) { A }))` |
 | `{#case v}{:is P}A{/case}` | `case v { P -> A }` |
 
 Rules:
 
-1. A branch with no children gives `element.none()`. A branch with two or more children gives `element.fragment([...])`.
-2. If an `{#if}` block has no `{:else}` branch, the false branch is `element.none()`.
+1. A branch with no children gives `element.fragment([])`. A branch with two or more children gives `element.fragment([...])`.
+2. If an `{#if}` block has no `{:else}` branch, the false branch is `element.fragment([])`.
+
+The compiler does not use `element.none()` for an empty branch. On a server, `none()` renders nothing, but in a browser it is an empty text node. That difference moves the siblings that follow, and hydration then replaces them. An empty fragment renders comment markers that Lustre reads back during hydration.
 3. The `as` part of `{#each}` can be any Gleam pattern. If the pattern is not one name, the compiler matches it with a `case` expression.
 4. A `{:is}` clause can have a guard, for example `{:is Some(n) if n > 0}`.
 5. In a `{#case}` block, only white space is permitted before the first `{:is}` clause.
@@ -233,6 +238,67 @@ button.view(label: "Add", on_press: Increment)
 4. The script must import the module of the function.
 
 The view function of a component file has labeled parameters. Thus, a component call works for each component file.
+
+If the function name is `element`, the call uses HTML-style arguments: a list of attributes and a list of children. Event and spread attributes are permitted. Use it for one of the [Components with local state](#spec-stateful):
+
+```html
+<clicker.element start="3" on:change={Changed} />
+```
+
+```gleam
+clicker.element([attribute.attribute("start", "3"), event.on_change(Changed)], [])
+```
+
+<a id="spec-stateful"></a>
+## Components with local state
+
+A component file is stateless by default: the app keeps all state in one model. To give a component its own state, add the `component` attribute to the script. The component becomes a Lustre component: a custom element with its own `init`, `update`, and view.
+
+```html
+<script component="my-clicker" args="model: Model">
+import lustre/effect.{type Effect}
+
+pub type Model {
+  Model(clicks: Int)
+}
+
+pub type Msg {
+  Clicked
+}
+
+pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
+  #(Model(clicks: 0), effect.none())
+}
+
+pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
+  case msg {
+    Clicked -> #(Model(clicks: model.clicks + 1), effect.none())
+  }
+}
+</script>
+
+<button on:click={Clicked}>Clicks: {int.to_string(model.clicks)}</button>
+```
+
+Rules:
+
+1. The value of `component` is the tag name of the custom element. It must be lowercase, start with a letter, and contain a hyphen.
+2. The script must define `init` and `update` with the signatures of `lustre.component`: `fn(Nil) -> #(Model, Effect(Msg))` and `fn(Model, Msg) -> #(Model, Effect(Msg))`.
+3. The `args` attribute must have exactly one parameter: the model.
+4. If the script defines `options`, the compiler passes `options()` to `lustre.component`. Use it for `component.on_attribute_change` and the other Lustre component options. Otherwise, the options are `[]`.
+5. The script must not define `tag_name`, `component`, `register`, or `element`. The compiler makes them.
+6. The package must have `gfc` as a regular dependency, not a dev dependency, because the generated module imports `gfc/component`.
+
+The compiler adds this public API:
+
+| Name | Job |
+| --- | --- |
+| `tag_name` | The tag name, as a constant. |
+| `component()` | The Lustre component app. |
+| `register()` | Defines the custom element in the browser. Call it before the app starts. |
+| `element(attributes, children)` | Renders the custom element. Outside a browser, it also renders the view in a declarative shadow root. Thus, SSR and SSG pages show the component before JavaScript runs, and the browser hydrates it. |
+
+The view of the component is in a shadow root, so the document CSS does not apply there before JavaScript runs. Thus, the compiler puts the scoped CSS of the style block in the shadow root as a `<style>` element. Lustre also adopts the document styles when the component starts, because `adopt_styles` is `True` by default.
 
 <a id="spec-style"></a>
 ## The style block
@@ -297,21 +363,22 @@ Invariants:
 1. The compiler never overwrites a `.gleam` file that does not start with the gfc header.
 2. The compiler output is deterministic: the same input gives the same bytes.
 3. Each HTML element of the markup of a component with a scoped style has the scope class.
+4. For the same model, the HTML that the server renders and the first render in the browser have the same DOM nodes. Thus, hydration changes no node.
 
 <a id="spec-proof"></a>
 ## Proof plan
 
-1. Unit tests in `test/` cover the file parser, the markup parser, the code generator, and the CSS scoper.
+1. Unit tests in `test/` cover the file parser, the markup parser, the code generator, the CSS scoper, and the runtime helpers. They run on JavaScript and on Erlang.
 2. The example project in `examples/counter` has component files. `gleam run -m gfc -- build` and then `gleam build` must complete with zero errors.
 3. `gleam run -m gfc -- check` in the example must exit with code 0 after a build.
 4. A test in the example renders the view functions to HTML with `element.to_string` and compares the result.
 5. A browser test opens the example page, clicks the buttons, and makes sure that the count changes.
+6. The browser test in `examples/fullstack` proves invariant 4. It counts the DOM changes in `#app` from the end of HTML parsing until hydration is done. The count must be 0 for SSR and SSG. It also proves that a component with local state renders in each mode and keeps its server-rendered button.
 
 <a id="spec-open"></a>
 ## Open items
 
-1. The component model. Version 0 makes one stateless view function. A later version can add local state or Lustre web components.
-2. Keyed lists in `{#each}`.
-3. Source maps from the generated module back to the component file.
-4. Editor support: syntax highlighting and a language server.
-5. A watch mode.
+1. Keyed lists in `{#each}`.
+2. Source maps from the generated module back to the component file.
+3. Editor support: syntax highlighting and a language server.
+4. A watch mode.

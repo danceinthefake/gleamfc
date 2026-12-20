@@ -121,6 +121,25 @@ let model =
 let assert Ok(_) = lustre.start(app, "#app", model)
 ```
 
+<a id="modes-hydration-rules"></a>
+### Exact hydration
+
+Lustre matches the server HTML to the first client render node by node, in order. gfc generates views that give the same nodes on both sides:
+
+1. An empty control block branch is `element.fragment([])`. On a server, `element.none()` renders nothing, but in a browser it is an empty text node, and the siblings that follow then move.
+2. Adjacent text and expressions become one text node, as in the HTML that the browser parses.
+
+If you use `{@render ...}` in an SSR page, follow the same rules in your own code: use `element.fragment([])`, not `element.none()`, for an empty part.
+
+<a id="modes-stateful"></a>
+### Components with local state
+
+A component file with `<script component="tag-name">` is a Lustre component. Its `element` function renders the custom element. Outside a browser, it also renders the view of the component in a declarative shadow root, with the CSS of the component. Thus, SSR and SSG pages show the component, with styles, before JavaScript runs. In the browser, call `register()` before the app starts. Lustre then hydrates the shadow root.
+
+```html
+<clicker.element start="3" />
+```
+
 <a id="modes-css"></a>
 ### Styles
 
@@ -141,4 +160,4 @@ Run these commands in `examples/fullstack`:
 | `cd shared && gleam run -m gfc -- build` | gfc runs on the Erlang target. |
 | `cd client && gleam build` | The shared components compile for JavaScript. |
 | `cd server && gleam run -m ssg` | The SSG build writes `dist/index.html` and `dist/ten/index.html`. |
-| `node e2e.mjs` | 14 browser checks pass: CSR renders and reacts, SSR and SSG send HTML before JavaScript, hydration keeps the server HTML, and clicks work after hydration. |
+| `node e2e.mjs` | 23 browser checks pass. CSR renders and reacts. SSR and SSG send HTML before JavaScript. Hydration changes no node in `#app`. Clicks work after hydration. A component with local state renders in each mode, is styled before JavaScript runs, keeps its server-rendered button, and keeps its state when the parent renders again. |

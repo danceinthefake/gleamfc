@@ -1,5 +1,6 @@
 <script args="model: Model">
 import gleam/int
+import shared/clicker
 import shared/state.{type Model, Decrement, Increment}
 </script>
 
@@ -12,6 +13,7 @@ import shared/state.{type Model, Decrement, Increment}
   {#if model.count >= 10}
     <p class="badge">Double digits!</p>
   {/if}
+  <clicker.element start="3" />
 </section>
 
 <style>

@@ -36,7 +36,7 @@ pub fn escape_json(json: String) -> String {
 /// Reads the text of the element with the ID `id` in the current page. It
 /// works only in a browser. On the server, and if no such element exists,
 /// the result is an error.
-@external(javascript, "../gfc_hydration_ffi.mjs", "read_text")
+@external(javascript, "../gfc_runtime_ffi.mjs", "read_text")
 pub fn read_json_script(id: String) -> Result(String, Nil) {
   let _ = id
   Error(Nil)

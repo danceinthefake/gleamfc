@@ -1,0 +1,56 @@
+<!--
+  A component with local state. The component attribute makes it a Lustre
+  component: a custom element with its own init, update, and view. The
+  attribute "start" sets the first count.
+-->
+<script component="gfc-clicker" args="model: Model">
+import gleam/int
+import gleam/result
+import lustre/component
+import lustre/effect.{type Effect}
+
+pub type Model {
+  Model(clicks: Int)
+}
+
+pub type Msg {
+  Clicked
+  StartChanged(Int)
+}
+
+pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
+  #(Model(clicks: 0), effect.none())
+}
+
+pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
+  case msg {
+    Clicked -> #(Model(clicks: model.clicks + 1), effect.none())
+    StartChanged(clicks) -> #(Model(clicks:), effect.none())
+  }
+}
+
+pub fn options() -> List(component.Option(Msg)) {
+  [
+    component.on_attribute_change("start", fn(value) {
+      int.parse(value) |> result.map(StartChanged)
+    }),
+  ]
+}
+</script>
+
+<button class="clicker" on:click={Clicked}>
+  Local clicks: {int.to_string(model.clicks)}
+</button>
+
+<style>
+.clicker {
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid #5b3a8c;
+  border-radius: 8px;
+  background: #efe7fb;
+  color: #3a1f66;
+  font: inherit;
+}
+</style>

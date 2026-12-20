@@ -58,10 +58,7 @@ pub fn view(model model: Model) {
           attribute.attribute("data-count", int.to_string(model.count)),
           attribute.class("gfc-components-counter"),
         ],
-        [
-          gfc_element.text("Count: "),
-          gfc_element.text(int.to_string(model.count)),
-        ],
+        [gfc_element.text("Count: " <> { int.to_string(model.count) })],
       ),
       gfc_element.element(
         "div",
@@ -96,7 +93,7 @@ pub fn view(model model: Model) {
                 ],
                 [gfc_element.text("Below zero")],
               )
-            False -> gfc_element.none()
+            False -> gfc_element.fragment([])
           }
       },
       gfc_element.element("h2", [attribute.class("gfc-components-counter")], [
@@ -123,10 +120,12 @@ pub fn view(model model: Model) {
                     "li",
                     [attribute.class("gfc-components-counter")],
                     [
-                      gfc_element.text("Step "),
-                      gfc_element.text(int.to_string(index + 1)),
-                      gfc_element.text(": the count was "),
-                      gfc_element.text(int.to_string(value)),
+                      gfc_element.text(
+                        "Step "
+                        <> { int.to_string(index + 1) }
+                        <> ": the count was "
+                        <> { int.to_string(value) },
+                      ),
                     ],
                   )
                 }),

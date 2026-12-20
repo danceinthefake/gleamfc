@@ -19,26 +19,43 @@ pub type View {
   View(args: String, nodes: List(Node))
 }
 
-/// The aliases that the generated code uses for the Lustre modules and for
-/// `gleam/list`.
-type Aliases {
-  Aliases(element: String, attribute: String, event: String, list: String)
+/// A component with local state: `<script component="tag-name">`.
+/// `css` is the scoped CSS of the file. It goes into the shadow root.
+pub type Stateful {
+  Stateful(tag: String, has_options: Bool, css: String)
 }
 
-const lustre_modules = [
+/// The aliases that the generated code uses for the modules that it needs.
+type Aliases {
+  Aliases(
+    element: String,
+    attribute: String,
+    event: String,
+    list: String,
+    lustre: String,
+    component: String,
+  )
+}
+
+/// Each module that generated code can use, with its default alias.
+const used_modules = [
   #("lustre/element", "gfc_element"),
   #("lustre/attribute", "gfc_attribute"),
   #("lustre/event", "gfc_event"),
   #("gleam/list", "gfc_list"),
+  #("lustre", "gfc_lustre"),
+  #("gfc/component", "gfc_component"),
 ]
 
 /// Writes the module. `source_path` is the path of the component file, for
 /// the header. `scope_class` is the class to add to each element, if any.
+/// `stateful` is set for a component with local state.
 pub fn module(
   source_path source_path: String,
   script script: String,
   view view: Option(View),
   scope_class scope_class: Option(String),
+  stateful stateful: Option(Stateful),
 ) -> String {
   let existing = imports(script)
   let alias = fn(module, default) {
@@ -52,13 +69,19 @@ pub fn module(
       attribute: alias("lustre/attribute", "gfc_attribute"),
       event: alias("lustre/event", "gfc_event"),
       list: alias("gleam/list", "gfc_list"),
+      lustre: alias("lustre", "gfc_lustre"),
+      component: alias("gfc/component", "gfc_component"),
     )
   let view_code = case view {
     None -> ""
     Some(view) -> view_function(view, aliases, scope_class)
   }
+  let view_code = case stateful {
+    None -> view_code
+    Some(stateful) -> view_code <> "\n\n" <> stateful_code(stateful, aliases)
+  }
   let new_imports =
-    lustre_modules
+    used_modules
     |> list.filter(fn(pair) {
       !is_ok(list.key_find(existing, pair.0))
       && string.contains(view_code, pair.1 <> ".")
@@ -73,6 +96,40 @@ pub fn module(
   |> list.filter(fn(part) { part != "" })
   |> string.join("\n\n")
   |> string.append("\n")
+}
+
+/// The public API of a component with local state.
+fn stateful_code(stateful: Stateful, aliases: Aliases) -> String {
+  let options = case stateful.has_options {
+    True -> "options()"
+    False -> "[]"
+  }
+  let #(view_name, style_code) = case stateful.css {
+    "" -> #("view", "")
+    css -> #(
+      "gfc_shadow_view",
+      "\n\n/// The view in the shadow root, with the styles of the component.\nfn gfc_shadow_view(model) {\n"
+        <> aliases.element
+        <> ".fragment(["
+        <> aliases.element
+        <> ".unsafe_raw_html(\"\", \"style\", [], gfc_css), view(model)])\n}\n\nconst gfc_css = "
+        <> text.gleam_string(css),
+    )
+  }
+  "/// The tag name of the custom element.\npub const tag_name = "
+  <> text.gleam_string(stateful.tag)
+  <> "\n\n/// The Lustre component: `init`, `update`, and the view in a shadow root.\npub fn component() {\n"
+  <> aliases.lustre
+  <> ".component(init:, update:, view: "
+  <> view_name
+  <> ", options: "
+  <> options
+  <> ")\n}\n\n/// Defines the custom element in the browser. Call it before the app starts.\npub fn register() {\n"
+  <> aliases.lustre
+  <> ".register(component(), tag_name)\n}\n\n/// Renders the custom element. On a server or in a build, it also renders\n/// the view in a declarative shadow root, for SSR and SSG.\npub fn element(attributes, children) {\n"
+  <> aliases.component
+  <> ".render(component(), tag_name, attributes, children)\n}"
+  <> style_code
 }
 
 fn header(source_path: String) -> String {
@@ -179,12 +236,29 @@ pub fn parameters(args: String) -> String {
 }
 
 /// Generates one expression for a list of nodes.
+/// Generates the root expression of the view.
 fn group(nodes: List(Node), aliases: Aliases, scope: Option(String)) -> String {
-  case nodes {
+  case merge_text(nodes) {
     [] -> aliases.element <> ".none()"
     [node] -> generate_node(node, aliases, scope)
-    _ ->
+    nodes ->
       aliases.element <> ".fragment(" <> node_list(nodes, aliases, scope) <> ")"
+  }
+}
+
+/// Generates one expression for the children of a control block branch.
+/// An empty branch is an empty fragment, not `element.none()`. On a server,
+/// `none()` renders nothing, but in a browser it is an empty text node. The
+/// difference moves the siblings that follow, and hydration then replaces
+/// them. An empty fragment renders comment markers that Lustre reads back.
+fn branch_group(
+  nodes: List(Node),
+  aliases: Aliases,
+  scope: Option(String),
+) -> String {
+  case nodes {
+    [] -> aliases.element <> ".fragment([])"
+    _ -> group(nodes, aliases, scope)
   }
 }
 
@@ -193,8 +267,48 @@ fn node_list(
   aliases: Aliases,
   scope: Option(String),
 ) -> String {
-  let items = list.map(nodes, generate_node(_, aliases, scope))
+  let items = list.map(merge_text(nodes), generate_node(_, aliases, scope))
   "[" <> string.join(items, ", ") <> "]"
+}
+
+/// Joins each run of static text and `{expression}` nodes into one text
+/// node. An HTML parser makes one text node from adjacent text. Thus, one
+/// text node in the view lets hydration match the server HTML exactly.
+fn merge_text(nodes: List(Node)) -> List(Node) {
+  merge_loop(nodes, [], [])
+}
+
+fn merge_loop(
+  nodes: List(Node),
+  run: List(Node),
+  out: List(Node),
+) -> List(Node) {
+  case nodes {
+    [Text(_) as node, ..rest] | [Expression(_) as node, ..rest] ->
+      merge_loop(rest, [node, ..run], out)
+    [node, ..rest] -> merge_loop(rest, [], [node, ..flush_text(run, out)])
+    [] -> list.reverse(flush_text(run, out))
+  }
+}
+
+fn flush_text(run: List(Node), out: List(Node)) -> List(Node) {
+  case list.reverse(run) {
+    [] -> out
+    [single] -> [single, ..out]
+    parts -> {
+      let code =
+        parts
+        |> list.map(fn(part) {
+          case part {
+            Text(content) -> text.gleam_string(content)
+            Expression(code) -> "{ " <> code <> " }"
+            _ -> ""
+          }
+        })
+        |> string.join(" <> ")
+      [Expression(code), ..out]
+    }
+  }
 }
 
 fn generate_node(
@@ -217,15 +331,7 @@ fn generate_node(
       <> text.gleam_string(content)
       <> ")"
     Element(tag:, attributes:, children:) -> {
-      let scope_attribute = case scope {
-        Some(class) -> [
-          aliases.attribute <> ".class(" <> text.gleam_string(class) <> ")",
-        ]
-        None -> []
-      }
-      let attributes =
-        list.map(attributes, generate_attribute(_, aliases))
-        |> list.append(scope_attribute)
+      let attributes = element_attributes(attributes, aliases, scope)
       aliases.element
       <> ".element("
       <> text.gleam_string(tag)
@@ -235,20 +341,14 @@ fn generate_node(
       <> node_list(children, aliases, scope)
       <> ")"
     }
-    Call(function:, attributes:, children:) -> {
-      let arguments = list.filter_map(attributes, call_argument)
-      let arguments = case children {
-        [] -> arguments
-        _ ->
-          list.append(arguments, [
-            "children: " <> node_list(children, aliases, scope),
-          ])
+    Call(function:, attributes:, children:) ->
+      case string.ends_with(function, ".element") {
+        True -> element_call(function, attributes, children, aliases, scope)
+        False -> labeled_call(function, attributes, children, aliases, scope)
       }
-      function <> "(" <> string.join(arguments, ", ") <> ")"
-    }
     If(branches:, otherwise:) -> if_chain(branches, otherwise, aliases, scope)
     Each(items:, pattern:, index:, body:) -> {
-      let body = group(body, aliases, scope)
+      let body = branch_group(body, aliases, scope)
       let #(parameter, body) = case text.is_name(pattern) {
         True -> #(pattern, body)
         False -> #(
@@ -276,11 +376,63 @@ fn generate_node(
     Case(subject:, clauses:) -> {
       let clauses =
         list.map(clauses, fn(clause) {
-          clause.0 <> " -> " <> group(clause.1, aliases, scope)
+          clause.0 <> " -> " <> branch_group(clause.1, aliases, scope)
         })
       "case " <> subject <> " {\n" <> string.join(clauses, "\n") <> "\n}"
     }
   }
+}
+
+/// A call such as `<button.view label="Add" />`: each attribute is a labeled
+/// argument.
+fn labeled_call(
+  function: String,
+  attributes: List(Attribute),
+  children: List(Node),
+  aliases: Aliases,
+  scope: Option(String),
+) -> String {
+  let arguments = list.filter_map(attributes, call_argument)
+  let arguments = case children {
+    [] -> arguments
+    _ ->
+      list.append(arguments, [
+        "children: " <> node_list(children, aliases, scope),
+      ])
+  }
+  function <> "(" <> string.join(arguments, ", ") <> ")"
+}
+
+/// A call such as `<clicker.element start="3" />`: the attributes and the
+/// children are lists, as for an HTML element.
+fn element_call(
+  function: String,
+  attributes: List(Attribute),
+  children: List(Node),
+  aliases: Aliases,
+  scope: Option(String),
+) -> String {
+  function
+  <> "(["
+  <> string.join(element_attributes(attributes, aliases, scope), ", ")
+  <> "], "
+  <> node_list(children, aliases, scope)
+  <> ")"
+}
+
+fn element_attributes(
+  attributes: List(Attribute),
+  aliases: Aliases,
+  scope: Option(String),
+) -> List(String) {
+  let scope_attribute = case scope {
+    Some(class) -> [
+      aliases.attribute <> ".class(" <> text.gleam_string(class) <> ")",
+    ]
+    None -> []
+  }
+  list.map(attributes, generate_attribute(_, aliases))
+  |> list.append(scope_attribute)
 }
 
 fn if_chain(
@@ -290,12 +442,12 @@ fn if_chain(
   scope: Option(String),
 ) -> String {
   case branches {
-    [] -> group(otherwise, aliases, scope)
+    [] -> branch_group(otherwise, aliases, scope)
     [#(condition, children), ..rest] ->
       "case "
       <> condition
       <> " {\nTrue -> "
-      <> group(children, aliases, scope)
+      <> branch_group(children, aliases, scope)
       <> "\nFalse -> "
       <> if_chain(rest, otherwise, aliases, scope)
       <> "\n}"

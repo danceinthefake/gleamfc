@@ -8,7 +8,7 @@ This example renders one component file in three modes:
 
 The packages:
 
-- `shared` compiles for both targets. It has the model (`state.gleam`), the counter component (`counter.gleamfc`), and the HTML page (`document.gleamfc`).
+- `shared` compiles for both targets. It has the model (`state.gleam`), the counter component (`counter.gleamfc`), a component with local state (`clicker.gleamfc`), and the HTML page (`document.gleamfc`).
 - `client` compiles for JavaScript. It reads the model from the page and starts Lustre.
 - `server` compiles for Erlang. It has the SSR server (`server.gleam`), the SSG build (`ssg.gleam`), and the page renderer (`page.gleam`).
 
@@ -29,4 +29,4 @@ Then open `http://localhost:3000/` and `http://localhost:3000/spa`. To see the S
 
 ## Test
 
-Build first. Then run `npm install` and `node e2e.mjs`. The test starts the servers, runs 14 checks in Chromium, and stops the servers.
+Build first. Then run `npm install` and `node e2e.mjs`. The test starts the servers, runs 23 checks in Chromium, and stops the servers.

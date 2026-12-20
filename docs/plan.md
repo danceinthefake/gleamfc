@@ -26,7 +26,7 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | 4. Scoped styles | The CSS scoper and one CSS file for all components. | Done |
 | 5. Example | `examples/counter`: two components in a Lustre app, with render tests and a browser test. | Done |
 | 5a. Rendering modes | CSR, SSR, and SSG. The CLI runs on both targets. Nested `<script>` and `<style>` are raw text elements. `gfc/hydration` passes the model to the client. `examples/fullstack` proves each mode in a browser. See [Rendering modes: CSR, SSR, and SSG](rendering-modes.md). | Done |
-| 6. Component model | Decide between stateless views, local state, and Lustre web components. | Open |
+| 6. Component model | Stateless views by default. Opt-in local state with `<script component="tag-name">`: a Lustre component that renders on the server in a declarative shadow root and hydrates in the browser. See [Components with local state](spec.md#spec-stateful). | Done |
 | 7. Developer comfort | A watch mode, source maps, and better error recovery. | Open |
 | 8. Editor support | Syntax highlighting for `.gleamfc`, then a language server. | Open |
 | 9. Release | Publish `gfc` to Hex. Hex had no package named `gfc` on 2026-12-20. | Open |
@@ -47,12 +47,13 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | Targets | The views and the CLI work on JavaScript and Erlang. | SSR on the BEAM needs the same views on the server. |
 | SSR server | `mist` on the BEAM, in the example. | It is the main Gleam server stack. |
 | SSG | A small Gleam build module that writes `dist/`. No new dependency. | Static pages need only `to_document_string` and file writes. |
+| Component model | Stateless by default. Local state is opt-in with the `component` attribute, as a Lustre component. | Stateless views are the Lustre way. Lustre components add local state and still work with SSR and SSG through declarative shadow DOM. |
+| Hydration safety | Empty branches are `fragment([])`, and adjacent text is one text node. | `none()` and split text nodes do not match the server HTML. The browser test found both problems. |
 
 <a id="plan-open"></a>
 ## Open questions
 
-1. Must a component file be able to hold local state, as a Lustre component with its own `init` and `update`?
-2. Which license does the project use for release? The repository uses Apache-2.0 for now.
+1. Which license does the project use for release? The repository uses Apache-2.0 for now.
 
 <a id="plan-proof"></a>
 ## Proof

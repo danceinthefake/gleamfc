@@ -1,3 +1,14 @@
+/* src/shared/clicker.gleamfc */
+.clicker.gfc-shared-clicker {
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid #5b3a8c;
+  border-radius: 8px;
+  background: #efe7fb;
+  color: #3a1f66;
+  font: inherit;
+}
 /* src/shared/counter.gleamfc */
 .counter.gfc-shared-counter {
   max-width: 360px;

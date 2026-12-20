@@ -1,7 +1,7 @@
 %% Side effects that the Gleam standard library does not give on Erlang.
 %% src/gfc_ffi.mjs has the same functions for JavaScript.
 -module(gfc_ffi).
--export([run_command/2, exit/1]).
+-export([run_command/2, exit/1, identity/1]).
 
 %% Runs a program and waits for it. Returns {ok, Output} if the exit code is 0.
 run_command(Executable, Arguments) ->
@@ -36,3 +36,7 @@ collect(Port, Output) ->
 
 exit(Code) ->
     erlang:halt(Code).
+
+%% Returns the value without changes. src/gfc/component.gleam uses it.
+identity(Value) ->
+    Value.

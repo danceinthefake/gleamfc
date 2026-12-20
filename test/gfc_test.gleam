@@ -105,6 +105,7 @@ pub fn raw_text_element_generates_unsafe_raw_html_test() {
       script: "",
       view: Some(codegen.View("", nodes)),
       scope_class: Some("gfc-x"),
+      stateful: None,
     )
   assert string.contains(
     module,
@@ -277,6 +278,7 @@ pub fn module_reuses_script_imports_test() {
       script: "import lustre/event as ev\n\npub type Msg {\n  Go\n}",
       view: Some(codegen.View("", nodes)),
       scope_class: None,
+      stateful: None,
     )
   assert string.starts_with(module, codegen.header_prefix)
   assert string.contains(module, "import lustre/element as gfc_element\n")
@@ -294,13 +296,19 @@ pub fn group_rules_test() {
       script: "",
       view: Some(codegen.View("", nodes)),
       scope_class: None,
+      stateful: None,
     )
   }
   assert string.contains(generate(""), "gfc_element.none()")
-  assert string.contains(generate("a{b}"), "gfc_element.fragment([")
+  assert string.contains(generate("a{b}"), "gfc_element.text(\"a\" <> { b })")
+  assert string.contains(generate("<b />{x}"), "gfc_element.fragment([")
+  assert string.contains(
+    generate("<p>{a} and {b}</p>"),
+    "[gfc_element.text({ a } <> \" and \" <> { b })]",
+  )
   assert string.contains(
     generate("{#if c}x{/if}"),
-    "False -> gfc_element.none()",
+    "False -> gfc_element.fragment([])",
   )
   assert string.contains(
     generate("{#each xs as #(a, b)}{a}{/each}"),
@@ -324,6 +332,7 @@ pub fn scope_class_is_added_to_elements_only_test() {
       script: "",
       view: Some(codegen.View("", nodes)),
       scope_class: Some("gfc-x"),
+      stateful: None,
     )
   assert string.contains(
     module,
@@ -444,4 +453,92 @@ pub fn json_script_escapes_closing_tags_test() {
 
 pub fn read_json_script_is_an_error_outside_a_browser_test() {
   assert hydration.read_json_script("model") == Error(Nil)
+}
+
+// COMPONENTS WITH LOCAL STATE -------------------------------------------------
+
+const stateful_source =
+  "<script component=\"my-clicker\" args=\"model: Model\">
+pub type Model { Model(clicks: Int) }
+pub fn init(_) { #(Model(0), effect.none()) }
+pub fn update(model, _msg) { #(model, effect.none()) }
+pub fn options() { [] }
+</script>
+<button>Hi</button>
+<style>button { color: red }</style>"
+
+pub fn stateful_component_api_test() {
+  let assert Ok(output) =
+    compiler.compile(source: stateful_source, path: "x", module_name: "ui/c")
+  let module = output.module
+  assert string.contains(module, "import lustre as gfc_lustre\n")
+  assert string.contains(module, "import gfc/component as gfc_component\n")
+  assert string.contains(module, "pub const tag_name = \"my-clicker\"")
+  assert string.contains(
+    module,
+    "gfc_lustre.component(init:, update:, view: gfc_shadow_view, options: options())",
+  )
+  assert string.contains(module, "gfc_lustre.register(component(), tag_name)")
+  assert string.contains(
+    module,
+    "gfc_component.render(component(), tag_name, attributes, children)",
+  )
+  assert string.contains(
+    module,
+    "const gfc_css = \"button.gfc-ui-c {\\n  color: red;\\n}\"",
+  )
+}
+
+pub fn stateful_component_without_style_uses_view_test() {
+  let source =
+    "<script component=\"my-c\" args=\"m: Int\">\nfn init(_) { 1 }\nfn update(m, _) { m }\n</script><p />"
+  let assert Ok(output) = compiler.compile(source:, path: "x", module_name: "x")
+  assert string.contains(output.module, "view: view, options: [])")
+  assert !string.contains(output.module, "gfc_shadow_view")
+}
+
+pub fn stateful_component_errors_test() {
+  let compile = fn(attributes, body) {
+    let source = "<script " <> attributes <> ">\n" <> body <> "\n</script><p />"
+    let assert Error(Diagnostic(message:, ..)) =
+      compiler.compile(source:, path: "x", module_name: "x")
+    message
+  }
+  let both = "fn init(_) { 1 }\nfn update(m, _) { m }"
+  assert string.contains(
+    compile("component=\"Clicker\" args=\"m: Int\"", both),
+    "hyphen",
+  )
+  assert string.contains(
+    compile("component=\"my-c\" args=\"m: Int\"", "fn init(_) { 1 }"),
+    "init and update",
+  )
+  assert string.contains(
+    compile("component=\"my-c\" args=\"a: Int, b: Int\"", both),
+    "exactly one parameter",
+  )
+  assert string.contains(
+    compile(
+      "component=\"my-c\" args=\"m: Int\"",
+      both <> "\npub fn element() { 1 }",
+    ),
+    "must not define element",
+  )
+}
+
+pub fn element_call_takes_html_attributes_test() {
+  let assert Ok(nodes) =
+    parse("<c.element start=\"3\" on:change={Changed}><b /></c.element>")
+  let module =
+    codegen.module(
+      source_path: "x",
+      script: "",
+      view: Some(codegen.View("", nodes)),
+      scope_class: Some("gfc-x"),
+      stateful: None,
+    )
+  assert string.contains(
+    module,
+    "c.element([gfc_attribute.attribute(\"start\", \"3\"), gfc_event.on_change(Changed), gfc_attribute.class(\"gfc-x\")], [gfc_element.element(\"b\"",
+  )
 }

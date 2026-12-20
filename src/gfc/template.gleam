@@ -236,7 +236,7 @@ fn element(
     fn() { raw_text(start, tag, attributes, rest) },
   )
   let is_call = string.contains(tag, ".")
-  use Nil <- result.try(check_call_attributes(start, is_call, attributes))
+  use Nil <- result.try(check_call_attributes(start, tag, is_call, attributes))
   let no_children =
     self_closing || { !is_call && list.contains(void_elements, tag) }
   use #(children, rest) <- result.try(case no_children {
@@ -320,6 +320,7 @@ fn check_tag(start: Cursor, tag: String) -> Result(Nil, Diagnostic) {
 
 fn check_call_attributes(
   start: Cursor,
+  tag: String,
   is_call: Bool,
   attributes: List(Attribute),
 ) -> Result(Nil, Diagnostic) {
@@ -330,7 +331,9 @@ fn check_call_attributes(
         Value(..) | Flag(..) -> False
       }
     })
-  case is_call && bad {
+  // A call to a function named `element` takes HTML-style attributes.
+  let element_call = string.ends_with(tag, ".element")
+  case is_call && bad && !element_call {
     True ->
       Error(cursor.error(
         start,
