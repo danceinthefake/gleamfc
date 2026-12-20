@@ -1,0 +1,12 @@
+{
+  "name": "gfc-fullstack-example",
+  "private": true,
+  "type": "module",
+  "description": "Browser test for the CSR, SSR, and SSG modes of the gfc full-stack example.",
+  "scripts": {
+    "test:browser": "node e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.0"
+  }
+}

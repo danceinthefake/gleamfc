@@ -1,18 +1,19 @@
 // Side effects that the Gleam standard library does not give on JavaScript.
+// src/gfc_ffi.erl has the same functions for Erlang.
 import { execFileSync } from "node:child_process";
 import { Result$Ok, Result$Error } from "./gleam.mjs";
 
-// Formats Gleam source with `gleam format --stdin`.
-export function format(source) {
+// Runs a program and waits for it. Returns Ok(output) if the exit code is 0.
+export function run_command(executable, args) {
   try {
-    const output = execFileSync("gleam", ["format", "--stdin"], {
-      input: source,
+    const output = execFileSync(executable, args.toArray(), {
       encoding: "utf8",
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
     return Result$Ok(output);
   } catch (error) {
-    return Result$Error(String(error.stderr ?? error.message ?? error));
+    const output = `${error.stdout ?? ""}${error.stderr ?? ""}`;
+    return Result$Error(output || String(error.message ?? error));
   }
 }
 

@@ -3,7 +3,7 @@
 
 import gfc/template.{
   type Attribute, type Node, type Part, Call, Case, Code, Each, Element, Event,
-  Expression, Flag, If, Literal, Render, Spread, Text, Value,
+  Expression, Flag, If, Literal, RawText, Render, Spread, Text, Value,
 }
 import gfc/text
 import gleam/list
@@ -207,6 +207,15 @@ fn generate_node(
       aliases.element <> ".text(" <> text.gleam_string(content) <> ")"
     Expression(code) -> aliases.element <> ".text(" <> code <> ")"
     Render(code) -> code
+    RawText(tag:, attributes:, content:) ->
+      aliases.element
+      <> ".unsafe_raw_html(\"\", "
+      <> text.gleam_string(tag)
+      <> ", ["
+      <> string.join(list.map(attributes, generate_attribute(_, aliases)), ", ")
+      <> "], "
+      <> text.gleam_string(content)
+      <> ")"
     Element(tag:, attributes:, children:) -> {
       let scope_attribute = case scope {
         Some(class) -> [

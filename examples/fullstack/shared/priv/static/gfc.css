@@ -1,0 +1,28 @@
+/* src/shared/counter.gleamfc */
+.counter.gfc-shared-counter {
+  max-width: 360px;
+  margin: 32px auto;
+  padding: 24px;
+  border-radius: 12px;
+  background: #f4f6fb;
+  color: #1c2540;
+}
+.count.gfc-shared-counter {
+  font-size: 24px;
+}
+.row.gfc-shared-counter {
+  display: flex;
+  gap: 8px;
+}
+button.gfc-shared-counter {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid #3b4a6b;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1c2540;
+  font: inherit;
+}
+.badge.gfc-shared-counter {
+  color: #0e5132;
+}

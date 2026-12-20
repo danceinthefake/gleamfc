@@ -22,6 +22,9 @@ pub type Node {
   Expression(String)
   /// `{@render expression}`: a Gleam `Element`.
   Render(String)
+  /// A `<script>` or `<style>` element in the markup. Its content is copied
+  /// without changes: no expressions and no character references.
+  RawText(tag: String, attributes: List(Attribute), content: String)
   /// `{#if}` with its `{:else if}` branches and the `{:else}` children.
   If(branches: List(#(String, List(Node))), otherwise: List(Node))
   /// `{#each items as pattern, index}`.
@@ -228,6 +231,10 @@ fn element(
   let #(tag, after_tag) = cursor.take_while(cursor.advance(start), is_tag_char)
   use Nil <- result.try(check_tag(start, tag))
   use #(attributes, self_closing, rest) <- result.try(attributes(after_tag, []))
+  use <- bool.lazy_guard(
+    { tag == "script" || tag == "style" } && !self_closing,
+    fn() { raw_text(start, tag, attributes, rest) },
+  )
   let is_call = string.contains(tag, ".")
   use Nil <- result.try(check_call_attributes(start, is_call, attributes))
   let no_children =
@@ -240,6 +247,23 @@ fn element(
   case is_call {
     True -> Ok(#(Call(tag, attributes, children), rest))
     False -> Ok(#(Element(tag, attributes, children), rest))
+  }
+}
+
+/// Reads the content of a nested `<script>` or `<style>` element up to its
+/// closing tag, without changes.
+fn raw_text(
+  start: Cursor,
+  tag: String,
+  attributes: List(Attribute),
+  cur: Cursor,
+) -> Result(#(Node, Cursor), Diagnostic) {
+  let close = "</" <> tag <> ">"
+  case cursor.take_until(cur, close) {
+    Ok(#(content, rest)) ->
+      Ok(#(RawText(tag, attributes, content), cursor.skip(rest, close)))
+    Error(Nil) ->
+      Error(cursor.error(start, "This <" <> tag <> "> element has no " <> close))
   }
 }
 
@@ -282,13 +306,6 @@ fn check_tag(start: Cursor, tag: String) -> Result(Nil, Diagnostic) {
   case tag {
     "" ->
       Error(cursor.error(start, "Expected a tag name. To write <, use &lt;."))
-    "script" | "style" ->
-      Error(cursor.error(
-        start,
-        "A <"
-          <> tag
-          <> "> block must be at the top level of the file, outside all elements and control blocks.",
-      ))
     _ ->
       case first != string.lowercase(first) {
         True ->

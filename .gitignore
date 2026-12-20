@@ -1,6 +1,6 @@
 *.beam
 *.ez
-/build
+build/
+dist/
 erl_crash.dump
 node_modules/
-examples/*/build

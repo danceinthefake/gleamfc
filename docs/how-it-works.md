@@ -103,7 +103,7 @@ pub fn view(model model: Model) {
 <a id="how-runtime"></a>
 ### At run time
 
-gfc adds no run-time library. The generated code calls Lustre only. A component file fits the Lustre model-view-update loop: the script defines `init` and `update`, and gfc makes `view`.
+gfc adds no run-time library to views. The generated code calls Lustre only. The same view works for client-side rendering, server-side rendering, and static site generation. See [Rendering modes: CSR, SSR, and SSG](rendering-modes.md). A component file fits the Lustre model-view-update loop: the script defines `init` and `update`, and gfc makes `view`.
 
 ```mermaid
 sequenceDiagram
@@ -136,7 +136,9 @@ sequenceDiagram
 | `src/gfc/cursor.gleam` | The read position that the parsers share. |
 | `src/gfc/text.gleam` | Text helpers: splitting, escaping, and character references. |
 | `src/gfc/diagnostic.gleam` | Error messages with a line and a column. |
-| `src/gfc_ffi.mjs` | JavaScript code that runs `gleam format` and sets the exit code. |
+| `src/gfc/hydration.gleam` | The model handoff for SSR and SSG: `json_script` and `read_json_script`. |
+| `src/gfc_ffi.mjs`, `src/gfc_ffi.erl` | Run a program (`gleam format`) and set the exit code, on JavaScript and on Erlang. |
+| `src/gfc_hydration_ffi.mjs` | Reads an element of the page in the browser. |
 
 <a id="how-decisions"></a>
 ### Design decisions
@@ -144,7 +146,7 @@ sequenceDiagram
 1. **The script is not parsed.** gfc copies the script as text. Thus, each Gleam feature works in a script, and the Gleam compiler gives the type errors.
 2. **Imports are reused.** If the script imports `lustre/element`, the generated code uses the alias of the script. Otherwise, gfc adds an import with a `gfc_` alias, so that it cannot hide a name in your code.
 3. **Parameters get labels.** gfc adds a label to each view parameter. Thus, `<button.view label="Add" />` becomes the call `button.view(label: "Add")`.
-4. **The output is formatted.** gfc runs `gleam format --stdin` on each module. Thus, `gleam format --check` in your CI accepts the generated modules.
+4. **The output is formatted.** gfc runs `gleam format` on each module through a scratch file. This works on JavaScript and on Erlang. Thus, `gleam format --check` in your CI accepts the generated modules.
 5. **gfc never overwrites your code.** gfc writes a `.gleam` file only if the file does not exist or starts with the gfc header.
 
 <a id="how-proof"></a>
@@ -154,9 +156,10 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` | 41 unit tests for the file parser, the markup parser, the code generator, and the CSS scoper pass. |
+| `gleam test` and `gleam test --target erlang` | 44 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, and the hydration helper. |
 | `cd examples/counter && gleam run -m gfc -- build` | gfc compiles the two example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
 | `cd examples/counter && gleam test` | The views render to the expected HTML. |
 | `cd examples/counter && gleam run -m gfc -- check` | The committed modules are current. |
+| `cd examples/fullstack && node e2e.mjs` | CSR, SSR, and SSG work in Chromium. See [Proof](rendering-modes.md#modes-proof). |
 | `cd examples/counter && node browser_test.mjs` | In Chromium, the buttons, the input, and the scoped styles work. Start `python3 -m http.server 8000` first. |

@@ -19,12 +19,13 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 
 | Phase | Result | Status |
 | --- | --- | --- |
-| 0. Project | A Gleam project named `gfc` on the JavaScript target, with git. | Done |
+| 0. Project | A Gleam project named `gfc`, with git. `mise.toml` pins Gleam, Node.js, Erlang, and rebar3. | Done |
 | 1. File format | The `.gleamfc` format, version 0. See [File structure](spec.md#spec-file). | Done |
 | 2. Script extraction | The file parser takes the script out of the file. gfc writes it into a real `.gleam` module. | Done |
 | 3. Markup compiler | Elements, attributes, events, text, `{#if}`, `{#each}`, `{#case}`, and component calls. | Done |
 | 4. Scoped styles | The CSS scoper and one CSS file for all components. | Done |
 | 5. Example | `examples/counter`: two components in a Lustre app, with render tests and a browser test. | Done |
+| 5a. Rendering modes | CSR, SSR, and SSG. The CLI runs on both targets. Nested `<script>` and `<style>` are raw text elements. `gfc/hydration` passes the model to the client. `examples/fullstack` proves each mode in a browser. See [Rendering modes: CSR, SSR, and SSG](rendering-modes.md). | Done |
 | 6. Component model | Decide between stateless views, local state, and Lustre web components. | Open |
 | 7. Developer comfort | A watch mode, source maps, and better error recovery. | Open |
 | 8. Editor support | Syntax highlighting for `.gleamfc`, then a language server. | Open |
@@ -42,15 +43,16 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | Components | A tag with a dot, for example `<button.view />`, calls a function. | It is explicit and needs no name lookup. |
 | Styles | Scoped by default, with `:global(...)` and `<style global>`. | Single-file components usually have scoped styles. |
 | Output | Formatted with `gleam format`. Committed to git. | `gleam format --check` passes, and a fresh clone builds. |
-| Runtime | No gfc runtime. The output calls Lustre only. | Less code to maintain, and Lustre stays the single runtime. |
+| Runtime | No gfc runtime for views. The output calls Lustre only. gfc depends on Lustre for the small `gfc/hydration` helper. | Lustre stays the single runtime. |
+| Targets | The views and the CLI work on JavaScript and Erlang. | SSR on the BEAM needs the same views on the server. |
+| SSR server | `mist` on the BEAM, in the example. | It is the main Gleam server stack. |
+| SSG | A small Gleam build module that writes `dist/`. No new dependency. | Static pages need only `to_document_string` and file writes. |
 
 <a id="plan-open"></a>
 ## Open questions
 
 1. Must a component file be able to hold local state, as a Lustre component with its own `init` and `update`?
-2. Must the CSS also be in the generated module, for server-side rendering?
-3. Must gfc support the Erlang target, for server-side rendering on the BEAM? Version 0 runs on Node.js.
-4. Which license does the project use for release? The repository uses Apache-2.0 for now.
+2. Which license does the project use for release? The repository uses Apache-2.0 for now.
 
 <a id="plan-proof"></a>
 ## Proof

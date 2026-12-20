@@ -1,0 +1,38 @@
+%% Side effects that the Gleam standard library does not give on Erlang.
+%% src/gfc_ffi.mjs has the same functions for JavaScript.
+-module(gfc_ffi).
+-export([run_command/2, exit/1]).
+
+%% Runs a program and waits for it. Returns {ok, Output} if the exit code is 0.
+run_command(Executable, Arguments) ->
+    case os:find_executable(binary_to_list(Executable)) of
+        false ->
+            {error, <<"Cannot find the program ", Executable/binary>>};
+        Path ->
+            Port = open_port(
+                {spawn_executable, Path},
+                [
+                    {args, [binary_to_list(A) || A <- Arguments]},
+                    binary,
+                    exit_status,
+                    stderr_to_stdout,
+                    hide
+                ]
+            ),
+            collect(Port, [])
+    end.
+
+collect(Port, Output) ->
+    receive
+        {Port, {data, Data}} ->
+            collect(Port, [Data | Output]);
+        {Port, {exit_status, Status}} ->
+            Text = iolist_to_binary(lists:reverse(Output)),
+            case Status of
+                0 -> {ok, Text};
+                _ -> {error, Text}
+            end
+    end.
+
+exit(Code) ->
+    erlang:halt(Code).

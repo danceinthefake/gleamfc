@@ -2,15 +2,17 @@ import gfc/codegen
 import gfc/compiler
 import gfc/css
 import gfc/diagnostic.{Diagnostic}
+import gfc/hydration
 import gfc/sfc
 import gfc/template.{
-  Call, Case, Code, Each, Element, Event, Expression, Flag, If, Literal, Render,
-  Spread, Text, Value,
+  Call, Case, Code, Each, Element, Event, Expression, Flag, If, Literal, RawText,
+  Render, Spread, Text, Value,
 }
 import gfc/text
 import gleam/option.{None, Some}
 import gleam/string
 import gleeunit
+import lustre/element
 
 pub fn main() -> Nil {
   gleeunit.main()
@@ -74,10 +76,40 @@ pub fn duplicate_block_is_an_error_test() {
   assert string.contains(message, "more than one <script>")
 }
 
-pub fn nested_block_is_an_error_test() {
-  let assert Error(Diagnostic(message:, line: 1, column: 6)) =
-    sfc.parse("<div><style>p {}</style></div>")
-  assert string.contains(message, "top level")
+pub fn nested_blocks_are_raw_text_elements_test() {
+  let assert Ok(component) =
+    sfc.parse(
+      "<head><style>p { a: b }</style><script type=\"module\" src={url}></script></head>",
+    )
+  assert component.style == None
+  assert component.script == None
+  assert component.markup
+    == [
+      Element("head", [], [
+        RawText("style", [], "p { a: b }"),
+        RawText(
+          "script",
+          [Value("type", [Literal("module")]), Value("src", [Code("url")])],
+          "",
+        ),
+      ]),
+    ]
+}
+
+pub fn raw_text_element_generates_unsafe_raw_html_test() {
+  let assert Ok(nodes) =
+    parse("<div><script>if (a < b) { go() }</script></div>")
+  let module =
+    codegen.module(
+      source_path: "x",
+      script: "",
+      view: Some(codegen.View("", nodes)),
+      scope_class: Some("gfc-x"),
+    )
+  assert string.contains(
+    module,
+    "gfc_element.unsafe_raw_html(\"\", \"script\", [], \"if (a < b) { go() }\")",
+  )
 }
 
 pub fn stray_closer_at_top_level_is_an_error_test() {
@@ -398,4 +430,18 @@ pub fn diagnostic_shows_source_line_test() {
   let shown =
     diagnostic.to_string(Diagnostic("bad", 2, 3), "a.gleamfc", "one\ntwo\n")
   assert shown == "a.gleamfc:2:3: error: bad\n2 | two\n      ^"
+}
+
+// HYDRATION -------------------------------------------------------------------
+
+pub fn json_script_escapes_closing_tags_test() {
+  let html =
+    hydration.json_script(id: "model", json: "{\"a\":\"</script><b>&\"}")
+    |> element.to_string
+  assert html
+    == "<script id=\"model\" type=\"application/json\">{\"a\":\"\\u003c/script\\u003e\\u003cb\\u003e\\u0026\"}</script>"
+}
+
+pub fn read_json_script_is_an_error_outside_a_browser_test() {
+  assert hydration.read_json_script("model") == Error(Nil)
 }

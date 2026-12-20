@@ -1,0 +1,30 @@
+//// Renders the full HTML page. The SSR server and the SSG build use it.
+
+import gfc/hydration
+import lustre/element
+import shared/counter
+import shared/document
+import shared/state.{type Model}
+
+pub type Mode {
+  /// Client-side rendering: an empty #app. The browser renders all.
+  Csr
+  /// Server-side rendering: the server renders #app for each request.
+  Ssr
+  /// Static site generation: the build renders #app once, to a file.
+  Ssg
+}
+
+pub fn render(model: Model, mode: Mode) -> String {
+  let #(name, content, data) = case mode {
+    Csr -> #("csr", element.none(), element.none())
+    Ssr -> #("ssr", counter.view(model), model_data(model))
+    Ssg -> #("ssg", counter.view(model), model_data(model))
+  }
+  document.view(title: "gfc full-stack example", mode: name, content:, data:)
+  |> element.to_document_string
+}
+
+fn model_data(model: Model) -> element.Element(msg) {
+  hydration.json_script(id: "model", json: state.to_json(model))
+}

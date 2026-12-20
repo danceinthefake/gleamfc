@@ -1,0 +1,49 @@
+<script args="model: Model">
+import gleam/int
+import shared/state.{type Model, Decrement, Increment}
+</script>
+
+<section class="counter">
+  <p class="count">Count: {int.to_string(model.count)}</p>
+  <div class="row">
+    <button on:click={Decrement}>-1</button>
+    <button on:click={Increment}>+1</button>
+  </div>
+  {#if model.count >= 10}
+    <p class="badge">Double digits!</p>
+  {/if}
+</section>
+
+<style>
+.counter {
+  max-width: 360px;
+  margin: 32px auto;
+  padding: 24px;
+  border-radius: 12px;
+  background: #f4f6fb;
+  color: #1c2540;
+}
+
+.count {
+  font-size: 24px;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid #3b4a6b;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1c2540;
+  font: inherit;
+}
+
+.badge {
+  color: #0e5132;
+}
+</style>

@@ -59,7 +59,7 @@ Rules:
 1. The compiler changes each CRLF line ending to LF before it reads the file.
 2. A `<script>` or `<style>` tag at the top level starts a block. The tag name must be followed by white space or `>`. Thus, `<scripts>` is an ordinary element.
 3. A block ends at the first matching closing tag. Do not put the text `</script>` in a Gleam string in the script.
-4. A `<script>` or `<style>` tag in an element or in a control block is an error.
+4. A `<script>` or `<style>` tag in an element or in a control block is an ordinary element. See [Raw text elements](#spec-template-raw).
 5. If a file has two blocks of the same kind, the compiler stops with an error.
 6. All other top-level content is markup. If the markup has parts before, between, and after the blocks, the compiler joins the parts in order.
 7. `<template>` is an ordinary HTML element. It has no special meaning.
@@ -114,7 +114,18 @@ An element is an HTML tag, for example `<div class="card">...</div>`. The compil
 1. The void elements `area`, `base`, `br`, `col`, `embed`, `hr`, `img`, `input`, `link`, `meta`, `source`, `track`, and `wbr` have no closing tag.
 2. Any element can close itself with `/>`, for example `<div />`.
 3. A tag name that starts with an uppercase letter is an error. To use another component, see [component calls](#spec-template-components).
-4. The elements `<script>` and `<style>` are blocks. They are permitted only at the top level of the file.
+4. A `<script>` or `<style>` element at the top level is a block. In other places, it is a [raw text element](#spec-template-raw).
+
+<a id="spec-template-raw"></a>
+### Raw text elements
+
+A `<script>` or `<style>` element in an element or in a control block is a raw text element. A page shell for server-side rendering uses raw text elements, for example to load the client.
+
+1. The compiler copies the content without changes. It does not read `{expr}`, character references, or comments in the content.
+2. The content ends at the first matching closing tag.
+3. The attributes follow the normal rules. Thus, `<script type="module" src={url}></script>` is permitted.
+4. The compiler makes a call to `element.unsafe_raw_html("", tag, attributes, content)`. The compiler does not add the scope class.
+5. To put data from the server in the page, use `gfc/hydration.json_script`. It escapes the data correctly.
 
 <a id="spec-template-attributes"></a>
 ### Attributes
@@ -247,7 +258,7 @@ The generated module has these parts, in this order:
 3. The script, without changes.
 4. The view function, if the file has markup or an `args` attribute.
 
-The compiler formats the module with `gleam format --stdin`. Thus, `gleam format --check` accepts the module. If the formatter fails, the compiler writes the module without formatting, and `gleam build` shows the syntax error.
+The compiler formats the module with `gleam format`. Thus, `gleam format --check` accepts the module. If the formatter fails, the compiler writes the module without formatting, and `gleam build` shows the syntax error.
 
 If the target `.gleam` file exists and does not start with the gfc header, the compiler does not overwrite it. It stops with an error.
 
@@ -259,6 +270,8 @@ If the target `.gleam` file exists and does not start with the gfc header, the c
 | `gleam run -m gfc -- build [root]` | Compile each `.gleamfc` file in `root/src`. Write the modules and the CSS file. |
 | `gleam run -m gfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
 | `gleam run -m gfc -- help` | Show the usage. |
+
+The commands work on the JavaScript target and on the Erlang target. The compiler formats each module with `gleam format` through a scratch file in `build/gfc`.
 
 The default `root` is the current directory. The option `--css=PATH` sets the CSS file. The path is relative to `root`.
 
@@ -300,6 +313,5 @@ Invariants:
 1. The component model. Version 0 makes one stateless view function. A later version can add local state or Lustre web components.
 2. Keyed lists in `{#each}`.
 3. Source maps from the generated module back to the component file.
-4. CSS in the generated module, for server-side rendering.
-5. Editor support: syntax highlighting and a language server.
-6. A watch mode.
+4. Editor support: syntax highlighting and a language server.
+5. A watch mode.

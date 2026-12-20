@@ -1,0 +1,28 @@
+<!--
+  The HTML page for all three modes. The server and the static build render
+  it with element.to_document_string. The nested <style> and <script> are
+  ordinary elements: gfc copies their content without changes.
+-->
+<script args="title: String, mode: String, content: Element(msg), data: Element(msg)">
+import lustre/element.{type Element}
+</script>
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <link rel="stylesheet" href="/gfc.css" />
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; background: #ffffff; }
+    </style>
+  </head>
+  <body data-mode={mode}>
+    <div id="app">{@render content}</div>
+    {@render data}
+    <script type="module">
+      import { main } from "/js/client/client.mjs";
+      main();
+    </script>
+  </body>
+</html>

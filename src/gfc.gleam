@@ -107,7 +107,8 @@ fn run(mode: Mode, root: String, css_path: String) -> Bool {
       True
     }
     Ok(files) -> {
-      let results = list.map(files, compile_file(source_dir, _))
+      let scratch = scratch_dir(root)
+      let results = list.map(files, compile_file(source_dir, scratch, _))
       let compiled = list.filter_map(results, fn(result) { result })
       let failed = list.length(compiled) < list.length(results)
       let modules_ok = list.all(compiled, emit_module(mode, _))
@@ -129,7 +130,11 @@ fn component_files(source_dir: String) -> Result(List(String), String) {
   })
 }
 
-fn compile_file(source_dir: String, file: String) -> Result(Compiled, Nil) {
+fn compile_file(
+  source_dir: String,
+  scratch: String,
+  file: String,
+) -> Result(Compiled, Nil) {
   let relative = relative_to(file, source_dir)
   let module_name = string.drop_end(relative, string.length(".gleamfc"))
   let display = "src/" <> relative
@@ -147,7 +152,8 @@ fn compile_file(source_dir: String, file: String) -> Result(Compiled, Nil) {
           Error(Nil)
         }
         Ok(output) -> {
-          let module = format(output.module) |> result.unwrap(output.module)
+          let module =
+            format(output.module, scratch) |> result.unwrap(output.module)
           let css = case output.css {
             Some(css) -> "/* " <> display <> " */\n" <> css <> "\n"
             None -> ""
@@ -231,10 +237,48 @@ fn write(target: String, content: String, label: String) -> Bool {
   }
 }
 
+// FORMAT ----------------------------------------------------------------------
+
+/// The directory for the scratch file of the formatter.
+fn scratch_dir(root: String) -> String {
+  case root {
+    "." -> "build/gfc"
+    _ -> filepath.join(root, "build/gfc")
+  }
+}
+
+/// Formats Gleam source with `gleam format`. The source goes through a
+/// scratch file, so the same code works on JavaScript and on Erlang. If the
+/// formatter fails, the result is an error and the caller keeps the source.
+fn format(source: String, scratch: String) -> Result(String, Nil) {
+  let path = filepath.join(scratch, "format.gleam")
+  let formatted = {
+    use _ <- result.try(
+      simplifile.create_directory_all(scratch) |> result.replace_error(Nil),
+    )
+    use _ <- result.try(
+      simplifile.write(path, source) |> result.replace_error(Nil),
+    )
+    use _ <- result.try(
+      run_command("gleam", ["format", path]) |> result.replace_error(Nil),
+    )
+    simplifile.read(path) |> result.replace_error(Nil)
+  }
+  let _ = simplifile.delete(path)
+  formatted
+}
+
 // FFI -------------------------------------------------------------------------
 
-@external(javascript, "./gfc_ffi.mjs", "format")
-fn format(source: String) -> Result(String, String)
+/// Runs a program and waits for it. The result holds the output. It is an
+/// error if the program is not found or exits with a code that is not 0.
+@external(erlang, "gfc_ffi", "run_command")
+@external(javascript, "./gfc_ffi.mjs", "run_command")
+fn run_command(
+  executable: String,
+  arguments: List(String),
+) -> Result(String, String)
 
+@external(erlang, "gfc_ffi", "exit")
 @external(javascript, "./gfc_ffi.mjs", "exit")
 fn exit(code: Int) -> Nil
