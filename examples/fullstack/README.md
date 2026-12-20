@@ -29,4 +29,4 @@ Then open `http://localhost:3000/` and `http://localhost:3000/spa`. To see the S
 
 ## Test
 
-Build first. Then run `npm install` and `node e2e.mjs`. The test starts the servers, runs 23 checks in Chromium, and stops the servers.
+Build first. Then run `npm install` and `node e2e.mjs`. The test starts the servers, runs 27 checks in Chromium, and stops the servers.

@@ -127,7 +127,7 @@ sequenceDiagram
 
 | File | Job |
 | --- | --- |
-| `src/gfc.gleam` | The command line interface: `build`, `check`, and `help`. |
+| `src/gfc.gleam` | The command line interface: `build`, `check`, `compile`, `watch`, and `help`. |
 | `src/gfc/compiler.gleam` | The pipeline for one file. It has no side effects. |
 | `src/gfc/sfc.gleam` | The file parser. It takes out the blocks. |
 | `src/gfc/template.gleam` | The markup parser and the node tree. |
@@ -136,9 +136,10 @@ sequenceDiagram
 | `src/gfc/cursor.gleam` | The read position that the parsers share. |
 | `src/gfc/text.gleam` | Text helpers: splitting, escaping, and character references. |
 | `src/gfc/diagnostic.gleam` | Error messages with a line and a column. |
+| `src/gfc/sourcemap.gleam` | Maps a Gleam error in a generated module back to the component file. See [Error mapping](spec.md#spec-errors). |
 | `src/gfc/hydration.gleam` | The model handoff for SSR and SSG: `json_script` and `read_json_script`. |
 | `src/gfc/component.gleam` | `render`: draws a component with local state, with a declarative shadow root outside the browser. |
-| `src/gfc_ffi.mjs`, `src/gfc_ffi.erl` | Run a program (`gleam format`) and set the exit code, on JavaScript and on Erlang. |
+| `src/gfc_ffi.mjs`, `src/gfc_ffi.erl` | Run a program (`gleam format`, `gleam build`), wait, and set the exit code, on JavaScript and on Erlang. |
 | `src/gfc_runtime_ffi.mjs` | Browser side of the runtime helpers. |
 
 <a id="how-decisions"></a>
@@ -157,7 +158,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 48 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, and the runtime helpers. |
+| `gleam test` and `gleam test --target erlang` | 57 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, and the runtime helpers. |
 | `cd examples/counter && gleam run -m gfc -- build` | gfc compiles the two example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
 | `cd examples/counter && gleam test` | The views render to the expected HTML. |

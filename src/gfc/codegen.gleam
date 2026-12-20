@@ -34,6 +34,7 @@ type Aliases {
     list: String,
     lustre: String,
     component: String,
+    keyed: String,
   )
 }
 
@@ -45,6 +46,7 @@ const used_modules = [
   #("gleam/list", "gfc_list"),
   #("lustre", "gfc_lustre"),
   #("gfc/component", "gfc_component"),
+  #("lustre/element/keyed", "gfc_keyed"),
 ]
 
 /// Writes the module. `source_path` is the path of the component file, for
@@ -71,6 +73,7 @@ pub fn module(
       list: alias("gleam/list", "gfc_list"),
       lustre: alias("lustre", "gfc_lustre"),
       component: alias("gfc/component", "gfc_component"),
+      keyed: alias("lustre/element/keyed", "gfc_keyed"),
     )
   let view_code = case view {
     None -> ""
@@ -347,8 +350,12 @@ fn generate_node(
         False -> labeled_call(function, attributes, children, aliases, scope)
       }
     If(branches:, otherwise:) -> if_chain(branches, otherwise, aliases, scope)
-    Each(items:, pattern:, index:, body:) -> {
+    Each(items:, pattern:, index:, key:, body:) -> {
       let body = branch_group(body, aliases, scope)
+      let #(fragment, body) = case key {
+        None -> #(aliases.element, body)
+        Some(key) -> #(aliases.keyed, "#(" <> key <> ", " <> body <> ")")
+      }
       let #(parameter, body) = case text.is_name(pattern) {
         True -> #(pattern, body)
         False -> #(
@@ -360,7 +367,7 @@ fn generate_node(
         None -> #("map", parameter)
         Some(index) -> #("index_map", parameter <> ", " <> index)
       }
-      aliases.element
+      fragment
       <> ".fragment("
       <> aliases.list
       <> "."

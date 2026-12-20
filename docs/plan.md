@@ -27,7 +27,7 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | 5. Example | `examples/counter`: two components in a Lustre app, with render tests and a browser test. | Done |
 | 5a. Rendering modes | CSR, SSR, and SSG. The CLI runs on both targets. Nested `<script>` and `<style>` are raw text elements. `gfc/hydration` passes the model to the client. `examples/fullstack` proves each mode in a browser. See [Rendering modes: CSR, SSR, and SSG](rendering-modes.md). | Done |
 | 6. Component model | Stateless views by default. Opt-in local state with `<script component="tag-name">`: a Lustre component that renders on the server in a declarative shadow root and hydrates in the browser. See [Components with local state](spec.md#spec-stateful). | Done |
-| 7. Developer comfort | A watch mode, source maps, and better error recovery. | Open |
+| 7. Developer comfort | `compile` shows Gleam errors at their place in the `.gleamfc` file. `watch` compiles again on each change. `{#each items as item (key)}` makes a keyed list. See [Error mapping](spec.md#spec-errors). | Done |
 | 8. Editor support | Syntax highlighting for `.gleamfc`, then a language server. | Open |
 | 9. Release | Publish `gfc` to Hex. Hex had no package named `gfc` on 2026-12-20. | Open |
 
@@ -48,6 +48,9 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | SSR server | `mist` on the BEAM, in the example. | It is the main Gleam server stack. |
 | SSG | A small Gleam build module that writes `dist/`. No new dependency. | Static pages need only `to_document_string` and file writes. |
 | Component model | Stateless by default. Local state is opt-in with the `component` attribute, as a Lustre component. | Stateless views are the Lustre way. Lustre components add local state and still work with SSR and SSG through declarative shadow DOM. |
+| Error mapping | Find each markup expression in both files with white space ignored. Map script lines by text. | Positions stay exact after `gleam format`, with no change to the Gleam compiler. |
+| Watch mode | Compare the files by content, each 300 milliseconds. | The standard library has no file events. A content check also finds two saves in the same second. |
+| Keyed lists | A key in parentheses at the end of the `{#each}` header, as in Svelte. It generates `keyed.fragment`. | A component with local state must keep its state when a list changes order. |
 | Hydration safety | Empty branches are `fragment([])`, and adjacent text is one text node. | `none()` and split text nodes do not match the server HTML. The browser test found both problems. |
 
 <a id="plan-open"></a>

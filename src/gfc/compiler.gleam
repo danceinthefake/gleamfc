@@ -16,7 +16,14 @@ import gleam/string
 pub type Output {
   /// `module` is the Gleam source of the generated module. `css` is the
   /// style of the component after scoping, if the file has a style block.
-  Output(module: String, css: Option(String))
+  /// `view` and `script` let `gfc/sourcemap` map errors back to the file:
+  /// `script` is the script content and the line where it starts.
+  Output(
+    module: String,
+    css: Option(String),
+    view: Option(codegen.View),
+    script: Option(#(String, Int)),
+  )
 }
 
 /// Compiles one component file.
@@ -53,7 +60,9 @@ pub fn compile(
   use stateful <- result.try(stateful(component.script, view, style_css))
   let module =
     codegen.module(source_path: path, script:, view:, scope_class:, stateful:)
-  Ok(Output(module:, css: style_css))
+  let script_position =
+    option.map(component.script, fn(block) { #(block.content, block.line) })
+  Ok(Output(module:, css: style_css, view:, script: script_position))
 }
 
 /// The scope class of a module, for example `gfc-ui-button`.

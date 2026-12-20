@@ -1,7 +1,7 @@
 <script args="model: Model">
 import gleam/int
 import shared/clicker
-import shared/state.{type Model, Decrement, Increment}
+import shared/state.{type Model, Decrement, Increment, Swap}
 </script>
 
 <section class="counter">
@@ -14,6 +14,13 @@ import shared/state.{type Model, Decrement, Increment}
     <p class="badge">Double digits!</p>
   {/if}
   <clicker.element start="3" />
+  <!-- A keyed list: each clicker keeps its local state when the order changes. -->
+  <button class="swap" on:click={Swap}>Swap a and b</button>
+  <ul class="pair">
+    {#each state.clicker_names(model) as name (name)}
+      <li>{name}: <clicker.element id="clicker-{name}" start="0" /></li>
+    {/each}
+  </ul>
 </section>
 
 <style>

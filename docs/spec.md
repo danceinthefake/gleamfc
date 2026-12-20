@@ -192,6 +192,10 @@ The compiler decodes these character references: `&amp;`, `&lt;`, `&gt;`, `&quot
   <li>{int.to_string(index)}: {item}</li>
 {/each}
 
+{#each model.todos as todo (todo.id)}
+  <li>{todo.title}</li>
+{/each}
+
 {#case model.user}
   {:is Some(user)} <p>Hello, {user.name}</p>
   {:is None} <p>Sign in</p>
@@ -204,6 +208,7 @@ The compiler decodes these character references: `&amp;`, `&lt;`, `&gt;`, `&quot
 | `{#if c}A{/if}` | `case c { True -> A False -> element.fragment([]) }` |
 | `{#each xs as x}A{/each}` | `element.fragment(list.map(xs, fn(x) { A }))` |
 | `{#each xs as x, i}A{/each}` | `element.fragment(list.index_map(xs, fn(x, i) { A }))` |
+| `{#each xs as x (k)}A{/each}` | `keyed.fragment(list.map(xs, fn(x) { #(k, A) }))` |
 | `{#case v}{:is P}A{/case}` | `case v { P -> A }` |
 
 Rules:
@@ -213,9 +218,10 @@ Rules:
 
 The compiler does not use `element.none()` for an empty branch. On a server, `none()` renders nothing, but in a browser it is an empty text node. That difference moves the siblings that follow, and hydration then replaces them. An empty fragment renders comment markers that Lustre reads back during hydration.
 3. The `as` part of `{#each}` can be any Gleam pattern. If the pattern is not one name, the compiler matches it with a `case` expression.
-4. A `{:is}` clause can have a guard, for example `{:is Some(n) if n > 0}`.
-5. In a `{#case}` block, only white space is permitted before the first `{:is}` clause.
-6. If a branch starts or ends with a text node that is only one space, the compiler removes that text node.
+4. A key (a value that identifies one item of a list) is optional. Write it in parentheses at the end of the `{#each}` header, after a space. The key must be a `String`, and each item must have a different key. With a key, Lustre moves the element of an item when the order changes. Without a key, Lustre compares the items by position. Thus, a component with local state in a list that changes order must have a key.
+5. A `{:is}` clause can have a guard, for example `{:is Some(n) if n > 0}`.
+6. In a `{#case}` block, only white space is permitted before the first `{:is}` clause.
+7. If a branch starts or ends with a text node that is only one space, the compiler removes that text node.
 
 <a id="spec-template-components"></a>
 ### Component calls
@@ -320,7 +326,7 @@ Version 0 does not add the CSS to the generated module. The `gfc build` command 
 The generated module has these parts, in this order:
 
 1. A header comment that names the component file and tells the reader not to edit the module.
-2. The imports that the generated code needs. The compiler uses the alias `gfc_element`, `gfc_attribute`, `gfc_event`, or `gfc_list`. If the script already imports the module, the compiler uses the alias of the script and adds no import.
+2. The imports that the generated code needs. The compiler uses the alias `gfc_element`, `gfc_attribute`, `gfc_event`, `gfc_list`, or `gfc_keyed` (for `lustre/element/keyed`). If the script already imports the module, the compiler uses the alias of the script and adds no import.
 3. The script, without changes.
 4. The view function, if the file has markup or an `args` attribute.
 
@@ -335,6 +341,8 @@ If the target `.gleam` file exists and does not start with the gfc header, the c
 | --- | --- |
 | `gleam run -m gfc -- build [root]` | Compile each `.gleamfc` file in `root/src`. Write the modules and the CSS file. |
 | `gleam run -m gfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
+| `gleam run -m gfc -- compile [root]` | Do `build`, then run `gleam build`. Show each error and warning in a generated module at its place in the component file. Exit with the code of `gleam build`. |
+| `gleam run -m gfc -- watch [root]` | Do `compile`, then do it again each time a file in `root/src` changes. |
 | `gleam run -m gfc -- help` | Show the usage. |
 
 The commands work on the JavaScript target and on the Erlang target. The compiler formats each module with `gleam format` through a scratch file in `build/gfc`.
@@ -342,6 +350,20 @@ The commands work on the JavaScript target and on the Erlang target. The compile
 The default `root` is the current directory. The option `--css=PATH` sets the CSS file. The path is relative to `root`.
 
 An error message has the format `path:line:column: error: message`, and then the source line and a caret.
+
+The watch mode compares the files by their content each 300 milliseconds. It takes its snapshot (the list of files and their content) after each run. Thus, the files that gfc writes do not start one more run.
+
+<a id="spec-errors"></a>
+## Error mapping
+
+The Gleam compiler reports a type error at a line and a column of the generated module. The `compile` and `watch` commands change that location to the line and the column in the component file. They also show the line of the component file below the location.
+
+A source map (a table from positions in one file to positions in another) does this. gfc makes it for each module in two parts:
+
+1. Markup code. The compiler copies each Gleam expression of the markup into the module without changes. Only `gleam format` changes the white space. Thus, the map finds each expression in both files, in the order of the code generator, with white space ignored. It then maps a position character by character.
+2. Script code. gfc copies the script without changes. The map finds the generated line by its text, with white space at the start and at the end ignored. If the same text is on more than one line, the map uses the same occurrence in both files.
+
+If a position is in code that gfc generated, the map has no source position. The output then keeps the generated location and adds the path of the component file.
 
 <a id="spec-contracts"></a>
 ## Contracts
@@ -373,12 +395,11 @@ Invariants:
 3. `gleam run -m gfc -- check` in the example must exit with code 0 after a build.
 4. A test in the example renders the view functions to HTML with `element.to_string` and compares the result.
 5. A browser test opens the example page, clicks the buttons, and makes sure that the count changes.
-6. The browser test in `examples/fullstack` proves invariant 4. It counts the DOM changes in `#app` from the end of HTML parsing until hydration is done. The count must be 0 for SSR and SSG. It also proves that a component with local state renders in each mode and keeps its server-rendered button.
+6. Unit tests of `gfc/sourcemap` map a markup position, a view parameter, and a script position. They also rewrite a Gleam error, and keep a location in another module.
+7. The browser test in `examples/fullstack` proves invariant 4. It counts the DOM changes in `#app` from the end of HTML parsing until hydration is done. The count must be 0 for SSR and SSG. It also proves that a component with local state renders in each mode and keeps its server-rendered button. A keyed list of two such components changes order, and each component keeps its element and its state. Without the key, these checks fail.
 
 <a id="spec-open"></a>
 ## Open items
 
-1. Keyed lists in `{#each}`.
-2. Source maps from the generated module back to the component file.
-3. Editor support: syntax highlighting and a language server.
-4. A watch mode.
+1. Editor support: syntax highlighting and a language server.
+2. Error mapping in the editor. Today, only the `compile` and `watch` commands map errors.

@@ -4,11 +4,13 @@ import gfc/css
 import gfc/diagnostic.{Diagnostic}
 import gfc/hydration
 import gfc/sfc
+import gfc/sourcemap
 import gfc/template.{
   Call, Case, Code, Each, Element, Event, Expression, Flag, If, Literal, RawText,
   Render, Spread, Text, Value,
 }
 import gfc/text
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleeunit
@@ -186,7 +188,7 @@ pub fn if_chain_test() {
 }
 
 pub fn each_with_index_test() {
-  let assert Ok([Each(items, pattern, index, body)]) =
+  let assert Ok([Each(items, pattern, index, None, body)]) =
     parse("{#each list.take(xs, 3) as x, i} <li>{x}</li> {/each}")
   assert items == "list.take(xs, 3)"
   assert pattern == "x"
@@ -195,10 +197,45 @@ pub fn each_with_index_test() {
 }
 
 pub fn each_with_tuple_pattern_test() {
-  let assert Ok([Each(_, pattern, index, _)]) =
+  let assert Ok([Each(_, pattern, index, None, _)]) =
     parse("{#each pairs as #(a, b)}{a}{/each}")
   assert pattern == "#(a, b)"
   assert index == None
+}
+
+pub fn each_with_key_test() {
+  let assert Ok([Each(_, pattern, index, key, _)]) =
+    parse("{#each todos as todo, i (todo.id)}{todo.title}{/each}")
+  assert pattern == "todo"
+  assert index == Some("i")
+  assert key == Some("todo.id")
+  let assert Ok([Each(_, pattern, None, key, _)]) =
+    parse("{#each pairs as #(id, name) (int.to_string(id))}{name}{/each}")
+  assert pattern == "#(id, name)"
+  assert key == Some("int.to_string(id)")
+}
+
+pub fn each_with_empty_key_is_an_error_test() {
+  let assert Error(Diagnostic(message:, ..)) =
+    parse("{#each todos as todo ()}{todo}{/each}")
+  assert message == "The key of {#each} is empty."
+}
+
+pub fn keyed_each_generates_a_keyed_fragment_test() {
+  let assert Ok(output) =
+    compiler.compile(
+      source: "<script args=\"todos: List(Todo)\"></script>\n<ul>{#each todos as todo (todo.id)}<li>{todo.title}</li>{/each}</ul>",
+      path: "todos.gleamfc",
+      module_name: "todos",
+    )
+  assert string.contains(
+    output.module,
+    "import lustre/element/keyed as gfc_keyed",
+  )
+  assert string.contains(
+    output.module,
+    "gfc_keyed.fragment(gfc_list.map(todos, fn(todo) {\n#(todo.id, ",
+  )
 }
 
 pub fn case_block_test() {
@@ -541,4 +578,107 @@ pub fn element_call_takes_html_attributes_test() {
     module,
     "c.element([gfc_attribute.attribute(\"start\", \"3\"), gfc_event.on_change(Changed), gfc_attribute.class(\"gfc-x\")], [gfc_element.element(\"b\"",
   )
+}
+
+// SOURCE MAP ------------------------------------------------------------------
+
+const map_source =
+  "<script args=\"user: User\">
+pub type User {
+  User(name: String)
+}
+</script>
+
+<p class=\"greeting\">
+  Hello, {user.name}!
+</p>
+"
+
+fn map_for(source: String) -> #(String, sourcemap.SourceMap) {
+  let assert Ok(output) =
+    compiler.compile(source:, path: "src/hello.gleamfc", module_name: "hello")
+  let map =
+    sourcemap.new(
+      generated: output.module,
+      source:,
+      script: output.script,
+      view: output.view,
+    )
+  #(output.module, map)
+}
+
+/// The line and the column of the last occurrence of `part` in `text`.
+fn last_position(text: String, part: String) -> #(Int, Int) {
+  let lines = string.split(text, "\n")
+  let assert Ok(#(line, index)) =
+    lines
+    |> list.index_map(fn(line, index) { #(line, index + 1) })
+    |> list.filter(fn(pair) { string.contains(pair.0, part) })
+    |> list.last
+  let assert Ok(#(before, _)) = string.split_once(line, part)
+  #(index, string.length(before) + 1)
+}
+
+pub fn maps_a_markup_position_to_the_component_file_test() {
+  let #(module, map) = map_for(map_source)
+  let #(line, column) = last_position(module, "user.name")
+  assert sourcemap.lookup(map, line, column + 5) == Ok(#(8, 16))
+}
+
+pub fn maps_a_view_parameter_to_the_args_attribute_test() {
+  let #(module, map) = map_for(map_source)
+  let #(line, column) = last_position(module, "user: User")
+  assert sourcemap.lookup(map, line, column) == Ok(#(1, 15))
+}
+
+pub fn maps_a_script_position_by_its_line_test() {
+  let #(module, map) = map_for(map_source)
+  let #(line, column) = last_position(module, "name: String")
+  assert sourcemap.lookup(map, line, column) == Ok(#(3, 8))
+}
+
+pub fn generated_code_has_no_source_position_test() {
+  let #(module, map) = map_for(map_source)
+  let #(line, column) = last_position(module, "pub fn view(")
+  assert sourcemap.lookup(map, line, column) == Error(Nil)
+}
+
+pub fn rewrites_a_gleam_error_to_the_component_file_test() {
+  let #(module, map) = map_for(map_source)
+  let #(line, column) = last_position(module, "user.name")
+  let number = string.inspect(line)
+  let output = "error: Unknown record field
+   ┌─ /project/src/hello.gleam:" <> number <> ":" <> string.inspect(column + 5) <> "
+   │
+" <> number <> " │ x
+   │ ^^^^ Did you mean `name`?
+"
+  let modules = [
+    sourcemap.Module(
+      generated_path: "src/hello.gleam",
+      source_path: "src/hello.gleamfc",
+      source: map_source,
+      map:,
+    ),
+  ]
+  assert sourcemap.rewrite(output, modules) == "error: Unknown record field
+   ┌─ src/hello.gleamfc:8:16
+   │
+ 8 │   Hello, {user.name}!
+   │                ^^^^ Did you mean `name`?
+"
+}
+
+pub fn keeps_a_location_in_other_modules_test() {
+  let output = "   ┌─ /project/src/app.gleam:3:1\n"
+  let #(_, map) = map_for(map_source)
+  let modules = [
+    sourcemap.Module(
+      generated_path: "src/hello.gleam",
+      source_path: "src/hello.gleamfc",
+      source: map_source,
+      map:,
+    ),
+  ]
+  assert sourcemap.rewrite(output, modules) == output
 }

@@ -96,7 +96,7 @@ try {
   // SSR: the server renders the count from the request.
   const ssrHtml = await (await fetch(`http://localhost:${SSR_PORT}/?start=5`)).text();
   check(ssrHtml.includes("Count: 5"), "SSR: the HTML has Count: 5 before JavaScript");
-  check(ssrHtml.includes('{"count":5}'), "SSR: the HTML has the model as JSON");
+  check(ssrHtml.includes('{"count":5,"swapped":false}'), "SSR: the HTML has the model as JSON");
   const ssr = await browser.newPage();
   ssr.on("pageerror", (e) => errors.push(e.message));
   await ssr.addInitScript(watchRemovals);
@@ -150,7 +150,7 @@ try {
   // Wait until the client defines the custom element and Lustre hydrates it.
   await comp.evaluate(() => customElements.whenDefined("gfc-clicker"));
   await comp.waitForTimeout(100);
-  const clicker = comp.locator("gfc-clicker button");
+  const clicker = comp.locator("gfc-clicker button").first();
   await clicker.click();
   await comp.waitForFunction(
     (f) => eval(f)().textContent.includes("Local clicks: 4"),
@@ -162,8 +162,27 @@ try {
   check((await clickAndRead(comp, "+1", "Count: 6")) === "Count: 6", "component: the app count changes alone");
   check((await clicker.textContent()).includes("Local clicks: 4"), "component: local state stays after the parent renders");
 
+  // A keyed list: {#each ... as name (name)}. Each clicker must keep its
+  // element and its local state when the order of the list changes.
+  const keyedA = comp.locator("#clicker-a button");
+  await keyedA.click();
+  await keyedA.click();
+  await comp.waitForFunction(
+    () => document.getElementById("clicker-a").shadowRoot.textContent.includes("Local clicks: 2"),
+    null,
+    { timeout: 3000 },
+  ).catch(() => {});
+  await comp.evaluate(() => { document.getElementById("clicker-a").__mark = "a"; });
+  await comp.getByRole("button", { name: "Swap a and b" }).click();
+  await comp.waitForFunction(() => document.querySelector(".pair li")?.textContent.startsWith("b"), null, { timeout: 3000 }).catch(() => {});
+  const order = await comp.evaluate(() => [...document.querySelectorAll(".pair gfc-clicker")].map((e) => e.id).join(","));
+  check(order === "clicker-b,clicker-a", `keyed: the swap changes the order (${order})`);
+  check(await comp.evaluate(() => document.getElementById("clicker-a").__mark === "a"), "keyed: clicker a is the same element after the swap");
+  check((await keyedA.textContent()).includes("Local clicks: 2"), "keyed: clicker a keeps its 2 clicks after the swap");
+  check((await comp.locator("#clicker-b button").textContent()).includes("Local clicks: 0"), "keyed: clicker b keeps its 0 clicks after the swap");
+
   // CSR: the browser renders the component in its shadow root.
-  const csrClicker = csr.locator("gfc-clicker button");
+  const csrClicker = csr.locator("gfc-clicker button").first();
   await csrClicker.click();
   await csr.waitForFunction(() => document.querySelector("gfc-clicker").shadowRoot.textContent.includes("Local clicks: 4"), null, { timeout: 3000 }).catch(() => {});
   check((await csrClicker.textContent()).includes("Local clicks: 4"), "component: CSR renders and reacts");

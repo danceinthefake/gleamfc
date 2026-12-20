@@ -27,8 +27,15 @@ pub type Node {
   RawText(tag: String, attributes: List(Attribute), content: String)
   /// `{#if}` with its `{:else if}` branches and the `{:else}` children.
   If(branches: List(#(String, List(Node))), otherwise: List(Node))
-  /// `{#each items as pattern, index}`.
-  Each(items: String, pattern: String, index: Option(String), body: List(Node))
+  /// `{#each items as pattern, index (key)}`. The index and the key are
+  /// optional. A key makes a keyed list.
+  Each(
+    items: String,
+    pattern: String,
+    index: Option(String),
+    key: Option(String),
+    body: List(Node),
+  )
   /// `{#case subject}` with its `{:is pattern}` clauses.
   Case(subject: String, clauses: List(#(String, List(Node))))
 }
@@ -563,6 +570,7 @@ fn each_block(start: Cursor) -> Result(#(Node, Cursor), Diagnostic) {
         ))
     },
   )
+  use #(binding, key) <- result.try(each_key(start, binding))
   let #(pattern, index) = case
     list.reverse(text.split_top_level(binding, ","))
   {
@@ -578,7 +586,32 @@ fn each_block(start: Cursor) -> Result(#(Node, Cursor), Diagnostic) {
   }
   use #(body, rest) <- result.try(branch(rest))
   use rest <- result.map(expect_end(start, rest, "each"))
-  #(Each(string.trim(items), string.trim(pattern), index, body), rest)
+  #(Each(string.trim(items), string.trim(pattern), index, key, body), rest)
+}
+
+/// Splits the key from the end of an `{#each}` binding, as in
+/// `item, index (item.id)`. A space must come before the open parenthesis,
+/// so a pattern such as `#(a, b)` is not a key.
+fn each_key(
+  start: Cursor,
+  binding: String,
+) -> Result(#(String, Option(String)), Diagnostic) {
+  case list.reverse(text.split_top_level(binding, " (")) {
+    [last, _, ..] as parts ->
+      case string.ends_with(string.trim_end(last), ")") {
+        False -> Ok(#(binding, None))
+        True -> {
+          let key = string.drop_end(string.trim_end(last), 1) |> string.trim
+          let pattern =
+            parts |> list.drop(1) |> list.reverse |> string.join(" (")
+          case key {
+            "" -> Error(cursor.error(start, "The key of {#each} is empty."))
+            _ -> Ok(#(pattern, Some(key)))
+          }
+        }
+      }
+    _ -> Ok(#(binding, None))
+  }
 }
 
 fn case_block(start: Cursor) -> Result(#(Node, Cursor), Diagnostic) {

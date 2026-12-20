@@ -96,6 +96,13 @@ gfc runs on the JavaScript target (Node.js) and on the Erlang target. You need G
    gleam build
    ```
 
+   You can also do steps 3 and 4 with one command. `compile` shows each type error at its line in the `.gleamfc` file. `watch` does the same each time you save a file.
+
+   ```sh
+   gleam run -m gfc -- compile
+   gleam run -m gfc -- watch
+   ```
+
 5. Link `priv/static/gfc.css` from your HTML page.
 
 Commit the generated `.gleam` files. In CI, run `gleam run -m gfc -- check` to make sure that they are current.
@@ -113,6 +120,7 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `<input {attribute.value(text)} />` | Spread one Lustre `Attribute`. |
 | `{#if c}...{:else if d}...{:else}...{/if}` | Conditions. |
 | `{#each items as item, index}...{/each}` | Lists. |
+| `{#each items as item (item.id)}...{/each}` | Keyed lists. Use a key if the items can change order. |
 | `{#case value}{:is Some(x)}...{:is None}...{/case}` | Gleam pattern matching. |
 | `{@render element}` | Insert an `Element`. |
 | `<button.view label="Add" />` | Call another component. |
@@ -140,7 +148,7 @@ The [spec](docs/spec.md) gives the full rules.
 gleam test                                   # unit tests of the compiler
 gleam test --target erlang                   # the same tests on Erlang
 cd examples/counter
-gleam run -m gfc -- build                    # compile the components
+gleam run -m gfc -- compile                  # compile the components and the app
 gleam test                                   # render tests
 python3 -m http.server 8000                  # serve the example page
 ```

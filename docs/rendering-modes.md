@@ -160,4 +160,4 @@ Run these commands in `examples/fullstack`:
 | `cd shared && gleam run -m gfc -- build` | gfc runs on the Erlang target. |
 | `cd client && gleam build` | The shared components compile for JavaScript. |
 | `cd server && gleam run -m ssg` | The SSG build writes `dist/index.html` and `dist/ten/index.html`. |
-| `node e2e.mjs` | 23 browser checks pass. CSR renders and reacts. SSR and SSG send HTML before JavaScript. Hydration changes no node in `#app`. Clicks work after hydration. A component with local state renders in each mode, is styled before JavaScript runs, keeps its server-rendered button, and keeps its state when the parent renders again. |
+| `node e2e.mjs` | 27 browser checks pass. CSR renders and reacts. SSR and SSG send HTML before JavaScript. Hydration changes no node in `#app`. Clicks work after hydration. A component with local state renders in each mode, is styled before JavaScript runs, keeps its server-rendered button, and keeps its state when the parent renders again. In a keyed list, two such components change order and keep their state. |

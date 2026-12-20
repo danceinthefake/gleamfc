@@ -6,6 +6,7 @@ import filepath
 import gfc/codegen
 import gfc/compiler
 import gfc/diagnostic
+import gfc/sourcemap
 import gleam/io
 import gleam/list
 import gleam/option.{None, Some}
@@ -19,6 +20,8 @@ const usage =
 Usage:
   gleam run -m gfc -- build [root] [--css=PATH]
   gleam run -m gfc -- check [root] [--css=PATH]
+  gleam run -m gfc -- compile [root] [--css=PATH]
+  gleam run -m gfc -- watch [root] [--css=PATH]
   gleam run -m gfc -- help
 
 Commands:
@@ -26,6 +29,10 @@ Commands:
           Write the CSS of all components to one file.
   check   Compile in memory. Exit with code 1 if a generated file is
           missing or not current. Write no files.
+  compile Do build, then run gleam build. Show each error in a generated
+          module at its line and column in the .gleamfc file.
+  watch   Do compile, then do it again each time a file in root/src
+          changes. Press Ctrl+C to stop.
 
 Options:
   root          The project directory. The default is the current directory.
@@ -43,6 +50,7 @@ pub fn main() -> Nil {
         False -> exit(1)
       }
     }
+    Ok(Watch(root:, css:)) -> watch(root, css)
     Ok(Help) -> io.println(usage)
     Error(message) -> {
       io.println_error("error: " <> message <> "\n\n" <> usage)
@@ -56,10 +64,12 @@ pub fn main() -> Nil {
 type Mode {
   Build
   Check
+  Compile
 }
 
 type Command {
   Run(mode: Mode, root: String, css: String)
+  Watch(root: String, css: String)
   Help
 }
 
@@ -73,6 +83,10 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
     ["build", root] -> Ok(Run(Build, root, css))
     ["check"] -> Ok(Run(Check, ".", css))
     ["check", root] -> Ok(Run(Check, root, css))
+    ["compile"] -> Ok(Run(Compile, ".", css))
+    ["compile", root] -> Ok(Run(Compile, root, css))
+    ["watch"] -> Ok(Watch(".", css))
+    ["watch", root] -> Ok(Watch(root, css))
     [command, ..] -> Error("Unknown command or extra argument: " <> command)
   }
 }
@@ -89,14 +103,17 @@ fn css_option(options: List(String)) -> Result(String, String) {
 
 /// The result for one component file.
 type Compiled {
-  Compiled(source: String, target: String, module: String, css: String)
+  Compiled(
+    source: String,
+    target: String,
+    module: String,
+    css: String,
+    map: sourcemap.Module,
+  )
 }
 
 fn run(mode: Mode, root: String, css_path: String) -> Bool {
-  let source_dir = case root {
-    "." -> "src"
-    _ -> filepath.join(root, "src")
-  }
+  let source_dir = source_dir(root)
   case component_files(source_dir) {
     Error(message) -> {
       io.println_error("error: " <> message)
@@ -104,7 +121,7 @@ fn run(mode: Mode, root: String, css_path: String) -> Bool {
     }
     Ok([]) -> {
       io.println("gfc: no .gleamfc files in " <> source_dir)
-      True
+      mode != Compile || gleam_build(root, [])
     }
     Ok(files) -> {
       let scratch = scratch_dir(root)
@@ -113,8 +130,20 @@ fn run(mode: Mode, root: String, css_path: String) -> Bool {
       let failed = list.length(compiled) < list.length(results)
       let modules_ok = list.all(compiled, emit_module(mode, _))
       let css_ok = emit_css(mode, root, css_path, compiled)
-      !failed && modules_ok && css_ok
+      let gfc_ok = !failed && modules_ok && css_ok
+      case mode {
+        Compile if gfc_ok ->
+          gleam_build(root, list.map(compiled, fn(c) { c.map }))
+        _ -> gfc_ok
+      }
     }
+  }
+}
+
+fn source_dir(root: String) -> String {
+  case root {
+    "." -> "src"
+    _ -> filepath.join(root, "src")
   }
 }
 
@@ -159,7 +188,19 @@ fn compile_file(
             None -> ""
           }
           let target = filepath.join(source_dir, module_name <> ".gleam")
-          Ok(Compiled(source: display, target:, module:, css:))
+          let map =
+            sourcemap.Module(
+              generated_path: "src/" <> module_name <> ".gleam",
+              source_path: display,
+              source:,
+              map: sourcemap.new(
+                generated: module,
+                source:,
+                script: output.script,
+                view: output.view,
+              ),
+            )
+          Ok(Compiled(source: display, target:, module:, css:, map:))
         }
       }
   }
@@ -191,8 +232,8 @@ fn emit_module(mode: Mode, compiled: Compiled) -> Bool {
       io.println_error(compiled.target <> ": not current. Run gfc build.")
       False
     }
-    True, Build, Ok(content) if content == compiled.module -> True
-    True, Build, _ -> write(compiled.target, compiled.module, compiled.source)
+    True, _, Ok(content) if content == compiled.module -> True
+    True, _, _ -> write(compiled.target, compiled.module, compiled.source)
   }
 }
 
@@ -215,7 +256,7 @@ fn emit_css(
       io.println_error(target <> ": not current. Run gfc build.")
       False
     }
-    _, Build, _ -> {
+    _, _, _ -> {
       let _ = simplifile.create_directory_all(filepath.directory_name(target))
       write(target, css, "styles")
     }
@@ -235,6 +276,60 @@ fn write(target: String, content: String, label: String) -> Bool {
       False
     }
   }
+}
+
+// COMPILE ---------------------------------------------------------------------
+
+/// Runs `gleam build` in root and prints its output. Each location in a
+/// generated module is shown at its place in the component file.
+fn gleam_build(root: String, modules: List(sourcemap.Module)) -> Bool {
+  let #(status, output) = run_capture("gleam", ["build"], root)
+  let output = sourcemap.rewrite(output, modules)
+  case status {
+    0 -> io.print(output)
+    _ -> io.print_error(output)
+  }
+  status == 0
+}
+
+// WATCH -----------------------------------------------------------------------
+
+/// The time between two looks at the source files, in milliseconds.
+const poll_interval = 300
+
+/// Compiles, then compiles again each time a file in root/src changes. The
+/// files are compared by content, so a change in the same second is found.
+fn watch(root: String, css_path: String) -> Nil {
+  io.println("gfc: watching " <> source_dir(root) <> ". Press Ctrl+C to stop.")
+  let _ = run(Compile, root, css_path)
+  watch_loop(root, css_path, snapshot(root))
+}
+
+fn watch_loop(
+  root: String,
+  css_path: String,
+  previous: List(#(String, String)),
+) -> Nil {
+  sleep(poll_interval)
+  let current = snapshot(root)
+  case current == previous {
+    True -> watch_loop(root, css_path, previous)
+    False -> {
+      io.println("\ngfc: a file changed. Compiling again.")
+      let _ = run(Compile, root, css_path)
+      // Take the snapshot after the run, so the files that gfc wrote do
+      // not start one more run.
+      watch_loop(root, css_path, snapshot(root))
+    }
+  }
+}
+
+/// Each file in root/src with its content, sorted by path.
+fn snapshot(root: String) -> List(#(String, String)) {
+  simplifile.get_files(source_dir(root))
+  |> result.unwrap([])
+  |> list.sort(string.compare)
+  |> list.map(fn(path) { #(path, simplifile.read(path) |> result.unwrap("")) })
 }
 
 // FORMAT ----------------------------------------------------------------------
@@ -278,6 +373,20 @@ fn run_command(
   executable: String,
   arguments: List(String),
 ) -> Result(String, String)
+
+/// Runs a program in a directory and waits for it. The result holds the exit
+/// code and all of the output, also when the exit code is not 0.
+@external(erlang, "gfc_ffi", "run_capture")
+@external(javascript, "./gfc_ffi.mjs", "run_capture")
+fn run_capture(
+  executable: String,
+  arguments: List(String),
+  directory: String,
+) -> #(Int, String)
+
+@external(erlang, "gfc_ffi", "sleep")
+@external(javascript, "./gfc_ffi.mjs", "sleep")
+fn sleep(milliseconds: Int) -> Nil
 
 @external(erlang, "gfc_ffi", "exit")
 @external(javascript, "./gfc_ffi.mjs", "exit")
