@@ -6,7 +6,7 @@ import gfc/codegen
 import gfc/css
 import gfc/diagnostic.{type Diagnostic, Diagnostic}
 import gfc/sfc.{type Block}
-import gfc/template
+import gfc/template.{type Node}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -30,7 +30,7 @@ pub fn compile(
 ) -> Result(Output, Diagnostic) {
   use component <- result.try(sfc.parse(source))
   use script <- result.try(script(component.script))
-  use view <- result.try(view(component.template))
+  let view = view(component.script, component.markup)
   use style <- result.try(
     check_attributes(component.style, "style", ["global"]),
   )
@@ -64,7 +64,7 @@ fn non_empty(text: String) -> Option(String) {
 }
 
 fn script(block: Option(Block)) -> Result(String, Diagnostic) {
-  use block <- result.try(check_attributes(block, "script", ["lang"]))
+  use block <- result.try(check_attributes(block, "script", ["lang", "args"]))
   case block {
     None -> Ok("")
     Some(block) -> {
@@ -105,7 +105,7 @@ fn check_no_view(block: Block) -> Result(Nil, Diagnostic) {
         _ -> 1 + indent
       }
       Diagnostic(
-        "The script must not define a function named view. gfc makes it from the template.",
+        "The script must not define a function named view. gfc makes it from the markup.",
         block.line + pair.1,
         column,
       )
@@ -116,19 +116,16 @@ fn check_no_view(block: Block) -> Result(Nil, Diagnostic) {
   }
 }
 
-fn view(block: Option(Block)) -> Result(Option(codegen.View), Diagnostic) {
-  use block <- result.try(check_attributes(block, "template", ["args"]))
-  case block {
-    None -> Ok(None)
-    Some(block) -> {
-      use nodes <- result.try(template.parse(
-        block.content,
-        block.line,
-        block.column,
-      ))
-      let args = list.key_find(block.attributes, "args") |> result.unwrap("")
-      Ok(Some(codegen.View(args:, nodes:)))
-    }
+/// The view function exists if the file has markup or if the script has an
+/// `args` attribute.
+fn view(script: Option(Block), markup: List(Node)) -> Option(codegen.View) {
+  let args = case script {
+    Some(block) -> list.key_find(block.attributes, "args")
+    None -> Error(Nil)
+  }
+  case args, markup {
+    Error(Nil), [] -> None
+    _, _ -> Some(codegen.View(args: result.unwrap(args, ""), nodes: markup))
   }
 }
 

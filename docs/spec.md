@@ -3,40 +3,43 @@
 <a id="spec-status"></a>
 ## Status
 
-This document is a draft. Version 0 is the first format that the gfc compiler accepts. The template syntax and the component model are not locked. A later version can change them.
+This document is a draft. Version 0 is the first format that the gfc compiler accepts. The markup syntax and the component model are not locked. A later version can change them.
 
 <a id="spec-problem"></a>
 ## Problem
 
 Lustre builds views as Gleam functions. A large view is a deep tree of function calls, and the markup, the logic, and the styles are in different files. Many front-end developers prefer to author a component as markup with a small script beside it.
 
-gfc (Gleam file components) is a community tool for Gleam. It lets you write one file that holds the script, the template, and the style of a component. The gfc compiler changes that file into a real Gleam module. The Gleam compiler then compiles the module as usual.
+gfc (Gleam file components) is a community tool for Gleam. It lets you write a component as one file that looks like HTML: markup, a Gleam script, and a style. The gfc compiler changes that file into a real Gleam module. The Gleam compiler then compiles the module as usual.
 
 <a id="spec-concepts"></a>
 ## Concepts
 
 Component file
-: A UTF-8 text file with the extension `.gleamfc`, for example `button.gleamfc`.
+: A UTF-8 text file with the extension `.gleamfc`, for example `button.gleamfc`. It looks like an HTML file.
 
 Block
-: A top-level section of a component file. The three blocks are `<script>`, `<template>`, and `<style>`.
+: A top-level `<script>` or `<style>` element of a component file. Its content is Gleam code or CSS, not markup.
+
+Markup
+: All top-level content of a component file that is not a block. The markup becomes the body of the view function.
 
 Generated module
 : The `.gleam` file that gfc writes next to the component file. The file `src/ui/button.gleamfc` gives the module `src/ui/button.gleam`, which has the module name `ui/button`.
 
 View function
-: The public Gleam function that gfc makes from the template. Its name is `view`. It returns a Lustre `Element`.
+: The public Gleam function that gfc makes from the markup. Its name is `view`. It returns a Lustre `Element`.
 
 Scope class
-: A CSS class that gfc adds to each HTML element of a template when the component has a scoped style. The name is `gfc-` and then the module name with `/` changed to `-`. The module `ui/button` has the scope class `gfc-ui-button`.
+: A CSS class that gfc adds to each HTML element of the markup when the component has a scoped style. The name is `gfc-` and then the module name with `/` changed to `-`. The module `ui/button` has the scope class `gfc-ui-button`.
 
 <a id="spec-file"></a>
 ## File structure
 
-A component file contains zero or one block of each kind. The blocks can be in any order. Between blocks, only white space and HTML comments (`<!-- ... -->`) are permitted.
+A component file is like an HTML file. It contains zero or one `<script>` block, zero or one `<style>` block, and markup. The blocks and the markup can be in any order.
 
 ```html
-<script>
+<script args="count: Int">
 import gleam/int
 
 pub type Msg {
@@ -44,9 +47,7 @@ pub type Msg {
 }
 </script>
 
-<template args="count: Int">
-  <button on:click={Increment}>Count: {int.to_string(count)}</button>
-</template>
+<button on:click={Increment}>Count: {int.to_string(count)}</button>
 
 <style>
 button { padding: 8px 16px; }
@@ -56,11 +57,12 @@ button { padding: 8px 16px; }
 Rules:
 
 1. The compiler changes each CRLF line ending to LF before it reads the file.
-2. A block starts with an opening tag at the top level and ends with the first matching closing tag.
-3. The `<template>` block can contain nested HTML `<template>` elements. The compiler counts them to find the correct closing tag.
-4. The `<script>` block ends at the first `</script>`. Do not put the text `</script>` in a Gleam string in the script.
+2. A `<script>` or `<style>` tag at the top level starts a block. The tag name must be followed by white space or `>`. Thus, `<scripts>` is an ordinary element.
+3. A block ends at the first matching closing tag. Do not put the text `</script>` in a Gleam string in the script.
+4. A `<script>` or `<style>` tag in an element or in a control block is an error.
 5. If a file has two blocks of the same kind, the compiler stops with an error.
-6. If a file has an unknown top-level tag or text, the compiler stops with an error.
+6. All other top-level content is markup. If the markup has parts before, between, and after the blocks, the compiler joins the parts in order.
+7. `<template>` is an ordinary HTML element. It has no special meaning.
 
 <a id="spec-script"></a>
 ## The script block
@@ -69,24 +71,21 @@ The script block contains ordinary Gleam code. The compiler copies the code into
 
 Rules:
 
-1. The script must not define a function named `view`. The compiler makes that function from the template.
-2. Import each module that the template uses. For example, if the template calls `int.to_string`, the script must have `import gleam/int`.
+1. The script must not define a function named `view`. The compiler makes that function from the markup.
+2. Import each module that the markup uses. For example, if the markup calls `int.to_string`, the script must have `import gleam/int`.
 3. The script can have the attribute `lang="gleam"`. The compiler accepts no other value.
+4. The script can have the attribute `args`. See [The view arguments](#spec-template-args).
+5. The script can be empty, for example `<script args="label: String"></script>`.
 
 Put logic that other modules share in ordinary `.gleam` files. Official Gleam tools load only files that end in `.gleam`. A component file is a source for gfc only.
-
-<a id="spec-template"></a>
-## The template block
-
-The template block contains HTML-like markup with Gleam expressions. The compiler changes the template into the body of the view function.
 
 <a id="spec-template-args"></a>
 ### The view arguments
 
-The `args` attribute of the `<template>` tag sets the parameters of the view function. The value is a Gleam parameter list without the parentheses.
+The `args` attribute of the `<script>` tag sets the parameters of the view function. The value is a Gleam parameter list without the parentheses.
 
 ```html
-<template args="model: Model">
+<script args="model: Model">
 ```
 
 The compiler gives each parameter a label that is equal to its name. Thus, a caller can use labeled or positional arguments.
@@ -100,6 +99,13 @@ The compiler gives each parameter a label that is equal to its name. Thus, a cal
 
 If a parameter name starts with `_`, the compiler does not add a label. The compiler does not add a return type. The Gleam compiler infers it.
 
+The compiler makes the view function if the file has markup or if the script has an `args` attribute. A view function with no markup returns `element.none()`.
+
+<a id="spec-template"></a>
+## The markup
+
+The markup is HTML-like text with Gleam expressions. The compiler changes the markup into the body of the view function.
+
 <a id="spec-template-elements"></a>
 ### Elements
 
@@ -108,7 +114,7 @@ An element is an HTML tag, for example `<div class="card">...</div>`. The compil
 1. The void elements `area`, `base`, `br`, `col`, `embed`, `hr`, `img`, `input`, `link`, `meta`, `source`, `track`, and `wbr` have no closing tag.
 2. Any element can close itself with `/>`, for example `<div />`.
 3. A tag name that starts with an uppercase letter is an error. To use another component, see [component calls](#spec-template-components).
-4. The elements `<script>` and `<style>` are not permitted in a template. Use the top-level blocks.
+4. The elements `<script>` and `<style>` are blocks. They are permitted only at the top level of the file.
 
 <a id="spec-template-attributes"></a>
 ### Attributes
@@ -222,7 +228,7 @@ The view function of a component file has labeled parameters. Thus, a component 
 
 The style block contains CSS.
 
-1. By default, the style is scoped. The compiler adds the scope class to each HTML element of the template. The compiler also adds the scope class to the last compound selector of each CSS selector.
+1. By default, the style is scoped. The compiler adds the scope class to each HTML element of the markup. The compiler also adds the scope class to the last compound selector of each CSS selector.
 2. The compiler puts the scope class before a pseudo-element. For example, `.btn:hover::after` becomes `.btn:hover.gfc-ui-button::after`.
 3. To make one selector global, write `:global(selector)`. The compiler removes `:global(...)` and does not scope that selector.
 4. To make all of the block global, write `<style global>`.
@@ -239,7 +245,7 @@ The generated module has these parts, in this order:
 1. A header comment that names the component file and tells the reader not to edit the module.
 2. The imports that the generated code needs. The compiler uses the alias `gfc_element`, `gfc_attribute`, `gfc_event`, or `gfc_list`. If the script already imports the module, the compiler uses the alias of the script and adds no import.
 3. The script, without changes.
-4. The view function, if the file has a template.
+4. The view function, if the file has markup or an `args` attribute.
 
 The compiler formats the module with `gleam format --stdin`. Thus, `gleam format --check` accepts the module. If the formatter fails, the compiler writes the module without formatting, and `gleam build` shows the syntax error.
 
@@ -264,7 +270,7 @@ An error message has the format `path:line:column: error: message`, and then the
 Preconditions:
 
 1. The input is a UTF-8 file with the extension `.gleamfc` in the `src` directory of a Gleam project.
-2. The project has `lustre` as a dependency if a component has a template.
+2. The project has `lustre` as a dependency if a component has markup.
 
 Postconditions:
 
@@ -277,12 +283,12 @@ Invariants:
 
 1. The compiler never overwrites a `.gleam` file that does not start with the gfc header.
 2. The compiler output is deterministic: the same input gives the same bytes.
-3. Each HTML element of a template with a scoped style has the scope class.
+3. Each HTML element of the markup of a component with a scoped style has the scope class.
 
 <a id="spec-proof"></a>
 ## Proof plan
 
-1. Unit tests in `test/` cover the block splitter, the template parser, the code generator, and the CSS scoper.
+1. Unit tests in `test/` cover the file parser, the markup parser, the code generator, and the CSS scoper.
 2. The example project in `examples/counter` has component files. `gleam run -m gfc -- build` and then `gleam build` must complete with zero errors.
 3. `gleam run -m gfc -- check` in the example must exit with code 0 after a build.
 4. A test in the example renders the view functions to HTML with `element.to_string` and compares the result.

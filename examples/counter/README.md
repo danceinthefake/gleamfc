@@ -2,7 +2,7 @@
 
 This example is a small Lustre app. Its two views come from component files:
 
-- `src/components/button.gleamfc`: a stateless button with a scoped style.
+- `src/components/button.gleamfc`: a stateless button with a scoped style. It has an empty script that sets only `args`.
 - `src/components/counter.gleamfc`: a counter with history and a note. It uses `{#if}`, `{#each}`, `{#case}`, an input, and the button component.
 
 `src/app.gleam` is ordinary Gleam. It starts the Lustre app.

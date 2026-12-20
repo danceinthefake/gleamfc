@@ -2,7 +2,7 @@
 
 # gfc
 
-gfc means Gleam file components. gfc is a community tool for Gleam. It lets you write a [Lustre](https://hexdocs.pm/lustre/) view as a single-file component: one `.gleamfc` file that holds a template, a Gleam script, and a style.
+gfc means Gleam file components. gfc is a community tool for Gleam. It lets you write a [Lustre](https://hexdocs.pm/lustre/) view as a single-file component. A `.gleamfc` file looks like an HTML file: markup, a Gleam `<script>`, and a `<style>`.
 
 The gfc compiler changes each `.gleamfc` file into a real `.gleam` module. Then the Gleam compiler compiles the module as usual. gfc is not part of the official Gleam project.
 
@@ -12,9 +12,9 @@ The gfc compiler changes each `.gleamfc` file into a real `.gleam` module. Then 
 `src/components/button.gleamfc`:
 
 ```html
-<template args="label: String, on_press: msg">
-  <button class="button" on:click={on_press}>{label}</button>
-</template>
+<script args="label: String, on_press: msg"></script>
+
+<button class="button" on:click={on_press}>{label}</button>
 
 <style>
 .button { min-height: 44px; padding: 0 16px; border-radius: 8px; }
@@ -24,7 +24,7 @@ The gfc compiler changes each `.gleamfc` file into a real `.gleam` module. Then 
 `src/components/counter.gleamfc`:
 
 ```html
-<script>
+<script args="count: Int">
 import components/button
 import gleam/int
 
@@ -43,13 +43,11 @@ pub fn update(count: Int, msg: Msg) -> Int {
 }
 </script>
 
-<template args="count: Int">
-  <p>Count: {int.to_string(count)}</p>
-  {#if count > 9}
-    <p>Double digits!</p>
-  {/if}
-  <button.view label="+1" on_press={Increment} />
-</template>
+<p>Count: {int.to_string(count)}</p>
+{#if count > 9}
+  <p>Double digits!</p>
+{/if}
+<button.view label="+1" on_press={Increment} />
 ```
 
 `src/app.gleam` is ordinary Gleam:
@@ -98,7 +96,9 @@ gfc runs on the JavaScript target with Node.js. You need Gleam 1.19 or later and
 Commit the generated `.gleam` files. In CI, run `gleam run -m gfc -- check` to make sure that they are current.
 
 <a id="readme-syntax"></a>
-## Template syntax
+## Markup syntax
+
+All top-level content outside `<script>` and `<style>` is the markup of the `view` function. The `args` attribute of `<script>` sets the parameters of `view`.
 
 | Syntax | Meaning |
 | --- | --- |
@@ -140,7 +140,7 @@ Then open <http://localhost:8000/>.
 <a id="readme-status"></a>
 ## Status
 
-Version 0 is a draft. The template syntax and the component model are not locked. Editor support is a later step.
+Version 0 is a draft. The markup syntax and the component model are not locked. Editor support is a later step.
 
 <a id="readme-license"></a>
 ## License

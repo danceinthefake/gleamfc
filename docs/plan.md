@@ -3,14 +3,14 @@
 <a id="plan-goal"></a>
 ## Goal
 
-gfc (Gleam file components) is a community tool for Gleam. It lets you author Lustre views as single-file components. A single-file component is one `.gleamfc` file that holds a template, a Gleam script, and a style. The [spec](spec.md#spec-problem) gives the reasons.
+gfc (Gleam file components) is a community tool for Gleam. It lets you author Lustre views as single-file components. A single-file component is one `.gleamfc` file that looks like HTML: markup, a Gleam script, and a style. The [spec](spec.md#spec-problem) gives the reasons.
 
 <a id="plan-constraints"></a>
 ## Constraints
 
 1. Official Gleam tools load only `.gleam` files. Thus, gfc writes a real `.gleam` module for each `.gleamfc` file.
 2. Ordinary Gleam logic stays in `.gleam` files.
-3. The compiler is original. It contains no Svelte source code. The template syntax is similar to Svelte, which is permitted for a public syntax.
+3. The compiler is original. It contains no Svelte source code. The markup syntax is similar to Svelte, which is permitted for a public syntax.
 4. The project does not use the Lucy mascot or the Gleam logo. The package names do not start with `gleam_`.
 5. The front-end build uses the JavaScript target.
 
@@ -21,8 +21,8 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | --- | --- | --- |
 | 0. Project | A Gleam project named `gfc` on the JavaScript target, with git. | Done |
 | 1. File format | The `.gleamfc` format, version 0. See [File structure](spec.md#spec-file). | Done |
-| 2. Script extraction | The block splitter writes the script into a real `.gleam` module. | Done |
-| 3. Template compiler | Elements, attributes, events, text, `{#if}`, `{#each}`, `{#case}`, and component calls. | Done |
+| 2. Script extraction | The file parser takes the script out of the file. gfc writes it into a real `.gleam` module. | Done |
+| 3. Markup compiler | Elements, attributes, events, text, `{#if}`, `{#each}`, `{#case}`, and component calls. | Done |
 | 4. Scoped styles | The CSS scoper and one CSS file for all components. | Done |
 | 5. Example | `examples/counter`: two components in a Lustre app, with render tests and a browser test. | Done |
 | 6. Component model | Decide between stateless views, local state, and Lustre web components. | Open |
@@ -35,9 +35,10 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 
 | Topic | Decision | Reason |
 | --- | --- | --- |
-| Blocks | Explicit `<script>`, `<template>`, and `<style>` blocks. | The splitter is simple, and the brief names the three parts. |
+| File shape | Like HTML: top-level markup, with `<script>` and `<style>` blocks. No `<template>` wrapper. | The file reads like an HTML page, as in Svelte. |
+| View signature location | The `args` attribute of `<script>`. | Svelte also configures a component in script attributes. |
 | Template syntax | `{expr}`, `{#if}`, `{#each}`, `{#case}`, `{@render}`, `on:event`. | Similar to Svelte. `{#case}` adds Gleam pattern matching. |
-| View signature | The `args` attribute. gfc adds labels. | The author controls the types. Calls can use labels. |
+| View parameters | gfc adds a label to each parameter. | The author controls the types. Calls can use labels. |
 | Components | A tag with a dot, for example `<button.view />`, calls a function. | It is explicit and needs no name lookup. |
 | Styles | Scoped by default, with `:global(...)` and `<style global>`. | Single-file components usually have scoped styles. |
 | Output | Formatted with `gleam format`. Committed to git. | `gleam format --check` passes, and a fresh clone builds. |

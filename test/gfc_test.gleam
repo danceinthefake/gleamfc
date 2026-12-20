@@ -16,35 +16,50 @@ pub fn main() -> Nil {
   gleeunit.main()
 }
 
-// BLOCK SPLITTER --------------------------------------------------------------
+// FILE PARSER -----------------------------------------------------------------
 
-pub fn splits_three_blocks_test() {
+pub fn splits_script_style_and_markup_test() {
   let source =
-    "<script>\nconst a = 1\n</script>\n\n<template args=\"x: Int\"><p /></template>\n<style global>p {}</style>\n"
+    "<script args=\"x: Int\">\nconst a = 1\n</script>\n\n<p>Hi</p>\n<style global>p {}</style>\n"
   let assert Ok(component) = sfc.parse(source)
   let assert Some(script) = component.script
   assert script.content == "\nconst a = 1\n"
+  assert script.attributes == [#("args", "x: Int")]
   assert script.line == 1
-  assert script.column == 9
-  let assert Some(template) = component.template
-  assert template.attributes == [#("args", "x: Int")]
-  assert template.line == 5
+  assert script.column == 23
+  assert component.markup == [Element("p", [], [Text("Hi")])]
   let assert Some(style) = component.style
   assert style.attributes == [#("global", "")]
 }
 
 pub fn blocks_can_be_missing_and_in_any_order_test() {
-  let assert Ok(component) =
-    sfc.parse("<!-- c -->\n<style>a{}</style><template>x</template>")
+  let assert Ok(component) = sfc.parse("<!-- c -->\n<style>a{}</style><p>x</p>")
   assert component.script == None
-  assert option.is_some(component.template)
+  assert component.markup == [Element("p", [], [Text("x")])]
 }
 
-pub fn nested_template_elements_are_counted_test() {
+pub fn markup_can_surround_blocks_test() {
   let assert Ok(component) =
-    sfc.parse("<template><template><b/></template></template>")
-  let assert Some(block) = component.template
-  assert block.content == "<template><b/></template>"
+    sfc.parse("<h1>A</h1>\n<script>x</script>\n<p>B</p>")
+  assert component.markup
+    == [Element("h1", [], [Text("A")]), Element("p", [], [Text("B")])]
+}
+
+pub fn file_with_only_markup_test() {
+  let assert Ok(component) = sfc.parse("Hello {name}")
+  assert component.markup == [Text("Hello "), Expression("name")]
+}
+
+pub fn template_is_an_ordinary_element_test() {
+  let assert Ok(component) = sfc.parse("<template><b /></template>")
+  assert component.markup == [Element("template", [], [Element("b", [], [])])]
+}
+
+pub fn similar_tag_names_are_elements_test() {
+  let assert Ok(component) = sfc.parse("<scripts></scripts><style-guide />")
+  assert component.script == None
+  assert component.markup
+    == [Element("scripts", [], []), Element("style-guide", [], [])]
 }
 
 pub fn crlf_is_normalized_test() {
@@ -59,8 +74,15 @@ pub fn duplicate_block_is_an_error_test() {
   assert string.contains(message, "more than one <script>")
 }
 
-pub fn stray_text_is_an_error_test() {
-  let assert Error(Diagnostic(line: 1, column: 1, ..)) = sfc.parse("hello")
+pub fn nested_block_is_an_error_test() {
+  let assert Error(Diagnostic(message:, line: 1, column: 6)) =
+    sfc.parse("<div><style>p {}</style></div>")
+  assert string.contains(message, "top level")
+}
+
+pub fn stray_closer_at_top_level_is_an_error_test() {
+  let assert Error(Diagnostic(message:, ..)) = sfc.parse("<p></p></div>")
+  assert string.contains(message, "</div>")
 }
 
 pub fn missing_close_tag_is_an_error_test() {
@@ -307,7 +329,7 @@ pub fn scopes_rules_in_media_but_not_keyframes_test() {
 
 pub fn compile_full_component_test() {
   let source =
-    "<script>\nimport gleam/int\n</script>\n<template args=\"n: Int\"><p class=\"x\">{int.to_string(n)}</p></template>\n<style>.x { color: red; }</style>"
+    "<script args=\"n: Int\">\nimport gleam/int\n</script>\n<p class=\"x\">{int.to_string(n)}</p>\n<style>.x { color: red; }</style>"
   let assert Ok(output) =
     compiler.compile(source:, path: "src/ui/num.gleamfc", module_name: "ui/num")
   assert string.contains(output.module, "pub fn view(n n: Int) {")
@@ -318,12 +340,29 @@ pub fn compile_full_component_test() {
 pub fn global_style_is_not_scoped_test() {
   let assert Ok(output) =
     compiler.compile(
-      source: "<template><p /></template><style global>p { margin: 0 }</style>",
+      source: "<p /><style global>p { margin: 0 }</style>",
       path: "x",
       module_name: "x",
     )
   assert output.css == Some("p { margin: 0 }")
   assert !string.contains(output.module, "gfc-x")
+}
+
+pub fn view_exists_only_with_markup_or_args_test() {
+  let compile = fn(source) {
+    let assert Ok(output) =
+      compiler.compile(source:, path: "x", module_name: "x")
+    output.module
+  }
+  assert !string.contains(
+    compile("<script>\npub const a = 1\n</script>"),
+    "fn view",
+  )
+  assert string.contains(
+    compile("<script args=\"a: Int\">\n</script>"),
+    "pub fn view(a a: Int) {\ngfc_element.none()",
+  )
+  assert string.contains(compile("<p />"), "pub fn view() {")
 }
 
 pub fn script_must_not_define_view_test() {
@@ -339,7 +378,7 @@ pub fn script_must_not_define_view_test() {
 pub fn unknown_block_attribute_is_an_error_test() {
   let assert Error(Diagnostic(message:, ..)) =
     compiler.compile(
-      source: "<template prop=\"x\"></template>",
+      source: "<script prop=\"x\"></script>",
       path: "x",
       module_name: "x",
     )

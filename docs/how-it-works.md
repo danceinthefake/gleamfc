@@ -5,19 +5,19 @@
 
 Lustre is a front-end framework for Gleam. In Lustre, a view is a Gleam function that returns a tree of elements. A view for a real page is a deep tree of nested function calls. Its markup, its logic, and its styles are in different places.
 
-gfc (Gleam file components) is a community tool for Gleam. It gives you one file per component, with the markup in a template. The gfc compiler changes that file into a normal Gleam module, so the Gleam compiler and Lustre do all other work.
+gfc (Gleam file components) is a community tool for Gleam. It gives you one file per component, and the file looks like HTML. The gfc compiler changes that file into a normal Gleam module, so the Gleam compiler and Lustre do all other work.
 
 <a id="how-concepts"></a>
 ## Concepts
 
 Component file
-: A `.gleamfc` file. It has up to three blocks: `<script>`, `<template>`, and `<style>`. The [spec](spec.md#spec-file) gives the full rules.
+: A `.gleamfc` file. It looks like an HTML file: markup, one `<script>` block, and one `<style>` block. All top-level content outside the two blocks is the markup. The [spec](spec.md#spec-file) gives the full rules.
 
 Generated module
 : The `.gleam` file that gfc writes next to the component file. You commit it with your code. Do not edit it.
 
 View function
-: The function `view` in the generated module. gfc makes it from the template. It returns a Lustre `Element`.
+: The function `view` in the generated module. gfc makes it from the markup. It returns a Lustre `Element`.
 
 Scope class
 : A class such as `gfc-components-button`. gfc adds it to each element of a component and to each CSS selector of that component. Thus, the styles of one component do not change other components.
@@ -32,9 +32,9 @@ gfc is a source-to-source compiler. It does not replace the Gleam compiler. It r
 
 ```mermaid
 flowchart LR
-  A["button.gleamfc"] --> B["Block splitter<br/>(sfc.gleam)"]
+  A["button.gleamfc"] --> B["File parser<br/>(sfc.gleam)"]
   B -- "script" --> E["Code generator<br/>(codegen.gleam)"]
-  B -- "template" --> C["Template parser<br/>(template.gleam)"]
+  B -- "markup" --> C["Markup parser<br/>(template.gleam)"]
   C -- "node tree" --> E
   B -- "style" --> D["CSS scoper<br/>(css.gleam)"]
   E --> F["button.gleam"]
@@ -43,8 +43,8 @@ flowchart LR
   H --> I["JavaScript for the browser"]
 ```
 
-1. The block splitter reads the file and finds the three blocks. It records the line and the column of each block, for error messages.
-2. The template parser changes the template text into a tree of nodes: elements, text, expressions, and control blocks.
+1. The file parser reads the file like HTML. It takes out the top-level `<script>` and `<style>` blocks and records their line and column, for error messages.
+2. The markup parser changes all other top-level content into a tree of nodes: elements, text, expressions, and control blocks. The file parser and the markup parser use one cursor, so each error has the correct line and column.
 3. The code generator writes the module: a header, the imports, the script, and the view function. Then gfc formats the module with `gleam format`.
 4. The CSS scoper adds the scope class to each selector. gfc writes the CSS of all components to one file.
 5. `gleam build` compiles the generated modules with all other Gleam code.
@@ -52,13 +52,13 @@ flowchart LR
 <a id="how-mapping"></a>
 ### From a component file to a module
 
-Each block goes to a different place. The script goes into the module without changes. The template becomes the body of `view`. The style goes to the CSS file.
+Each part goes to a different place. The script goes into the module without changes. The markup becomes the body of `view`. The style goes to the CSS file.
 
 ```mermaid
 flowchart TB
   subgraph source["counter.gleamfc"]
-    S1["&lt;script&gt;<br/>types, init, update"]
-    T1["&lt;template args=&quot;model: Model&quot;&gt;<br/>markup"]
+    S1["&lt;script args=&quot;model: Model&quot;&gt;<br/>types, init, update"]
+    T1["top-level markup"]
     Y1["&lt;style&gt;<br/>CSS"]
   end
   subgraph module["counter.gleam"]
@@ -72,13 +72,11 @@ flowchart TB
   Y1 --> CSS["gfc.css<br/>.count.gfc-components-counter"]
 ```
 
-This template:
+This markup, with `<script args="model: Model">`:
 
 ```html
-<template args="model: Model">
-  <p class="count">Count: {int.to_string(model.count)}</p>
-  <button.view label="+1" on_press={Increment} />
-</template>
+<p class="count">Count: {int.to_string(model.count)}</p>
+<button.view label="+1" on_press={Increment} />
 ```
 
 gives this view function (shortened):
@@ -131,8 +129,8 @@ sequenceDiagram
 | --- | --- |
 | `src/gfc.gleam` | The command line interface: `build`, `check`, and `help`. |
 | `src/gfc/compiler.gleam` | The pipeline for one file. It has no side effects. |
-| `src/gfc/sfc.gleam` | The block splitter. |
-| `src/gfc/template.gleam` | The template parser and the node tree. |
+| `src/gfc/sfc.gleam` | The file parser. It takes out the blocks. |
+| `src/gfc/template.gleam` | The markup parser and the node tree. |
 | `src/gfc/codegen.gleam` | The code generator. |
 | `src/gfc/css.gleam` | The CSS scoper. |
 | `src/gfc/cursor.gleam` | The read position that the parsers share. |
@@ -156,7 +154,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` | 36 unit tests for the splitter, the parser, the code generator, and the CSS scoper pass. |
+| `gleam test` | 41 unit tests for the file parser, the markup parser, the code generator, and the CSS scoper pass. |
 | `cd examples/counter && gleam run -m gfc -- build` | gfc compiles the two example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
 | `cd examples/counter && gleam test` | The views render to the expected HTML. |

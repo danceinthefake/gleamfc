@@ -1,7 +1,7 @@
 <!-- A stateless button. The parent gives the label and the message. -->
-<template args="label: String, on_press: msg">
-  <button class="button" on:click={on_press}>{label}</button>
-</template>
+<script args="label: String, on_press: msg"></script>
+
+<button class="button" on:click={on_press}>{label}</button>
 
 <style>
 .button {

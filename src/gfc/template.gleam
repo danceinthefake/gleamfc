@@ -1,5 +1,5 @@
-//// The template parser. It changes the text of a `<template>` block into a
-//// tree of nodes. The code generator changes the tree into Gleam.
+//// The markup parser. It changes the markup of a component file into a tree
+//// of nodes. The code generator changes the tree into Gleam.
 
 import gfc/cursor.{type Cursor}
 import gfc/diagnostic.{type Diagnostic}
@@ -46,8 +46,8 @@ pub type Part {
   Code(String)
 }
 
-/// Parses template text. `line` and `column` give the position of the text
-/// in the component file.
+/// Parses template text that has no top-level blocks. `line` and `column`
+/// give the position of the text in the component file.
 pub fn parse(
   source: String,
   line: Int,
@@ -55,9 +55,40 @@ pub fn parse(
 ) -> Result(List(Node), Diagnostic) {
   let start = cursor.new(source, line, column)
   use #(nodes, rest) <- result.try(nodes(start, False))
+  use Nil <- result.map(check_end(rest))
+  nodes
+}
+
+/// Parses top-level markup of a component file. It stops at the end of the
+/// input or at a top-level `<script>` or `<style>` block, which the cursor
+/// stays on. A text node of one space at either edge is removed.
+pub fn segment(cur: Cursor) -> Result(#(List(Node), Cursor), Diagnostic) {
+  use #(nodes, rest) <- result.try(nodes_loop(cur, False, True, []))
+  use Nil <- result.map(case is_block_start(rest) {
+    True -> Ok(Nil)
+    False -> check_end(rest)
+  })
+  #(trim_space_nodes(nodes), rest)
+}
+
+/// True if the cursor is on `<script` or `<style`, then white space or `>`.
+pub fn is_block_start(cur: Cursor) -> Bool {
+  list.any(["<script", "<style"], fn(prefix) {
+    cursor.starts_with(cur, prefix)
+    && case cursor.skip(cur, prefix) |> cursor.peek {
+      Ok(">") -> True
+      Ok(char) -> cursor.is_space(char)
+      Error(Nil) -> False
+    }
+  })
+}
+
+/// Makes sure that the parser stopped at the end of the input and not at a
+/// closer with no opener.
+fn check_end(rest: Cursor) -> Result(Nil, Diagnostic) {
   use #(stop, _) <- result.try(closer(rest))
   case stop {
-    EndOfInput -> Ok(nodes)
+    EndOfInput -> Ok(Nil)
     CloseTag(name) ->
       Error(cursor.error(rest, "</" <> name <> "> has no matching opening tag."))
     Branch(text) ->
@@ -78,12 +109,15 @@ fn nodes(
   cur: Cursor,
   preserve: Bool,
 ) -> Result(#(List(Node), Cursor), Diagnostic) {
-  nodes_loop(cur, preserve, [])
+  nodes_loop(cur, preserve, False, [])
 }
 
+/// `top` is True only at the top level of a component file. There, a
+/// `<script>` or `<style>` block also stops the list.
 fn nodes_loop(
   cur: Cursor,
   preserve: Bool,
+  top: Bool,
   found: List(Node),
 ) -> Result(#(List(Node), Cursor), Diagnostic) {
   let at_closer =
@@ -91,6 +125,8 @@ fn nodes_loop(
     || cursor.starts_with(cur, "</")
     || cursor.starts_with(cur, "{:")
     || cursor.starts_with(cur, "{/")
+    || top
+    && is_block_start(cur)
   use <- bool.guard(at_closer, Ok(#(list.reverse(found), cur)))
   let parsed = case cursor.peek(cur) {
     Ok("<") ->
@@ -103,8 +139,8 @@ fn nodes_loop(
   }
   use #(node, rest) <- result.try(parsed)
   case node {
-    Some(node) -> nodes_loop(rest, preserve, [node, ..found])
-    None -> nodes_loop(rest, preserve, found)
+    Some(node) -> nodes_loop(rest, preserve, top, [node, ..found])
+    None -> nodes_loop(rest, preserve, top, found)
   }
 }
 
@@ -251,7 +287,7 @@ fn check_tag(start: Cursor, tag: String) -> Result(Nil, Diagnostic) {
         start,
         "A <"
           <> tag
-          <> "> element is not permitted in a template. Use the top-level block.",
+          <> "> block must be at the top level of the file, outside all elements and control blocks.",
       ))
     _ ->
       case first != string.lowercase(first) {
