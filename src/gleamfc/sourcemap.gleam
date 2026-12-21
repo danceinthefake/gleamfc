@@ -1,23 +1,23 @@
 //// Maps a position in a generated module back to the component file.
 ////
-//// gfc copies each Gleam expression of the markup into the generated
+//// gleamfc copies each Gleam expression of the markup into the generated
 //// module without changes, but `gleam format` can change the white space.
 //// Thus, the map finds each expression in both files with white space
 //// ignored, and maps a position character by character. A position in the
 //// script maps by the text of its line.
 
-import gfc/codegen
-import gfc/template.{
-  type Attribute, type Node, type Part, Call, Case, Code, Each, Element, Event,
-  Expression, Flag, If, Literal, RawText, Render, Spread, Text, Value,
-}
-import gfc/text
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleamfc/codegen
+import gleamfc/template.{
+  type Attribute, type Node, type Part, Call, Case, Code, Each, Element, Event,
+  Expression, Flag, If, Literal, RawText, Render, Spread, Text, Value,
+}
+import gleamfc/text
 
 pub opaque type SourceMap {
   SourceMap(
@@ -435,7 +435,7 @@ fn rewrite_lines(
             Error(Nil) ->
               rewrite_lines(rest, modules, [
                 line
-                  <> "  (code that gfc generated from "
+                  <> "  (code that gleamfc generated from "
                   <> module.source_path
                   <> ")",
                 ..out

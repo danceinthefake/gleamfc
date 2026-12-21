@@ -1,8 +1,8 @@
 {
-  "name": "gfc-fullstack-example",
+  "name": "gleamfc-fullstack-example",
   "private": true,
   "type": "module",
-  "description": "Browser test for the CSR, SSR, and SSG modes of the gfc full-stack example.",
+  "description": "Browser test for the CSR, SSR, and SSG modes of the gleamfc full-stack example.",
   "scripts": {
     "test:browser": "node e2e.mjs"
   },

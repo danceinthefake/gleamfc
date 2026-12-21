@@ -5,7 +5,7 @@
 
 A web app must sometimes render in the browser, sometimes on a server for each request, and sometimes once at build time. If each mode needs a different view, the views drift apart, and the browser cannot take over the server HTML.
 
-gfc solves this with one rule: a component file gives one plain Gleam view function. That function calls only Lustre, so it compiles for the JavaScript target and for the Erlang target. All three modes use the same function.
+gleamfc solves this with one rule: a component file gives one plain Gleam view function. That function calls only Lustre, so it compiles for the JavaScript target and for the Erlang target. All three modes use the same function.
 
 <a id="modes-concepts"></a>
 ## Concepts
@@ -33,7 +33,7 @@ Model handoff
 
 ```mermaid
 flowchart TB
-  C["counter.gleamfc"] -->|gfc| V["counter.gleam<br/>pub fn view(model)"]
+  C["counter.gleamfc"] -->|gleamfc| V["counter.gleam<br/>pub fn view(model)"]
   V --> CSR["CSR<br/>browser: lustre.start on empty #app"]
   V --> SSR["SSR<br/>server: view → to_document_string<br/>for each request"]
   V --> SSG["SSG<br/>build: view → to_document_string<br/>→ dist/*.html"]
@@ -67,7 +67,7 @@ flowchart LR
 
 | Package | Target | Job |
 | --- | --- | --- |
-| `shared` | Both | The model, the component files, and the page shell. Run gfc here. |
+| `shared` | Both | The model, the component files, and the page shell. Run gleamfc here. |
 | `client` | JavaScript | Reads the model from the page and starts Lustre on `#app`. |
 | `server` | Erlang | Renders pages for each request (SSR) and writes static pages (SSG). It also sends the CSS and the compiled client. |
 
@@ -76,7 +76,7 @@ Code in `shared` must compile for both targets. Do not use JavaScript-only or Er
 <a id="modes-shell"></a>
 ### The page shell
 
-A component file can describe a full HTML page. A `<script>` or `<style>` tag in the markup is an ordinary element. gfc copies its content without changes, so the page can load the client:
+A component file can describe a full HTML page. A `<script>` or `<style>` tag in the markup is an ordinary element. gleamfc copies its content without changes, so the page can load the client:
 
 ```html
 <script args="title: String, content: Element(msg), data: Element(msg)">
@@ -86,7 +86,7 @@ import lustre/element.{type Element}
 <html lang="en">
   <head>
     <title>{title}</title>
-    <link rel="stylesheet" href="/gfc.css" />
+    <link rel="stylesheet" href="/gleamfc.css" />
   </head>
   <body>
     <div id="app">{@render content}</div>
@@ -104,7 +104,7 @@ For CSR, the server renders the shell with `element.none()` as the content. For 
 <a id="modes-handoff"></a>
 ### The model handoff
 
-The module `gfc/hydration` has two functions:
+The module `gleamfc/hydration` has two functions:
 
 | Function | Where | Job |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ let assert Ok(_) = lustre.start(app, "#app", model)
 <a id="modes-hydration-rules"></a>
 ### Exact hydration
 
-Lustre matches the server HTML to the first client render node by node, in order. gfc generates views that give the same nodes on both sides:
+Lustre matches the server HTML to the first client render node by node, in order. gleamfc generates views that give the same nodes on both sides:
 
 1. An empty control block branch is `element.fragment([])`. On a server, `element.none()` renders nothing, but in a browser it is an empty text node, and the siblings that follow then move.
 2. Adjacent text and expressions become one text node, as in the HTML that the browser parses.
@@ -143,12 +143,12 @@ A component file with `<script component="tag-name">` is a Lustre component. Its
 <a id="modes-css"></a>
 ### Styles
 
-gfc writes the CSS of all components to one file, for example `priv/static/gfc.css`. All three modes link that file. The scope class names depend only on the module name. Thus, the server HTML and the client render have the same classes.
+gleamfc writes the CSS of all components to one file, for example `priv/static/gleamfc.css`. All three modes link that file. The scope class names depend only on the module name. Thus, the server HTML and the client render have the same classes.
 
 <a id="modes-cli"></a>
-### The gfc command on each target
+### The gleamfc command on each target
 
-`gleam run -m gfc -- build` works on the JavaScript target and on the Erlang target. The command uses `gleam format` through a scratch file in `build/gfc`. On Erlang, it needs Erlang and rebar3. The `mise.toml` file of this repository pins both.
+`gleam run -m gleamfc -- build` works on the JavaScript target and on the Erlang target. The command uses `gleam format` through a scratch file in `build/gleamfc`. On Erlang, it needs Erlang and rebar3. The `mise.toml` file of this repository pins both.
 
 <a id="modes-proof"></a>
 ## Proof
@@ -157,7 +157,7 @@ Run these commands in `examples/fullstack`:
 
 | Command | What it shows |
 | --- | --- |
-| `cd shared && gleam run -m gfc -- build` | gfc runs on the Erlang target. |
+| `cd shared && gleam run -m gleamfc -- build` | gleamfc runs on the Erlang target. |
 | `cd client && gleam build` | The shared components compile for JavaScript. |
 | `cd server && gleam run -m ssg` | The SSG build writes `dist/index.html` and `dist/ten/index.html`. |
 | `node e2e.mjs` | 27 browser checks pass. CSR renders and reacts. SSR and SSG send HTML before JavaScript. Hydration changes no node in `#app`. Clicks work after hydration. A component with local state renders in each mode, is styled before JavaScript runs, keeps its server-rendered button, and keeps its state when the parent renders again. In a keyed list, two such components change order and keep their state. |

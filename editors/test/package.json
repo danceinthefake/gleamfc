@@ -1,5 +1,5 @@
 {
-  "name": "gfc-editors-test",
+  "name": "gleamfc-editors-test",
   "private": true,
   "type": "module",
   "scripts": { "test": "node --test" },

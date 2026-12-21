@@ -2,7 +2,7 @@
 ////
 //// - `/` renders the counter on the server. `/?start=5` starts at 5.
 //// - `/spa` sends the same page with an empty #app (CSR).
-//// - `/gfc.css` and `/js/...` are the CSS and the compiled client.
+//// - `/gleamfc.css` and `/js/...` are the CSS and the compiled client.
 
 import argv
 import gleam/bytes_tree
@@ -21,7 +21,7 @@ import shared/state
 
 pub const client_js = "../client/build/dev/javascript"
 
-pub const css_file = "../shared/priv/static/gfc.css"
+pub const css_file = "../shared/priv/static/gleamfc.css"
 
 pub fn main() -> Nil {
   let port = case argv.load().arguments {
@@ -37,7 +37,7 @@ fn handle(req: Request(Connection)) -> Response(ResponseData) {
   case request.path_segments(req) {
     [] -> html(page.render(state.init(start_count(req)), page.Ssr))
     ["spa"] -> html(page.render(state.init(0), page.Csr))
-    ["gfc.css"] -> static_file(css_file)
+    ["gleamfc.css"] -> static_file(css_file)
     ["js", ..path] ->
       case list.contains(path, "..") {
         True -> not_found()

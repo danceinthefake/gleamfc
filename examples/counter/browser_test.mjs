@@ -3,7 +3,7 @@
 //   python3 -m http.server 8000
 import { chromium } from "playwright";
 
-const url = process.env.GFC_EXAMPLE_URL ?? "http://localhost:8000/";
+const url = process.env.GLEAMFC_EXAMPLE_URL ?? "http://localhost:8000/";
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const errors = [];
@@ -55,10 +55,10 @@ const background = await page
 check(background === "rgb(244, 246, 251)", "the scoped style applies");
 
 const buttonClass = await plus.getAttribute("class");
-check(buttonClass === "button gfc-components-button", "the button has its scope class");
+check(buttonClass === "button gleamfc-components-button", "the button has its scope class");
 
-if (process.env.GFC_SCREENSHOT) {
-  await page.screenshot({ path: process.env.GFC_SCREENSHOT, fullPage: true });
+if (process.env.GLEAMFC_SCREENSHOT) {
+  await page.screenshot({ path: process.env.GLEAMFC_SCREENSHOT, fullPage: true });
 }
 check(errors.length === 0, `no page errors ${errors.join("; ")}`);
 await browser.close();

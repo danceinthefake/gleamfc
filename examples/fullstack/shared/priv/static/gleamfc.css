@@ -1,5 +1,5 @@
 /* src/shared/clicker.gleamfc */
-.clicker.gfc-shared-clicker {
+.clicker.gleamfc-shared-clicker {
   min-height: 44px;
   margin-top: 12px;
   padding: 0 16px;
@@ -10,7 +10,7 @@
   font: inherit;
 }
 /* src/shared/counter.gleamfc */
-.counter.gfc-shared-counter {
+.counter.gleamfc-shared-counter {
   max-width: 360px;
   margin: 32px auto;
   padding: 24px;
@@ -18,14 +18,14 @@
   background: #f4f6fb;
   color: #1c2540;
 }
-.count.gfc-shared-counter {
+.count.gleamfc-shared-counter {
   font-size: 24px;
 }
-.row.gfc-shared-counter {
+.row.gleamfc-shared-counter {
   display: flex;
   gap: 8px;
 }
-button.gfc-shared-counter {
+button.gleamfc-shared-counter {
   min-width: 44px;
   min-height: 44px;
   border: 1px solid #3b4a6b;
@@ -34,6 +34,6 @@ button.gfc-shared-counter {
   color: #1c2540;
   font: inherit;
 }
-.badge.gfc-shared-counter {
+.badge.gleamfc-shared-counter {
   color: #0e5132;
 }

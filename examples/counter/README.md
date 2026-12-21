@@ -1,4 +1,4 @@
-# gfc counter example
+# gleamfc counter example
 
 This example is a small Lustre app. Its two views come from component files:
 
@@ -12,7 +12,7 @@ This example is a small Lustre app. Its two views come from component files:
 1. Compile the component files:
 
    ```sh
-   gleam run -m gfc -- build
+   gleam run -m gleamfc -- build
    ```
 
 2. Build the app:
@@ -32,5 +32,5 @@ This example is a small Lustre app. Its two views come from component files:
 ## Test the example
 
 - `gleam test` renders the views to HTML and compares the result.
-- `gleam run -m gfc -- check` makes sure that the generated modules are current.
+- `gleam run -m gleamfc -- check` makes sure that the generated modules are current.
 - `npm install`, then `node browser_test.mjs`, opens the page in Chromium and clicks the buttons. Start the server first.

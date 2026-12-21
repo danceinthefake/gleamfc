@@ -1,5 +1,5 @@
-// Browser side of the gfc runtime helpers: src/gfc/hydration.gleam and
-// src/gfc/component.gleam. src/gfc_ffi.erl has the Erlang side.
+// Browser side of the gleamfc runtime helpers: src/gleamfc/hydration.gleam and
+// src/gleamfc/component.gleam. src/gleamfc_ffi.erl has the Erlang side.
 import { Result$Ok, Result$Error } from "./gleam.mjs";
 
 export function read_text(id) {

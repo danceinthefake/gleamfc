@@ -1,8 +1,8 @@
 {
-  "name": "gfc-counter-example",
+  "name": "gleamfc-counter-example",
   "private": true,
   "type": "module",
-  "description": "Browser test for the gfc counter example.",
+  "description": "Browser test for the gleamfc counter example.",
   "scripts": {
     "serve": "python3 -m http.server 8000",
     "test:browser": "node browser_test.mjs"

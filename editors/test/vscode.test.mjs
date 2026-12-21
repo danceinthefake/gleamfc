@@ -81,15 +81,15 @@ test("a script on one line is Gleam and ends at its closing tag", () => {
   assert.deepEqual(scopesAt(lines, 0, 31), ["source.gleamfc"]);
 });
 
-test("the problem matchers read the output of gfc", () => {
+test("the problem matchers read the output of gleamfc", () => {
   const { problemPatterns } = readJson(join(extension, "package.json")).contributes;
   const pattern = (name) => problemPatterns.find((p) => p.name === name);
-  const [first, second] = pattern("gfc-gleam").patterns.map((p) => new RegExp(p.regexp));
+  const [first, second] = pattern("gleamfc-gleam").patterns.map((p) => new RegExp(p.regexp));
   assert.equal(first.exec("error: Unknown record field")[2], "Unknown record field");
   assert.deepEqual(
     second.exec("   ┌─ src/components/counter.gleamfc:42:33").slice(1),
     ["src/components/counter.gleamfc", "42", "33"],
   );
-  const own = new RegExp(pattern("gfc").regexp).exec("src/a.gleamfc:3:5: error: Expected a tag name.");
+  const own = new RegExp(pattern("gleamfc").regexp).exec("src/a.gleamfc:3:5: error: Expected a tag name.");
   assert.deepEqual(own.slice(1), ["src/a.gleamfc", "3", "5", "error", "Expected a tag name."]);
 });

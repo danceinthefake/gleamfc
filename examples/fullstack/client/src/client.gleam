@@ -8,8 +8,8 @@
 //// custom element. On SSR and SSG pages, the custom element already has a
 //// declarative shadow root, and Lustre hydrates it too.
 
-import gfc/hydration
 import gleam/result
+import gleamfc/hydration
 import lustre
 import shared/clicker
 import shared/counter

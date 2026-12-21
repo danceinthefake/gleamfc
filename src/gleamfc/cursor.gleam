@@ -1,9 +1,9 @@
 //// A read position in a text. The parsers move a cursor forward one
 //// grapheme at a time and keep the line and column for error messages.
 
-import gfc/diagnostic.{type Diagnostic, Diagnostic}
 import gleam/list
 import gleam/string
+import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
 
 pub type Cursor {
   Cursor(chars: List(String), line: Int, column: Int)

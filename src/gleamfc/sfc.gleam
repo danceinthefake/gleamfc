@@ -2,14 +2,14 @@
 //// `<script>` and `<style>` elements are blocks, and all other top-level
 //// content is the markup of the view.
 
-import gfc/cursor.{type Cursor}
-import gfc/diagnostic.{type Diagnostic}
-import gfc/template.{type Node}
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleamfc/cursor.{type Cursor}
+import gleamfc/diagnostic.{type Diagnostic}
+import gleamfc/template.{type Node}
 
 /// A component file, split into its blocks and its markup.
 pub type Component {

@@ -1,14 +1,14 @@
-" Vim compiler for gfc. `:make` compiles the project, and the quickfix list
+" Vim compiler for gleamfc. `:make` compiles the project, and the quickfix list
 " shows each error at its place in the .gleamfc file.
 
 if exists('current_compiler')
   finish
 endif
-let current_compiler = 'gfc'
+let current_compiler = 'gleamfc'
 
-CompilerSet makeprg=gleam\ run\ -m\ gfc\ --\ compile
+CompilerSet makeprg=gleam\ run\ -m\ gleamfc\ --\ compile
 
-" The first pattern is an error from gfc. The others are errors from Gleam:
+" The first pattern is an error from gleamfc. The others are errors from Gleam:
 "
 " error: Unknown record field
 "    ┌─ src/components/counter.gleamfc:42:33

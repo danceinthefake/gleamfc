@@ -13,7 +13,8 @@ pub fn main() -> Nil {
 
 pub fn button_renders_label_and_scope_class_test() {
   let html = element.to_string(button.view(label: "Save", on_press: Nil))
-  assert html == "<button class=\"button gfc-components-button\">Save</button>"
+  assert html
+    == "<button class=\"button gleamfc-components-button\">Save</button>"
 }
 
 pub fn initial_counter_test() {
@@ -45,7 +46,7 @@ pub fn saved_note_test() {
   let html = element.to_string(counter.view(model))
   assert string.contains(
     html,
-    "Saved note: <strong class=\"gfc-components-counter\">hello</strong>",
+    "Saved note: <strong class=\"gleamfc-components-counter\">hello</strong>",
   )
 }
 

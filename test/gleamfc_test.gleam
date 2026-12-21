@@ -1,18 +1,18 @@
-import gfc/codegen
-import gfc/compiler
-import gfc/css
-import gfc/diagnostic.{Diagnostic}
-import gfc/hydration
-import gfc/sfc
-import gfc/sourcemap
-import gfc/template.{
-  Call, Case, Code, Each, Element, Event, Expression, Flag, If, Literal, RawText,
-  Render, Spread, Text, Value,
-}
-import gfc/text
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import gleamfc/codegen
+import gleamfc/compiler
+import gleamfc/css
+import gleamfc/diagnostic.{Diagnostic}
+import gleamfc/hydration
+import gleamfc/sfc
+import gleamfc/sourcemap
+import gleamfc/template.{
+  Call, Case, Code, Each, Element, Event, Expression, Flag, If, Literal, RawText,
+  Render, Spread, Text, Value,
+}
+import gleamfc/text
 import gleeunit
 import lustre/element
 
@@ -106,12 +106,12 @@ pub fn raw_text_element_generates_unsafe_raw_html_test() {
       source_path: "x",
       script: "",
       view: Some(codegen.View("", nodes)),
-      scope_class: Some("gfc-x"),
+      scope_class: Some("gleamfc-x"),
       stateful: None,
     )
   assert string.contains(
     module,
-    "gfc_element.unsafe_raw_html(\"\", \"script\", [], \"if (a < b) { go() }\")",
+    "gleamfc_element.unsafe_raw_html(\"\", \"script\", [], \"if (a < b) { go() }\")",
   )
 }
 
@@ -230,11 +230,11 @@ pub fn keyed_each_generates_a_keyed_fragment_test() {
     )
   assert string.contains(
     output.module,
-    "import lustre/element/keyed as gfc_keyed",
+    "import lustre/element/keyed as gleamfc_keyed",
   )
   assert string.contains(
     output.module,
-    "gfc_keyed.fragment(gfc_list.map(todos, fn(todo) {\n#(todo.id, ",
+    "gleamfc_keyed.fragment(gleamfc_list.map(todos, fn(todo) {\n#(todo.id, ",
   )
 }
 
@@ -318,9 +318,9 @@ pub fn module_reuses_script_imports_test() {
       stateful: None,
     )
   assert string.starts_with(module, codegen.header_prefix)
-  assert string.contains(module, "import lustre/element as gfc_element\n")
+  assert string.contains(module, "import lustre/element as gleamfc_element\n")
   assert !string.contains(module, "import lustre/attribute")
-  assert !string.contains(module, "as gfc_event")
+  assert !string.contains(module, "as gleamfc_event")
   assert string.contains(module, "ev.on_click(Go)")
   assert string.contains(module, "pub fn view() {")
 }
@@ -336,28 +336,31 @@ pub fn group_rules_test() {
       stateful: None,
     )
   }
-  assert string.contains(generate(""), "gfc_element.none()")
-  assert string.contains(generate("a{b}"), "gfc_element.text(\"a\" <> { b })")
-  assert string.contains(generate("<b />{x}"), "gfc_element.fragment([")
+  assert string.contains(generate(""), "gleamfc_element.none()")
+  assert string.contains(
+    generate("a{b}"),
+    "gleamfc_element.text(\"a\" <> { b })",
+  )
+  assert string.contains(generate("<b />{x}"), "gleamfc_element.fragment([")
   assert string.contains(
     generate("<p>{a} and {b}</p>"),
-    "[gfc_element.text({ a } <> \" and \" <> { b })]",
+    "[gleamfc_element.text({ a } <> \" and \" <> { b })]",
   )
   assert string.contains(
     generate("{#if c}x{/if}"),
-    "False -> gfc_element.fragment([])",
+    "False -> gleamfc_element.fragment([])",
   )
   assert string.contains(
     generate("{#each xs as #(a, b)}{a}{/each}"),
-    "fn(gfc_item) {\ncase gfc_item {\n#(a, b) -> gfc_element.text(a)",
+    "fn(gleamfc_item) {\ncase gleamfc_item {\n#(a, b) -> gleamfc_element.text(a)",
   )
   assert string.contains(
     generate("<a href=\"/x?a={b}\" />"),
-    "gfc_attribute.attribute(\"href\", \"/x?a=\" <> { b })",
+    "gleamfc_attribute.attribute(\"href\", \"/x?a=\" <> { b })",
   )
   assert string.contains(
     generate("<i on:scroll={decoder} />"),
-    "gfc_event.on(\"scroll\", decoder)",
+    "gleamfc_event.on(\"scroll\", decoder)",
   )
 }
 
@@ -368,12 +371,12 @@ pub fn scope_class_is_added_to_elements_only_test() {
       source_path: "x",
       script: "",
       view: Some(codegen.View("", nodes)),
-      scope_class: Some("gfc-x"),
+      scope_class: Some("gleamfc-x"),
       stateful: None,
     )
   assert string.contains(
     module,
-    "gfc_attribute.class(\"gfc-x\")], [x.view(a: \"1\")]",
+    "gleamfc_attribute.class(\"gleamfc-x\")], [x.view(a: \"1\")]",
   )
 }
 
@@ -411,8 +414,11 @@ pub fn compile_full_component_test() {
   let assert Ok(output) =
     compiler.compile(source:, path: "src/ui/num.gleamfc", module_name: "ui/num")
   assert string.contains(output.module, "pub fn view(n n: Int) {")
-  assert string.contains(output.module, "gfc_attribute.class(\"gfc-ui-num\")")
-  assert output.css == Some(".x.gfc-ui-num {\n  color: red;\n}")
+  assert string.contains(
+    output.module,
+    "gleamfc_attribute.class(\"gleamfc-ui-num\")",
+  )
+  assert output.css == Some(".x.gleamfc-ui-num {\n  color: red;\n}")
 }
 
 pub fn global_style_is_not_scoped_test() {
@@ -423,7 +429,7 @@ pub fn global_style_is_not_scoped_test() {
       module_name: "x",
     )
   assert output.css == Some("p { margin: 0 }")
-  assert !string.contains(output.module, "gfc-x")
+  assert !string.contains(output.module, "gleamfc-x")
 }
 
 pub fn view_exists_only_with_markup_or_args_test() {
@@ -438,7 +444,7 @@ pub fn view_exists_only_with_markup_or_args_test() {
   )
   assert string.contains(
     compile("<script args=\"a: Int\">\n</script>"),
-    "pub fn view(a a: Int) {\ngfc_element.none()",
+    "pub fn view(a a: Int) {\ngleamfc_element.none()",
   )
   assert string.contains(compile("<p />"), "pub fn view() {")
 }
@@ -508,21 +514,27 @@ pub fn stateful_component_api_test() {
   let assert Ok(output) =
     compiler.compile(source: stateful_source, path: "x", module_name: "ui/c")
   let module = output.module
-  assert string.contains(module, "import lustre as gfc_lustre\n")
-  assert string.contains(module, "import gfc/component as gfc_component\n")
+  assert string.contains(module, "import lustre as gleamfc_lustre\n")
+  assert string.contains(
+    module,
+    "import gleamfc/component as gleamfc_component\n",
+  )
   assert string.contains(module, "pub const tag_name = \"my-clicker\"")
   assert string.contains(
     module,
-    "gfc_lustre.component(init:, update:, view: gfc_shadow_view, options: options())",
-  )
-  assert string.contains(module, "gfc_lustre.register(component(), tag_name)")
-  assert string.contains(
-    module,
-    "gfc_component.render(component(), tag_name, attributes, children)",
+    "gleamfc_lustre.component(init:, update:, view: gleamfc_shadow_view, options: options())",
   )
   assert string.contains(
     module,
-    "const gfc_css = \"button.gfc-ui-c {\\n  color: red;\\n}\"",
+    "gleamfc_lustre.register(component(), tag_name)",
+  )
+  assert string.contains(
+    module,
+    "gleamfc_component.render(component(), tag_name, attributes, children)",
+  )
+  assert string.contains(
+    module,
+    "const gleamfc_css = \"button.gleamfc-ui-c {\\n  color: red;\\n}\"",
   )
 }
 
@@ -531,7 +543,7 @@ pub fn stateful_component_without_style_uses_view_test() {
     "<script component=\"my-c\" args=\"m: Int\">\nfn init(_) { 1 }\nfn update(m, _) { m }\n</script><p />"
   let assert Ok(output) = compiler.compile(source:, path: "x", module_name: "x")
   assert string.contains(output.module, "view: view, options: [])")
-  assert !string.contains(output.module, "gfc_shadow_view")
+  assert !string.contains(output.module, "gleamfc_shadow_view")
 }
 
 pub fn stateful_component_errors_test() {
@@ -571,12 +583,12 @@ pub fn element_call_takes_html_attributes_test() {
       source_path: "x",
       script: "",
       view: Some(codegen.View("", nodes)),
-      scope_class: Some("gfc-x"),
+      scope_class: Some("gleamfc-x"),
       stateful: None,
     )
   assert string.contains(
     module,
-    "c.element([gfc_attribute.attribute(\"start\", \"3\"), gfc_event.on_change(Changed), gfc_attribute.class(\"gfc-x\")], [gfc_element.element(\"b\"",
+    "c.element([gleamfc_attribute.attribute(\"start\", \"3\"), gleamfc_event.on_change(Changed), gleamfc_attribute.class(\"gleamfc-x\")], [gleamfc_element.element(\"b\"",
   )
 }
 

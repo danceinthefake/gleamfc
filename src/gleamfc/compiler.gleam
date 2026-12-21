@@ -2,21 +2,21 @@
 //// it takes the text of a `.gleamfc` file and returns the text of the
 //// generated module and the CSS.
 
-import gfc/codegen
-import gfc/css
-import gfc/diagnostic.{type Diagnostic, Diagnostic}
-import gfc/sfc.{type Block}
-import gfc/template.{type Node}
-import gfc/text
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleamfc/codegen
+import gleamfc/css
+import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
+import gleamfc/sfc.{type Block}
+import gleamfc/template.{type Node}
+import gleamfc/text
 
 pub type Output {
   /// `module` is the Gleam source of the generated module. `css` is the
   /// style of the component after scoping, if the file has a style block.
-  /// `view` and `script` let `gfc/sourcemap` map errors back to the file:
+  /// `view` and `script` let `gleamfc/sourcemap` map errors back to the file:
   /// `script` is the script content and the line where it starts.
   Output(
     module: String,
@@ -65,9 +65,9 @@ pub fn compile(
   Ok(Output(module:, css: style_css, view:, script: script_position))
 }
 
-/// The scope class of a module, for example `gfc-ui-button`.
+/// The scope class of a module, for example `gleamfc-ui-button`.
 pub fn scope_class(module_name: String) -> String {
-  "gfc-" <> string.replace(module_name, "/", "-")
+  "gleamfc-" <> string.replace(module_name, "/", "-")
 }
 
 fn non_empty(text: String) -> Option(String) {
@@ -107,10 +107,10 @@ fn check_lang(block: Block) -> Result(Nil, Diagnostic) {
   }
 }
 
-/// The public names that gfc adds for a component with local state.
+/// The public names that gleamfc adds for a component with local state.
 const component_names = ["tag_name", "component", "register", "element"]
 
-/// Makes sure that the script does not define a name that gfc generates.
+/// Makes sure that the script does not define a name that gleamfc generates.
 fn check_reserved(
   block: Block,
   names: List(String),
@@ -134,7 +134,7 @@ fn check_reserved(
       Error(Diagnostic(
         "The script must not define "
           <> name
-          <> ". gfc generates it for this file.",
+          <> ". gleamfc generates it for this file.",
         block.line + index,
         column,
       ))

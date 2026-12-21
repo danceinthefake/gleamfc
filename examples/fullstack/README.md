@@ -1,4 +1,4 @@
-# gfc full-stack example
+# gleamfc full-stack example
 
 This example renders one component file in three modes:
 
@@ -19,7 +19,7 @@ The packages:
 Run `mise install` in the repository root first. Then run these commands from this directory:
 
 ```sh
-(cd shared && gleam run -m gfc -- build)   # compile the component files
+(cd shared && gleam run -m gleamfc -- build)   # compile the component files
 (cd client && gleam build)                 # compile the client to JavaScript
 (cd server && gleam run -m ssg)            # write the static pages to server/dist
 (cd server && gleam run -- 3000)           # start the SSR server

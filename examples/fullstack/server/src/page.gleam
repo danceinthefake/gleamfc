@@ -1,6 +1,6 @@
 //// Renders the full HTML page. The SSR server and the SSG build use it.
 
-import gfc/hydration
+import gleamfc/hydration
 import lustre/element
 import shared/counter
 import shared/document
@@ -21,7 +21,12 @@ pub fn render(model: Model, mode: Mode) -> String {
     Ssr -> #("ssr", counter.view(model), model_data(model))
     Ssg -> #("ssg", counter.view(model), model_data(model))
   }
-  document.view(title: "gfc full-stack example", mode: name, content:, data:)
+  document.view(
+    title: "gleamfc full-stack example",
+    mode: name,
+    content:,
+    data:,
+  )
   |> element.to_document_string
 }
 

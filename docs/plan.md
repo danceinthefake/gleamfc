@@ -1,14 +1,14 @@
-# gfc plan
+# gleamfc plan
 
 <a id="plan-goal"></a>
 ## Goal
 
-gfc (Gleam file components) is a community tool for Gleam. It lets you author Lustre views as single-file components. A single-file component is one `.gleamfc` file that looks like HTML: markup, a Gleam script, and a style. The [spec](spec.md#spec-problem) gives the reasons.
+gleamfc (Gleam file components) is a community tool for Gleam. It lets you author Lustre views as single-file components. A single-file component is one `.gleamfc` file that looks like HTML: markup, a Gleam script, and a style. The [spec](spec.md#spec-problem) gives the reasons.
 
 <a id="plan-constraints"></a>
 ## Constraints
 
-1. Official Gleam tools load only `.gleam` files. Thus, gfc writes a real `.gleam` module for each `.gleamfc` file.
+1. Official Gleam tools load only `.gleam` files. Thus, gleamfc writes a real `.gleam` module for each `.gleamfc` file.
 2. Ordinary Gleam logic stays in `.gleam` files.
 3. The compiler is original. It contains no Svelte source code. The markup syntax is similar to Svelte, which is permitted for a public syntax.
 4. The project does not use the Lucy mascot or the Gleam logo. The package names do not start with `gleam_`.
@@ -19,18 +19,18 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 
 | Phase | Result | Status |
 | --- | --- | --- |
-| 0. Project | A Gleam project named `gfc`, with git. `mise.toml` pins Gleam, Node.js, Erlang, and rebar3. | Done |
+| 0. Project | A Gleam project named `gleamfc`, with git. `mise.toml` pins Gleam, Node.js, Erlang, and rebar3. | Done |
 | 1. File format | The `.gleamfc` format, version 0. See [File structure](spec.md#spec-file). | Done |
-| 2. Script extraction | The file parser takes the script out of the file. gfc writes it into a real `.gleam` module. | Done |
+| 2. Script extraction | The file parser takes the script out of the file. gleamfc writes it into a real `.gleam` module. | Done |
 | 3. Markup compiler | Elements, attributes, events, text, `{#if}`, `{#each}`, `{#case}`, and component calls. | Done |
 | 4. Scoped styles | The CSS scoper and one CSS file for all components. | Done |
 | 5. Example | `examples/counter`: two components in a Lustre app, with render tests and a browser test. | Done |
-| 5a. Rendering modes | CSR, SSR, and SSG. The CLI runs on both targets. Nested `<script>` and `<style>` are raw text elements. `gfc/hydration` passes the model to the client. `examples/fullstack` proves each mode in a browser. See [Rendering modes: CSR, SSR, and SSG](rendering-modes.md). | Done |
+| 5a. Rendering modes | CSR, SSR, and SSG. The CLI runs on both targets. Nested `<script>` and `<style>` are raw text elements. `gleamfc/hydration` passes the model to the client. `examples/fullstack` proves each mode in a browser. See [Rendering modes: CSR, SSR, and SSG](rendering-modes.md). | Done |
 | 6. Component model | Stateless views by default. Opt-in local state with `<script component="tag-name">`: a Lustre component that renders on the server in a declarative shadow root and hydrates in the browser. See [Components with local state](spec.md#spec-stateful). | Done |
 | 7. Developer comfort | `compile` shows Gleam errors at their place in the `.gleamfc` file. `watch` compiles again on each change. `{#each items as item (key)}` makes a keyed list. See [Error mapping](spec.md#spec-errors). | Done |
 | 8. Editor support | Syntax highlighting and error lists for VS Code, Vim, and Neovim. See [Concepts](editors.md#editors-concepts) in the editor guide. | Done |
 | 8a. Language server | Completion, hover, and errors while you type. | Open |
-| 9. Release | Publish `gfc` to Hex. Hex had no package named `gfc` on 2026-12-20. | Open |
+| 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |
 
 <a id="plan-decisions"></a>
 ## Decisions for version 0
@@ -40,11 +40,11 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | File shape | Like HTML: top-level markup, with `<script>` and `<style>` blocks. No `<template>` wrapper. | The file reads like an HTML page, as in Svelte. |
 | View signature location | The `args` attribute of `<script>`. | Svelte also configures a component in script attributes. |
 | Template syntax | `{expr}`, `{#if}`, `{#each}`, `{#case}`, `{@render}`, `on:event`. | Similar to Svelte. `{#case}` adds Gleam pattern matching. |
-| View parameters | gfc adds a label to each parameter. | The author controls the types. Calls can use labels. |
+| View parameters | gleamfc adds a label to each parameter. | The author controls the types. Calls can use labels. |
 | Components | A tag with a dot, for example `<button.view />`, calls a function. | It is explicit and needs no name lookup. |
 | Styles | Scoped by default, with `:global(...)` and `<style global>`. | Single-file components usually have scoped styles. |
 | Output | Formatted with `gleam format`. Committed to git. | `gleam format --check` passes, and a fresh clone builds. |
-| Runtime | No gfc runtime for views. The output calls Lustre only. gfc depends on Lustre for the small `gfc/hydration` helper. | Lustre stays the single runtime. |
+| Runtime | No gleamfc runtime for views. The output calls Lustre only. gleamfc depends on Lustre for the small `gleamfc/hydration` helper. | Lustre stays the single runtime. |
 | Targets | The views and the CLI work on JavaScript and Erlang. | SSR on the BEAM needs the same views on the server. |
 | SSR server | `mist` on the BEAM, in the example. | It is the main Gleam server stack. |
 | SSG | A small Gleam build module that writes `dist/`. No new dependency. | Static pages need only `to_document_string` and file writes. |

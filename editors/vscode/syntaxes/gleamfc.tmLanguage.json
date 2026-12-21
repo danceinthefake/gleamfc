@@ -28,7 +28,7 @@
       "captures": { "0": { "name": "punctuation.definition.comment.html.gleamfc" } }
     },
     "gleam-script": {
-      "comment": "The script block of the component. It starts at column 1 and has no src or type attribute, or it has an attribute that only gfc uses. The while rule ends the Gleam code at </script>, also if a string or a parenthesis is not closed yet.",
+      "comment": "The script block of the component. It starts at column 1 and has no src or type attribute, or it has an attribute that only gleamfc uses. The while rule ends the Gleam code at </script>, also if a string or a parenthesis is not closed yet.",
       "name": "meta.script.gleamfc",
       "begin": "(?:^(<)(script)(?=[\\s>])(?![^>]*\\s(?:src|type)=)|(<)(script)(?=\\s[^>]*(?:\\bargs=|\\bcomponent=|\\blang=[\"']gleam)))",
       "beginCaptures": {
@@ -157,7 +157,7 @@
           "patterns": [{ "include": "#attributes" }]
         },
         {
-          "comment": "An uppercase tag name is an error in gfc.",
+          "comment": "An uppercase tag name is an error in gleamfc.",
           "match": "(</?)([A-Z][A-Za-z0-9_.:-]*)",
           "captures": {
             "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },

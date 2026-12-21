@@ -1,9 +1,9 @@
 //// The CSS scoper. It adds a scope class to the selectors of a style block,
 //// so that the rules apply only to the elements of one component.
 
-import gfc/text
 import gleam/list
 import gleam/string
+import gleamfc/text
 
 /// Scopes each rule in `css` with `class`. The class name has no dot.
 pub fn scope(css: String, class: String) -> String {

@@ -3,7 +3,7 @@
   component: a custom element with its own init, update, and view. The
   attribute "start" sets the first count.
 -->
-<script component="gfc-clicker" args="model: Model">
+<script component="gleamfc-clicker" args="model: Model">
 import gleam/int
 import gleam/result
 import lustre/component

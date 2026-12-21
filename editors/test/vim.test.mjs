@@ -15,7 +15,7 @@ const plugin = join(here, "../vim");
 const fixture = join(here, "fixture.gleamfc");
 const quote = (text) => `'${text.replaceAll("'", "''")}'`;
 
-// Two errors as `gfc compile` prints them: one from gfc and one from Gleam.
+// Two errors as `gleamfc compile` prints them: one from gleamfc and one from Gleam.
 const compilerOutput = `src/a.gleamfc:3:5: error: Expected a tag name.
 error: Unknown record field
    ┌─ src/components/counter.gleamfc:42:33
@@ -34,7 +34,7 @@ const editors = {
 for (const [editor, flags] of Object.entries(editors)) {
   const missing = spawnSync(editor, ["--version"]).error !== undefined;
   test(editor, { skip: missing && `${editor} is not installed` }, async (t) => {
-    const folder = mkdtempSync(join(tmpdir(), "gfc-vim-"));
+    const folder = mkdtempSync(join(tmpdir(), "gleamfc-vim-"));
     try {
       const lines = readFileSync(fixture, "utf8").split("\n");
       const positions = cases.map((entry) => locate(lines, entry));
@@ -63,7 +63,7 @@ for (const [editor, flags] of Object.entries(editors)) {
       }
 
       assert.equal(result.filetype, "gleamfc");
-      assert.equal(result.make, "gleam run -m gfc -- compile");
+      assert.equal(result.make, "gleam run -m gleamfc -- compile");
       for (const [index, [lineText, target, , group]] of cases.entries()) {
         await t.test(`${lineText.trim()} -> ${target}`, () => assert.equal(result.groups[index], group));
       }

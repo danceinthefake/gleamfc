@@ -1,10 +1,10 @@
-<p align="center"><img src="assets/logo.svg" alt="gfc logo" width="240"></p>
+<p align="center"><img src="assets/logo.svg" alt="gleamfc logo" width="240"></p>
 
-# gfc
+# gleamfc
 
-gfc means Gleam file components. gfc is a community tool for Gleam. It lets you write a [Lustre](https://hexdocs.pm/lustre/) view as a single-file component. A `.gleamfc` file looks like an HTML file: markup, a Gleam `<script>`, and a `<style>`.
+gleamfc means Gleam file components. gleamfc is a community tool for Gleam. It lets you write a [Lustre](https://hexdocs.pm/lustre/) view as a single-file component. A `.gleamfc` file looks like an HTML file: markup, a Gleam `<script>`, and a `<style>`.
 
-The gfc compiler changes each `.gleamfc` file into a real `.gleam` module. Then the Gleam compiler compiles the module as usual. gfc is not part of the official Gleam project.
+The gleamfc compiler changes each `.gleamfc` file into a real `.gleam` module. Then the Gleam compiler compiles the module as usual. gleamfc is not part of the official Gleam project.
 
 <a id="readme-example"></a>
 ## Example
@@ -71,23 +71,23 @@ The generated views call only Lustre, so they compile for JavaScript and for Erl
 <a id="readme-start"></a>
 ## Quick start
 
-gfc runs on the JavaScript target (Node.js) and on the Erlang target. You need Gleam 1.19 or later. This repository pins its tools in `mise.toml`: Gleam, Node.js, Erlang, and rebar3. Run `mise install` to get them.
+gleamfc runs on the JavaScript target (Node.js) and on the Erlang target. You need Gleam 1.19 or later. This repository pins its tools in `mise.toml`: Gleam, Node.js, Erlang, and rebar3. Run `mise install` to get them.
 
-1. Add Lustre and gfc to your project. gfc is not on Hex yet. Use a path or a git dependency.
+1. Add Lustre and gleamfc to your project. gleamfc is not on Hex yet. Use a path or a git dependency.
 
    ```toml
    [dependencies]
    lustre = ">= 5.8.0 and < 6.0.0"
 
    [dev_dependencies]
-   gfc = { path = "../gfc" }
+   gleamfc = { path = "../gleamfc" }
    ```
 
 2. Write `.gleamfc` files in `src`.
 3. Compile the component files:
 
    ```sh
-   gleam run -m gfc -- build
+   gleam run -m gleamfc -- build
    ```
 
 4. Build your app as usual:
@@ -99,13 +99,13 @@ gfc runs on the JavaScript target (Node.js) and on the Erlang target. You need G
    You can also do steps 3 and 4 with one command. `compile` shows each type error at its line in the `.gleamfc` file. `watch` does the same each time you save a file.
 
    ```sh
-   gleam run -m gfc -- compile
-   gleam run -m gfc -- watch
+   gleam run -m gleamfc -- compile
+   gleam run -m gleamfc -- watch
    ```
 
-5. Link `priv/static/gfc.css` from your HTML page.
+5. Link `priv/static/gleamfc.css` from your HTML page.
 
-Commit the generated `.gleam` files. In CI, run `gleam run -m gfc -- check` to make sure that they are current.
+Commit the generated `.gleam` files. In CI, run `gleam run -m gleamfc -- check` to make sure that they are current.
 
 <a id="readme-syntax"></a>
 ## Markup syntax
@@ -149,7 +149,7 @@ The [spec](docs/spec.md) gives the full rules.
 gleam test                                   # unit tests of the compiler
 gleam test --target erlang                   # the same tests on Erlang
 cd examples/counter
-gleam run -m gfc -- compile                  # compile the components and the app
+gleam run -m gleamfc -- compile                  # compile the components and the app
 gleam test                                   # render tests
 python3 -m http.server 8000                  # serve the example page
 ```

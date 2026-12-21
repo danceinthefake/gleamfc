@@ -3,14 +3,14 @@
 <a id="spec-status"></a>
 ## Status
 
-This document is a draft. Version 0 is the first format that the gfc compiler accepts. The markup syntax and the component model are not locked. A later version can change them.
+This document is a draft. Version 0 is the first format that the gleamfc compiler accepts. The markup syntax and the component model are not locked. A later version can change them.
 
 <a id="spec-problem"></a>
 ## Problem
 
 Lustre builds views as Gleam functions. A large view is a deep tree of function calls, and the markup, the logic, and the styles are in different files. Many front-end developers prefer to author a component as markup with a small script beside it.
 
-gfc (Gleam file components) is a community tool for Gleam. It lets you write a component as one file that looks like HTML: markup, a Gleam script, and a style. The gfc compiler changes that file into a real Gleam module. The Gleam compiler then compiles the module as usual.
+gleamfc (Gleam file components) is a community tool for Gleam. It lets you write a component as one file that looks like HTML: markup, a Gleam script, and a style. The gleamfc compiler changes that file into a real Gleam module. The Gleam compiler then compiles the module as usual.
 
 <a id="spec-concepts"></a>
 ## Concepts
@@ -25,13 +25,13 @@ Markup
 : All top-level content of a component file that is not a block. The markup becomes the body of the view function.
 
 Generated module
-: The `.gleam` file that gfc writes next to the component file. The file `src/ui/button.gleamfc` gives the module `src/ui/button.gleam`, which has the module name `ui/button`.
+: The `.gleam` file that gleamfc writes next to the component file. The file `src/ui/button.gleamfc` gives the module `src/ui/button.gleam`, which has the module name `ui/button`.
 
 View function
-: The public Gleam function that gfc makes from the markup. Its name is `view`. It returns a Lustre `Element`.
+: The public Gleam function that gleamfc makes from the markup. Its name is `view`. It returns a Lustre `Element`.
 
 Scope class
-: A CSS class that gfc adds to each HTML element of the markup when the component has a scoped style. The name is `gfc-` and then the module name with `/` changed to `-`. The module `ui/button` has the scope class `gfc-ui-button`.
+: A CSS class that gleamfc adds to each HTML element of the markup when the component has a scoped style. The name is `gleamfc-` and then the module name with `/` changed to `-`. The module `ui/button` has the scope class `gleamfc-ui-button`.
 
 <a id="spec-file"></a>
 ## File structure
@@ -77,7 +77,7 @@ Rules:
 4. The script can have the attribute `args`. See [The view arguments](#spec-template-args).
 5. The script can be empty, for example `<script args="label: String"></script>`.
 
-Put logic that other modules share in ordinary `.gleam` files. Official Gleam tools load only files that end in `.gleam`. A component file is a source for gfc only.
+Put logic that other modules share in ordinary `.gleam` files. Official Gleam tools load only files that end in `.gleam`. A component file is a source for gleamfc only.
 
 <a id="spec-template-args"></a>
 ### The view arguments
@@ -125,7 +125,7 @@ A `<script>` or `<style>` element in an element or in a control block is a raw t
 2. The content ends at the first matching closing tag.
 3. The attributes follow the normal rules. Thus, `<script type="module" src={url}></script>` is permitted.
 4. The compiler makes a call to `element.unsafe_raw_html("", tag, attributes, content)`. The compiler does not add the scope class.
-5. To put data from the server in the page, use `gfc/hydration.json_script`. It escapes the data correctly.
+5. To put data from the server in the page, use `gleamfc/hydration.json_script`. It escapes the data correctly.
 
 <a id="spec-template-attributes"></a>
 ### Attributes
@@ -293,7 +293,7 @@ Rules:
 3. The `args` attribute must have exactly one parameter: the model.
 4. If the script defines `options`, the compiler passes `options()` to `lustre.component`. Use it for `component.on_attribute_change` and the other Lustre component options. Otherwise, the options are `[]`.
 5. The script must not define `tag_name`, `component`, `register`, or `element`. The compiler makes them.
-6. The package must have `gfc` as a regular dependency, not a dev dependency, because the generated module imports `gfc/component`.
+6. The package must have `gleamfc` as a regular dependency, not a dev dependency, because the generated module imports `gleamfc/component`.
 
 The compiler adds this public API:
 
@@ -312,13 +312,13 @@ The view of the component is in a shadow root, so the document CSS does not appl
 The style block contains CSS.
 
 1. By default, the style is scoped. The compiler adds the scope class to each HTML element of the markup. The compiler also adds the scope class to the last compound selector of each CSS selector.
-2. The compiler puts the scope class before a pseudo-element. For example, `.btn:hover::after` becomes `.btn:hover.gfc-ui-button::after`.
+2. The compiler puts the scope class before a pseudo-element. For example, `.btn:hover::after` becomes `.btn:hover.gleamfc-ui-button::after`.
 3. To make one selector global, write `:global(selector)`. The compiler removes `:global(...)` and does not scope that selector.
 4. To make all of the block global, write `<style global>`.
 5. The compiler scopes the rules in `@media`, `@supports`, `@container`, and `@layer`. It copies other at-rules, for example `@keyframes` and `@font-face`, without changes.
 6. The compiler removes CSS comments.
 
-Version 0 does not add the CSS to the generated module. The `gfc build` command writes the CSS of all components to one file. The default file is `priv/static/gfc.css`. Link that file from your HTML page.
+Version 0 does not add the CSS to the generated module. The `gleamfc build` command writes the CSS of all components to one file. The default file is `priv/static/gleamfc.css`. Link that file from your HTML page.
 
 <a id="spec-output"></a>
 ## The generated module
@@ -326,44 +326,44 @@ Version 0 does not add the CSS to the generated module. The `gfc build` command 
 The generated module has these parts, in this order:
 
 1. A header comment that names the component file and tells the reader not to edit the module.
-2. The imports that the generated code needs. The compiler uses the alias `gfc_element`, `gfc_attribute`, `gfc_event`, `gfc_list`, or `gfc_keyed` (for `lustre/element/keyed`). If the script already imports the module, the compiler uses the alias of the script and adds no import.
+2. The imports that the generated code needs. The compiler uses the alias `gleamfc_element`, `gleamfc_attribute`, `gleamfc_event`, `gleamfc_list`, or `gleamfc_keyed` (for `lustre/element/keyed`). If the script already imports the module, the compiler uses the alias of the script and adds no import.
 3. The script, without changes.
 4. The view function, if the file has markup or an `args` attribute.
 
 The compiler formats the module with `gleam format`. Thus, `gleam format --check` accepts the module. If the formatter fails, the compiler writes the module without formatting, and `gleam build` shows the syntax error.
 
-If the target `.gleam` file exists and does not start with the gfc header, the compiler does not overwrite it. It stops with an error.
+If the target `.gleam` file exists and does not start with the gleamfc header, the compiler does not overwrite it. It stops with an error.
 
 <a id="spec-cli"></a>
 ## The command line interface
 
 | Command | Result |
 | --- | --- |
-| `gleam run -m gfc -- build [root]` | Compile each `.gleamfc` file in `root/src`. Write the modules and the CSS file. |
-| `gleam run -m gfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
-| `gleam run -m gfc -- compile [root]` | Do `build`, then run `gleam build`. Show each error and warning in a generated module at its place in the component file. Exit with the code of `gleam build`. |
-| `gleam run -m gfc -- watch [root]` | Do `compile`, then do it again each time a file in `root/src` changes. |
-| `gleam run -m gfc -- help` | Show the usage. |
+| `gleam run -m gleamfc -- build [root]` | Compile each `.gleamfc` file in `root/src`. Write the modules and the CSS file. |
+| `gleam run -m gleamfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
+| `gleam run -m gleamfc -- compile [root]` | Do `build`, then run `gleam build`. Show each error and warning in a generated module at its place in the component file. Exit with the code of `gleam build`. |
+| `gleam run -m gleamfc -- watch [root]` | Do `compile`, then do it again each time a file in `root/src` changes. |
+| `gleam run -m gleamfc -- help` | Show the usage. |
 
-The commands work on the JavaScript target and on the Erlang target. The compiler formats each module with `gleam format` through a scratch file in `build/gfc`.
+The commands work on the JavaScript target and on the Erlang target. The compiler formats each module with `gleam format` through a scratch file in `build/gleamfc`.
 
 The default `root` is the current directory. The option `--css=PATH` sets the CSS file. The path is relative to `root`.
 
 An error message has the format `path:line:column: error: message`, and then the source line and a caret.
 
-The watch mode compares the files by their content each 300 milliseconds. It takes its snapshot (the list of files and their content) after each run. Thus, the files that gfc writes do not start one more run. After each run, it prints `gfc: waiting for changes.`, so that an editor knows that the run is done.
+The watch mode compares the files by their content each 300 milliseconds. It takes its snapshot (the list of files and their content) after each run. Thus, the files that gleamfc writes do not start one more run. After each run, it prints `gleamfc: waiting for changes.`, so that an editor knows that the run is done.
 
 <a id="spec-errors"></a>
 ## Error mapping
 
 The Gleam compiler reports a type error at a line and a column of the generated module. The `compile` and `watch` commands change that location to the line and the column in the component file. They also show the line of the component file below the location.
 
-A source map (a table from positions in one file to positions in another) does this. gfc makes it for each module in two parts:
+A source map (a table from positions in one file to positions in another) does this. gleamfc makes it for each module in two parts:
 
 1. Markup code. The compiler copies each Gleam expression of the markup into the module without changes. Only `gleam format` changes the white space. Thus, the map finds each expression in both files, in the order of the code generator, with white space ignored. It then maps a position character by character.
-2. Script code. gfc copies the script without changes. The map finds the generated line by its text, with white space at the start and at the end ignored. If the same text is on more than one line, the map uses the same occurrence in both files.
+2. Script code. gleamfc copies the script without changes. The map finds the generated line by its text, with white space at the start and at the end ignored. If the same text is on more than one line, the map uses the same occurrence in both files.
 
-If a position is in code that gfc generated, the map has no source position. The output then keeps the generated location and adds the path of the component file.
+If a position is in code that gleamfc generated, the map has no source position. The output then keeps the generated location and adds the path of the component file.
 
 <a id="spec-contracts"></a>
 ## Contracts
@@ -378,11 +378,11 @@ Postconditions:
 1. For a valid file, the compiler writes exactly one generated module, at the same path with the extension `.gleam`.
 2. The script block appears in the generated module byte for byte, after formatting by `gleam format`.
 3. For an invalid file, the compiler writes no module, prints one or more errors with a line and a column, and exits with code 1.
-4. `gfc check` writes no files.
+4. `gleamfc check` writes no files.
 
 Invariants:
 
-1. The compiler never overwrites a `.gleam` file that does not start with the gfc header.
+1. The compiler never overwrites a `.gleam` file that does not start with the gleamfc header.
 2. The compiler output is deterministic: the same input gives the same bytes.
 3. Each HTML element of the markup of a component with a scoped style has the scope class.
 4. For the same model, the HTML that the server renders and the first render in the browser have the same DOM nodes. Thus, hydration changes no node.
@@ -391,11 +391,11 @@ Invariants:
 ## Proof plan
 
 1. Unit tests in `test/` cover the file parser, the markup parser, the code generator, the CSS scoper, and the runtime helpers. They run on JavaScript and on Erlang.
-2. The example project in `examples/counter` has component files. `gleam run -m gfc -- build` and then `gleam build` must complete with zero errors.
-3. `gleam run -m gfc -- check` in the example must exit with code 0 after a build.
+2. The example project in `examples/counter` has component files. `gleam run -m gleamfc -- build` and then `gleam build` must complete with zero errors.
+3. `gleam run -m gleamfc -- check` in the example must exit with code 0 after a build.
 4. A test in the example renders the view functions to HTML with `element.to_string` and compares the result.
 5. A browser test opens the example page, clicks the buttons, and makes sure that the count changes.
-6. Unit tests of `gfc/sourcemap` map a markup position, a view parameter, and a script position. They also rewrite a Gleam error, and keep a location in another module.
+6. Unit tests of `gleamfc/sourcemap` map a markup position, a view parameter, and a script position. They also rewrite a Gleam error, and keep a location in another module.
 7. The browser test in `examples/fullstack` proves invariant 4. It counts the DOM changes in `#app` from the end of HTML parsing until hydration is done. The count must be 0 for SSR and SSG. It also proves that a component with local state renders in each mode and keeps its server-rendered button. A keyed list of two such components changes order, and each component keeps its element and its state. Without the key, these checks fail.
 
 <a id="spec-open"></a>

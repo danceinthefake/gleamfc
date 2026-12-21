@@ -12,11 +12,11 @@ Grammar
 : A set of patterns that gives each piece of text a type, for example a keyword or a string. The editor gives each type a color.
 
 Embedded language
-: A language in a part of a file. The gfc grammars define only the markup. For Gleam, CSS, and JavaScript, they use the grammars that the editor already has.
+: A language in a part of a file. The gleamfc grammars define only the markup. For Gleam, CSS, and JavaScript, they use the grammars that the editor already has.
 
 | Editor | Folder | Gleam grammar |
 | --- | --- | --- |
-| VS Code | `editors/vscode` | The official Gleam extension. VS Code installs it with the gfc extension. |
+| VS Code | `editors/vscode` | The official Gleam extension. VS Code installs it with the gleamfc extension. |
 | Vim 9.2 and Neovim 0.13 | `editors/vim` | `syntax/gleam.vim`, which comes with the editor. An older version must have this file. |
 
 <a id="editors-vscode"></a>
@@ -30,18 +30,18 @@ npx @vscode/vsce package --allow-missing-repository
 code --install-extension gleamfc-0.1.0.vsix
 ```
 
-To see the errors of gfc and Gleam in the Problems panel, add this task to `.vscode/tasks.json` in your project:
+To see the errors of gleamfc and Gleam in the Problems panel, add this task to `.vscode/tasks.json` in your project:
 
 ```json
 {
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "gfc watch",
+      "label": "gleamfc watch",
       "type": "shell",
-      "command": "gleam run -m gfc -- watch",
+      "command": "gleam run -m gleamfc -- watch",
       "isBackground": true,
-      "problemMatcher": ["$gfc", "$gfc-gleam"]
+      "problemMatcher": ["$gleamfc", "$gleamfc-gleam"]
     }
   ]
 }
@@ -55,18 +55,18 @@ The folder `editors/vim` is a normal Vim package. Make a link to it from the pac
 For Neovim:
 
 ```sh
-mkdir -p ~/.local/share/nvim/site/pack/gfc/start
-ln -s "$PWD/editors/vim" ~/.local/share/nvim/site/pack/gfc/start/gfc
+mkdir -p ~/.local/share/nvim/site/pack/gleamfc/start
+ln -s "$PWD/editors/vim" ~/.local/share/nvim/site/pack/gleamfc/start/gleamfc
 ```
 
 For Vim:
 
 ```sh
-mkdir -p ~/.vim/pack/gfc/start
-ln -s "$PWD/editors/vim" ~/.vim/pack/gfc/start/gfc
+mkdir -p ~/.vim/pack/gleamfc/start
+ln -s "$PWD/editors/vim" ~/.vim/pack/gleamfc/start/gleamfc
 ```
 
-In a component file, `:make` runs `gleam run -m gfc -- compile`. The cursor goes to the first error in the `.gleamfc` file, and `:copen` shows all of them.
+In a component file, `:make` runs `gleam run -m gleamfc -- compile`. The cursor goes to the first error in the `.gleamfc` file, and `:copen` shows all of them.
 
 <a id="editors-limits"></a>
 ## Limits
@@ -83,4 +83,4 @@ npm install
 npm test
 ```
 
-One table of cases, `cases.mjs`, tests all editors. Each case names a piece of text in `fixture.gleamfc` and the type that it must have. The VS Code test uses the same grammar engine as VS Code. The Vim test starts Vim and Neovim, and it skips an editor that is not installed. The tests also make sure that each example component ends in plain markup, and that the editors can read the errors of gfc and Gleam.
+One table of cases, `cases.mjs`, tests all editors. Each case names a piece of text in `fixture.gleamfc` and the type that it must have. The VS Code test uses the same grammar engine as VS Code. The Vim test starts Vim and Neovim, and it skips an editor that is not installed. The tests also make sure that each example component ends in plain markup, and that the editors can read the errors of gleamfc and Gleam.

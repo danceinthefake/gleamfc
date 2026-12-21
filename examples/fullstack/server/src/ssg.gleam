@@ -21,7 +21,7 @@ pub fn main() -> Nil {
     write(path, page.render(state.init(count), page.Ssg))
   })
   let assert Ok(_) =
-    simplifile.copy_file(server.css_file, filepath.join(out, "gfc.css"))
+    simplifile.copy_file(server.css_file, filepath.join(out, "gleamfc.css"))
   let assert Ok(_) =
     simplifile.copy_directory(server.client_js, filepath.join(out, "js"))
   io.println("Wrote " <> out <> "/")

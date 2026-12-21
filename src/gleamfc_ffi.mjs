@@ -1,5 +1,5 @@
 // Side effects that the Gleam standard library does not give on JavaScript.
-// src/gfc_ffi.erl has the same functions for Erlang.
+// src/gleamfc_ffi.erl has the same functions for Erlang.
 import { execFileSync, spawnSync } from "node:child_process";
 import { Result$Ok, Result$Error } from "./gleam.mjs";
 

@@ -102,7 +102,7 @@ try {
   await ssr.addInitScript(watchRemovals);
   await ssr.goto(`http://localhost:${SSR_PORT}/?start=5`);
   check((await countText(ssr)) === "Count: 5", "SSR: the page shows Count: 5");
-  await ssr.evaluate(() => customElements.whenDefined("gfc-clicker"));
+  await ssr.evaluate(() => customElements.whenDefined("gleamfc-clicker"));
   await ssr.waitForTimeout(200);
   const ssrChanges = await ssr.evaluate(() => window.__removed);
   check(ssrChanges === 0, `SSR: hydration changed no node in #app (${ssrChanges})`);
@@ -115,7 +115,7 @@ try {
   ssg.on("pageerror", (e) => errors.push(e.message));
   await ssg.addInitScript(watchRemovals);
   await ssg.goto(`http://localhost:${SSG_PORT}/ten/`);
-  await ssg.evaluate(() => customElements.whenDefined("gfc-clicker"));
+  await ssg.evaluate(() => customElements.whenDefined("gleamfc-clicker"));
   await ssg.waitForTimeout(200);
   const ssgChanges = await ssg.evaluate(() => window.__removed);
   check(ssgChanges === 0, `SSG: hydration changed no node in #app (${ssgChanges})`);
@@ -138,8 +138,8 @@ try {
     await route.continue();
   });
   await comp.goto(`http://localhost:${SSR_PORT}/?start=5`, { waitUntil: "commit" });
-  await comp.waitForFunction(() => document.querySelector("gfc-clicker")?.shadowRoot?.querySelector("button"));
-  const shadowButton = () => document.querySelector("gfc-clicker").shadowRoot.querySelector("button");
+  await comp.waitForFunction(() => document.querySelector("gleamfc-clicker")?.shadowRoot?.querySelector("button"));
+  const shadowButton = () => document.querySelector("gleamfc-clicker").shadowRoot.querySelector("button");
   const preStyle = await comp.evaluate(
     (f) => getComputedStyle(eval(f)()).backgroundColor,
     `(${shadowButton})`,
@@ -148,9 +148,9 @@ try {
   await comp.evaluate((f) => { eval(f)().__server = true; }, `(${shadowButton})`);
   release();
   // Wait until the client defines the custom element and Lustre hydrates it.
-  await comp.evaluate(() => customElements.whenDefined("gfc-clicker"));
+  await comp.evaluate(() => customElements.whenDefined("gleamfc-clicker"));
   await comp.waitForTimeout(100);
-  const clicker = comp.locator("gfc-clicker button").first();
+  const clicker = comp.locator("gleamfc-clicker button").first();
   await clicker.click();
   await comp.waitForFunction(
     (f) => eval(f)().textContent.includes("Local clicks: 4"),
@@ -175,16 +175,16 @@ try {
   await comp.evaluate(() => { document.getElementById("clicker-a").__mark = "a"; });
   await comp.getByRole("button", { name: "Swap a and b" }).click();
   await comp.waitForFunction(() => document.querySelector(".pair li")?.textContent.startsWith("b"), null, { timeout: 3000 }).catch(() => {});
-  const order = await comp.evaluate(() => [...document.querySelectorAll(".pair gfc-clicker")].map((e) => e.id).join(","));
+  const order = await comp.evaluate(() => [...document.querySelectorAll(".pair gleamfc-clicker")].map((e) => e.id).join(","));
   check(order === "clicker-b,clicker-a", `keyed: the swap changes the order (${order})`);
   check(await comp.evaluate(() => document.getElementById("clicker-a").__mark === "a"), "keyed: clicker a is the same element after the swap");
   check((await keyedA.textContent()).includes("Local clicks: 2"), "keyed: clicker a keeps its 2 clicks after the swap");
   check((await comp.locator("#clicker-b button").textContent()).includes("Local clicks: 0"), "keyed: clicker b keeps its 0 clicks after the swap");
 
   // CSR: the browser renders the component in its shadow root.
-  const csrClicker = csr.locator("gfc-clicker button").first();
+  const csrClicker = csr.locator("gleamfc-clicker button").first();
   await csrClicker.click();
-  await csr.waitForFunction(() => document.querySelector("gfc-clicker").shadowRoot.textContent.includes("Local clicks: 4"), null, { timeout: 3000 }).catch(() => {});
+  await csr.waitForFunction(() => document.querySelector("gleamfc-clicker").shadowRoot.textContent.includes("Local clicks: 4"), null, { timeout: 3000 }).catch(() => {});
   check((await csrClicker.textContent()).includes("Local clicks: 4"), "component: CSR renders and reacts");
 
   const background = await ssg.locator(".counter").evaluate((n) => getComputedStyle(n).backgroundColor);

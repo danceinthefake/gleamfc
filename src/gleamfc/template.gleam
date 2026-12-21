@@ -1,15 +1,15 @@
 //// The markup parser. It changes the markup of a component file into a tree
 //// of nodes. The code generator changes the tree into Gleam.
 
-import gfc/cursor.{type Cursor}
-import gfc/diagnostic.{type Diagnostic}
-import gfc/text
 import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleamfc/cursor.{type Cursor}
+import gleamfc/diagnostic.{type Diagnostic}
+import gleamfc/text
 
 pub type Node {
   /// An HTML element, for example `<div class="a">...</div>`.

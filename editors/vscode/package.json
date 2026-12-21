@@ -1,14 +1,14 @@
 {
   "name": "gleamfc",
-  "displayName": "gfc: Gleam file components",
+  "displayName": "gleamfc: Gleam file components",
   "description": "Syntax highlighting and problem matchers for .gleamfc files. A community tool for Gleam.",
   "version": "0.1.0",
-  "publisher": "gfc",
+  "publisher": "gleamfc",
   "license": "MIT",
   "private": true,
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages"],
-  "keywords": ["gleam", "gfc", "lustre", "component"],
+  "keywords": ["gleam", "gleamfc", "lustre", "component"],
   "extensionDependencies": ["Gleam.gleam"],
   "contributes": {
     "languages": [
@@ -34,14 +34,14 @@
     ],
     "problemPatterns": [
       {
-        "name": "gfc-gleam",
+        "name": "gleamfc-gleam",
         "patterns": [
           { "regexp": "^(error|warning): (.+)$", "severity": 1, "message": 2 },
           { "regexp": "^\\s*┌─ (.+):(\\d+):(\\d+)", "file": 1, "line": 2, "column": 3 }
         ]
       },
       {
-        "name": "gfc",
+        "name": "gleamfc",
         "regexp": "^(\\S.*\\.gleamfc):(\\d+):(\\d+): (error): (.+)$",
         "file": 1,
         "line": 2,
@@ -52,25 +52,25 @@
     ],
     "problemMatchers": [
       {
-        "name": "gfc-gleam",
-        "label": "gfc: Gleam errors",
-        "owner": "gfc-gleam",
+        "name": "gleamfc-gleam",
+        "label": "gleamfc: Gleam errors",
+        "owner": "gleamfc-gleam",
         "fileLocation": ["autoDetect", "${workspaceFolder}"],
-        "pattern": "$gfc-gleam",
+        "pattern": "$gleamfc-gleam",
         "background": {
-          "beginsPattern": "^gfc: (a file changed|watching)",
-          "endsPattern": "^gfc: waiting for changes"
+          "beginsPattern": "^gleamfc: (a file changed|watching)",
+          "endsPattern": "^gleamfc: waiting for changes"
         }
       },
       {
-        "name": "gfc",
-        "label": "gfc: component errors",
-        "owner": "gfc",
+        "name": "gleamfc",
+        "label": "gleamfc: component errors",
+        "owner": "gleamfc",
         "fileLocation": ["autoDetect", "${workspaceFolder}"],
-        "pattern": "$gfc",
+        "pattern": "$gleamfc",
         "background": {
-          "beginsPattern": "^gfc: (a file changed|watching)",
-          "endsPattern": "^gfc: waiting for changes"
+          "beginsPattern": "^gleamfc: (a file changed|watching)",
+          "endsPattern": "^gleamfc: waiting for changes"
         }
       }
     ]

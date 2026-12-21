@@ -1,8 +1,8 @@
-name = "gfc"
+name = "gleamfc"
 version = "0.1.0"
 target = "javascript"
 
-description = "gfc (Gleam file components): a community tool that compiles HTML-like single-file components to Lustre views."
+description = "gleamfc (Gleam file components): a community tool that compiles HTML-like single-file components to Lustre views."
 licences = ["MIT"]
 # Set the repository before you publish to Hex.
 # repository = { type = "github", user = "", repo = "" }

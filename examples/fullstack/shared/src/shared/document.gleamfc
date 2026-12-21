@@ -1,7 +1,7 @@
 <!--
   The HTML page for all three modes. The server and the static build render
   it with element.to_document_string. The nested <style> and <script> are
-  ordinary elements: gfc copies their content without changes.
+  ordinary elements: gleamfc copies their content without changes.
 -->
 <script args="title: String, mode: String, content: Element(msg), data: Element(msg)">
 import lustre/element.{type Element}
@@ -12,7 +12,7 @@ import lustre/element.{type Element}
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
-    <link rel="stylesheet" href="/gfc.css" />
+    <link rel="stylesheet" href="/gleamfc.css" />
     <style>
       body { margin: 0; font-family: system-ui, sans-serif; background: #ffffff; }
     </style>

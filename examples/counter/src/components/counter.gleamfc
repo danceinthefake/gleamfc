@@ -37,7 +37,7 @@ fn step(model: Model, count: Int) -> Model {
 </script>
 
 <section class="counter">
-  <h1>gfc counter</h1>
+  <h1>gleamfc counter</h1>
   <p class="count" data-count="{int.to_string(model.count)}">
     Count: {int.to_string(model.count)}
   </p>

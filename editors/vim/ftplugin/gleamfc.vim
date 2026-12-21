@@ -1,4 +1,4 @@
-" Vim filetype plugin for gfc component files (.gleamfc).
+" Vim filetype plugin for gleamfc component files (.gleamfc).
 
 if exists('b:did_ftplugin')
   finish
@@ -13,6 +13,6 @@ setlocal expandtab shiftwidth=2 softtabstop=2
 let b:undo_ftplugin = 'setlocal commentstring< comments< matchpairs< suffixesadd< expandtab< shiftwidth< softtabstop<'
 
 if !exists('current_compiler')
-  compiler gfc
+  compiler gleamfc
   let b:undo_ftplugin ..= ' | compiler make'
 endif

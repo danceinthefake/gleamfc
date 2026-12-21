@@ -1,5 +1,5 @@
 /* src/components/button.gleamfc */
-.button.gfc-components-button {
+.button.gleamfc-components-button {
   min-width: 44px;
   min-height: 44px;
   padding: 0 16px;
@@ -10,15 +10,15 @@
   font: inherit;
   cursor: pointer;
 }
-.button:hover.gfc-components-button {
+.button:hover.gleamfc-components-button {
   background: #e8edf7;
 }
-.button:focus-visible.gfc-components-button {
+.button:focus-visible.gleamfc-components-button {
   outline: 2px solid #2459c8;
   outline-offset: 2px;
 }
 /* src/components/counter.gleamfc */
-.counter.gfc-components-counter {
+.counter.gleamfc-components-counter {
   max-width: 480px;
   margin: 32px auto;
   padding: 24px;
@@ -27,29 +27,29 @@
   color: #1c2540;
   font-family: system-ui, sans-serif;
 }
-.row.gfc-components-counter {
+.row.gleamfc-components-counter {
   display: flex;
   gap: 8px;
   align-items: center;
 }
-.count.gfc-components-counter {
+.count.gleamfc-components-counter {
   font-size: 24px;
 }
-.badge.gfc-components-counter {
+.badge.gleamfc-components-counter {
   display: inline-block;
   padding: 4px 8px;
   border-radius: 4px;
   background: #d6f5e3;
   color: #0e5132;
 }
-.badge.warn.gfc-components-counter {
+.badge.warn.gleamfc-components-counter {
   background: #fde2e1;
   color: #7a1712;
 }
-.empty.gfc-components-counter {
+.empty.gleamfc-components-counter {
   color: #4a5573;
 }
-input.gfc-components-counter {
+input.gleamfc-components-counter {
   min-height: 44px;
   margin-left: 8px;
   padding: 0 8px;

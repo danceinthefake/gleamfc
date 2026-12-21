@@ -1,4 +1,4 @@
-//// Helpers for component files with local state. gfc calls them from the
+//// Helpers for component files with local state. gleamfc calls them from the
 //// code that it generates for `<script component="tag-name">`.
 
 import lustre.{type App}
@@ -33,6 +33,6 @@ pub fn render(
 /// component, but the parent needs its own message type. This is safe only
 /// outside a browser: there, Lustre turns the element into an HTML string,
 /// and no event handler can run.
-@external(erlang, "gfc_ffi", "identity")
-@external(javascript, "../gfc_runtime_ffi.mjs", "identity")
+@external(erlang, "gleamfc_ffi", "identity")
+@external(javascript, "../gleamfc_runtime_ffi.mjs", "identity")
 fn coerce(value: a) -> b
