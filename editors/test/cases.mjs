@@ -1,0 +1,78 @@
+// The cases that each editor must highlight correctly. Each case names one
+// piece of text in fixture.gleamfc: [line text, target, TextMate scope, Vim
+// group]. The target is the first match after the start of the line text.
+
+export const cases = [
+  // The comment and the script tag.
+  ["<!-- A file", "hard", "comment.block.html.gleamfc", "gleamfcComment"],
+  ['<script args="model', "script", "entity.name.tag.script.html.gleamfc", "gleamfcTagName"],
+  ['<script args="model', "Model", "entity.name.type.gleam", "gleamIdentifier"],
+  ['<script args="model', "->", "keyword.operator.arrow.gleam", "gleamOperator"],
+  ['lang="gleam"', "lang", "entity.other.attribute-name.html.gleamfc", "gleamfcAttribute"],
+
+  // Gleam in the script. The text "}</p>" in a string does not end it.
+  ["import gleam/int", "import", "keyword.control.gleam", "gleamInclude"],
+  ["pub fn brace", "String", "entity.name.type.gleam", "gleamIdentifier"],
+  ['"}</p>"', "}</p>", "string.quoted.double.gleam", "gleamString"],
+
+  // Tags, attributes, and expressions in quotes.
+  ["<section", "section", "entity.name.tag.html.gleamfc", "gleamfcTagName"],
+  ["<section", "card", "string.quoted.html.gleamfc", "gleamfcValue"],
+  ["<section", "kind", "entity.name.function.gleam", "gleamFunction"],
+  ["<section", "wide", "string.quoted.html.gleamfc", "gleamfcValue"],
+  ["<section", "hidden", "entity.other.attribute-name.html.gleamfc", "gleamfcAttribute"],
+  ["Text &amp;", "&amp;", "constant.character.entity.html.gleamfc", "gleamfcEntity"],
+  ["Text &amp;", "41", "constant.numeric.decimal.gleam", "gleamNumber"],
+  ["Text &amp;", "after", null, ""],
+
+  // Events, spreads, and component calls.
+  ["<button on:click", "click", "entity.other.attribute-name.event.gleamfc", "gleamfcEvent"],
+  ["<button on:click", "Clicked", "entity.name.type.gleam", "gleamIdentifier"],
+  ['("}")', "}", "string.quoted.double.gleam", "gleamString"],
+  ["{attribute.value", "value", "entity.name.function.gleam", "gleamFunction"],
+  [">Go<", "Go", null, ""],
+  ["<button.view", "button", "support.class.component.gleamfc", "gleamfcComponent"],
+  ["<button.view", "Increment", "entity.name.type.gleam", "gleamIdentifier"],
+  ["<Wrong", "Wrong", "invalid.illegal.tag-name.gleamfc", "gleamfcTagError"],
+
+  // The first closing brace ends the case expression, not the markup expression.
+  ["{case draft", "|>", "keyword.operator.pipe.gleam", "gleamOperator"],
+  ["{case draft", "rest", null, ""],
+
+  // Control blocks.
+  ["{#if", "#if", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{#if", "9", "constant.numeric.decimal.gleam", "gleamNumber"],
+  ["{:else if", ":else if", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{:else if", "2", "constant.numeric.decimal.gleam", "gleamNumber"],
+  ["<i>two", "two", null, ""],
+  ["{:else}", ":else", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["    none", "none", null, ""],
+  ["{/if}", "/if", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{#each", "#each", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{#each", "as", "keyword.control.gleam", "gleamKeyword"],
+  ["{#case", "#case", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{:is Some", "Some", "entity.name.type.gleam", "gleamIdentifier"],
+  ["{:is Some", "if", "keyword.control.gleam", "gleamConditional"],
+  ["{@render", "@render", "keyword.control.render.gleamfc", "gleamfcKeyword"],
+
+  // Nested raw text elements: CSS and JavaScript, not Gleam.
+  [".nested", "color", "support.type.property-name.css", "cssTextProp"],
+  ["const answer", "const", "storage.type.js", "javaScriptReserved"],
+
+  // The markup continues after them.
+  ["<my-element", "my-element", "entity.name.tag.html.gleamfc", "gleamfcTagName"],
+  ["<my-element", "Title", "entity.name.type.gleam", "gleamIdentifier"],
+  [".card { color", "color", "support.type.property-name.css", "cssTextProp"],
+  ['<p class="last"', "last", "string.quoted.html.gleamfc", "gleamfcValue"],
+  ['<p class="last"', "end", null, ""],
+];
+
+/// Gives the zero-based line and column of the target of a case.
+export function locate(lines, [lineText, target]) {
+  const line = lines.findIndex((text) => text.includes(lineText));
+  if (line < 0) throw new Error(`fixture.gleamfc has no line with ${lineText}`);
+  const start = lines[line].indexOf(lineText);
+  const column = lines[line].indexOf(target, start);
+  if (column < 0) throw new Error(`${target} is not after ${lineText}`);
+  return { line, column };
+}

@@ -1,0 +1,41 @@
+<!-- A file with the hard cases. The tests read it. It is not a component to run. -->
+<script args="model: Model, on_save: fn(String) -> msg" lang="gleam">
+import gleam/int
+
+pub fn brace() -> String {
+  "}</p>" <> int.to_string(1)
+}
+</script>
+
+<section class="card {kind(1)} wide" hidden>
+  Text &amp; more: {int.to_string({ model.count + 41 })} after
+  <button on:click={Clicked("}")} {attribute.value(draft)}>Go</button>
+  <button.view label="Add" on_press={Increment} />
+  <Wrong />
+  {case draft { "" -> "none" _ -> draft } |> show} rest
+  {#if model.count > 9}
+    <b>big</b>
+  {:else if list.any(items, fn(x) { x == 2 })}
+    <i>two</i>
+  {:else}
+    none
+  {/if}
+  {#each model.items as item, index (item.id)}
+    <li>{item.name}</li>
+  {/each}
+  {#case model.user}
+    {:is Some(user) if user.admin} {@render badge(user)}
+  {/case}
+  <style>
+    .nested { color: red; }
+  </style>
+  <script type="module">
+    const answer = "js";
+  </script>
+</section>
+<my-element title='x {Title} y'></my-element>
+
+<style>
+.card { color: #123456; }
+</style>
+<p class="last">end</p>

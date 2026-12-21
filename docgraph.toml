@@ -3,20 +3,24 @@
 
 [nodes.readme]
 desc = "A section of README.md"
-rules = [{ dir = "to", targets = ["readme", "spec", "how", "plan", "modes"] }]
+rules = [{ dir = "to", targets = ["readme", "spec", "how", "plan", "modes", "editors"] }]
 
 [nodes.spec]
 desc = "A section of docs/spec.md"
-rules = [{ dir = "to", targets = ["spec", "how", "plan", "readme", "modes"] }]
+rules = [{ dir = "to", targets = ["spec", "how", "plan", "readme", "modes", "editors"] }]
 
 [nodes.how]
 desc = "A section of docs/how-it-works.md"
-rules = [{ dir = "to", targets = ["how", "spec", "plan", "readme", "modes"] }]
+rules = [{ dir = "to", targets = ["how", "spec", "plan", "readme", "modes", "editors"] }]
 
 [nodes.plan]
 desc = "A section of docs/plan.md"
-rules = [{ dir = "to", targets = ["plan", "spec", "how", "readme", "modes"] }]
+rules = [{ dir = "to", targets = ["plan", "spec", "how", "readme", "modes", "editors"] }]
 
 [nodes.modes]
 desc = "A section of docs/rendering-modes.md"
-rules = [{ dir = "to", targets = ["modes", "spec", "how", "plan", "readme"] }]
+rules = [{ dir = "to", targets = ["modes", "spec", "how", "plan", "readme", "editors"] }]
+
+[nodes.editors]
+desc = "A section of docs/editors.md"
+rules = [{ dir = "to", targets = ["editors", "spec", "how", "plan", "readme", "modes"] }]

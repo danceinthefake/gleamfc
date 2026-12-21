@@ -1,0 +1,261 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Gleam file component",
+  "scopeName": "source.gleamfc",
+  "fileTypes": ["gleamfc"],
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#gleam-script" },
+    { "include": "#javascript-element" },
+    { "include": "#style-element" },
+    { "include": "#markup" }
+  ],
+  "repository": {
+    "markup": {
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#block-tag" },
+        { "include": "#render-tag" },
+        { "include": "#expression" },
+        { "include": "#tag" },
+        { "include": "#entity" }
+      ]
+    },
+    "comment": {
+      "name": "comment.block.html.gleamfc",
+      "begin": "<!--",
+      "end": "-->",
+      "captures": { "0": { "name": "punctuation.definition.comment.html.gleamfc" } }
+    },
+    "gleam-script": {
+      "comment": "The script block of the component. It starts at column 1 and has no src or type attribute, or it has an attribute that only gfc uses. The while rule ends the Gleam code at </script>, also if a string or a parenthesis is not closed yet.",
+      "name": "meta.script.gleamfc",
+      "begin": "(?:^(<)(script)(?=[\\s>])(?![^>]*\\s(?:src|type)=)|(<)(script)(?=\\s[^>]*(?:\\bargs=|\\bcomponent=|\\blang=[\"']gleam)))",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+        "2": { "name": "entity.name.tag.script.html.gleamfc" },
+        "3": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+        "4": { "name": "entity.name.tag.script.html.gleamfc" }
+      },
+      "end": "(</)(script)\\s*(>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+        "2": { "name": "entity.name.tag.script.html.gleamfc" },
+        "3": { "name": "punctuation.definition.tag.end.html.gleamfc" }
+      },
+      "patterns": [
+        {
+          "begin": "\\G",
+          "end": ">",
+          "endCaptures": { "0": { "name": "punctuation.definition.tag.end.html.gleamfc" } },
+          "patterns": [{ "include": "#args-attribute" }, { "include": "#attributes" }]
+        },
+        {
+          "contentName": "meta.embedded.block.gleam source.gleam",
+          "begin": "(?<=>)(?!.*</script)",
+          "while": "^(?!.*</script)",
+          "patterns": [{ "include": "source.gleam" }]
+        },
+        { "include": "source.gleam" }
+      ]
+    },
+    "args-attribute": {
+      "name": "meta.attribute.args.gleamfc",
+      "begin": "\\b(args)(=)([\"'])",
+      "beginCaptures": {
+        "1": { "name": "entity.other.attribute-name.html.gleamfc" },
+        "2": { "name": "punctuation.separator.key-value.html.gleamfc" },
+        "3": { "name": "punctuation.definition.string.begin.html.gleamfc" }
+      },
+      "end": "\\3",
+      "endCaptures": { "0": { "name": "punctuation.definition.string.end.html.gleamfc" } },
+      "patterns": [
+        { "match": "\\bfn\\b", "name": "keyword.control.gleam" },
+        { "match": "->", "name": "keyword.operator.arrow.gleam" },
+        { "match": "\\b[A-Z][A-Za-z0-9]*\\b", "name": "entity.name.type.gleam" },
+        { "match": "\\b[a-z_][a-z0-9_]*(?=\\s*:)", "name": "variable.parameter.gleam" }
+      ]
+    },
+    "javascript-element": {
+      "name": "meta.script.gleamfc",
+      "begin": "(<)(script)(?=[\\s>])",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+        "2": { "name": "entity.name.tag.script.html.gleamfc" }
+      },
+      "end": "(</)(script)\\s*(>)|(?<=/>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+        "2": { "name": "entity.name.tag.script.html.gleamfc" },
+        "3": { "name": "punctuation.definition.tag.end.html.gleamfc" }
+      },
+      "patterns": [
+        { "include": "#raw-element-attributes" },
+        {
+          "contentName": "meta.embedded.block.javascript source.js",
+          "begin": "(?<=>)(?!.*</script)",
+          "while": "^(?!.*</script)",
+          "patterns": [{ "include": "source.js" }]
+        },
+        {
+          "contentName": "meta.embedded.block.javascript source.js",
+          "begin": "(?=\\S)(?!</script)",
+          "end": "(?=</script)",
+          "patterns": [{ "include": "source.js" }]
+        }
+      ]
+    },
+    "style-element": {
+      "name": "meta.style.gleamfc",
+      "begin": "(<)(style)(?=[\\s>])",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+        "2": { "name": "entity.name.tag.style.html.gleamfc" }
+      },
+      "end": "(</)(style)\\s*(>)|(?<=/>)",
+      "endCaptures": {
+        "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+        "2": { "name": "entity.name.tag.style.html.gleamfc" },
+        "3": { "name": "punctuation.definition.tag.end.html.gleamfc" }
+      },
+      "patterns": [
+        { "include": "#raw-element-attributes" },
+        {
+          "contentName": "meta.embedded.block.css source.css",
+          "begin": "(?<=>)(?!.*</style)",
+          "while": "^(?!.*</style)",
+          "patterns": [{ "include": "source.css" }]
+        },
+        {
+          "contentName": "meta.embedded.block.css source.css",
+          "begin": "(?=\\S)(?!</style)",
+          "end": "(?=</style)",
+          "patterns": [{ "include": "source.css" }]
+        }
+      ]
+    },
+    "raw-element-attributes": {
+      "begin": "\\G",
+      "end": "/?>",
+      "endCaptures": { "0": { "name": "punctuation.definition.tag.end.html.gleamfc" } },
+      "patterns": [{ "include": "#attributes" }]
+    },
+    "tag": {
+      "patterns": [
+        {
+          "comment": "A component call: the tag name has a dot.",
+          "name": "meta.tag.component.gleamfc",
+          "begin": "(</?)([a-z][A-Za-z0-9_-]*)(\\.)([A-Za-z0-9_.-]+)",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+            "2": { "name": "support.class.component.gleamfc" },
+            "3": { "name": "punctuation.accessor.gleamfc" },
+            "4": { "name": "entity.name.function.gleam" }
+          },
+          "end": "/?>",
+          "endCaptures": { "0": { "name": "punctuation.definition.tag.end.html.gleamfc" } },
+          "patterns": [{ "include": "#attributes" }]
+        },
+        {
+          "comment": "An uppercase tag name is an error in gfc.",
+          "match": "(</?)([A-Z][A-Za-z0-9_.:-]*)",
+          "captures": {
+            "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+            "2": { "name": "invalid.illegal.tag-name.gleamfc" }
+          }
+        },
+        {
+          "name": "meta.tag.gleamfc",
+          "begin": "(</?)([a-z][A-Za-z0-9_:-]*)",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.tag.begin.html.gleamfc" },
+            "2": { "name": "entity.name.tag.html.gleamfc" }
+          },
+          "end": "/?>",
+          "endCaptures": { "0": { "name": "punctuation.definition.tag.end.html.gleamfc" } },
+          "patterns": [{ "include": "#attributes" }]
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        { "include": "#expression" },
+        {
+          "match": "\\b(on)(:)([A-Za-z][A-Za-z0-9_-]*)",
+          "captures": {
+            "1": { "name": "keyword.control.directive.gleamfc" },
+            "2": { "name": "punctuation.separator.directive.gleamfc" },
+            "3": { "name": "entity.other.attribute-name.event.gleamfc" }
+          }
+        },
+        { "match": "[^\\s\"'<>/={}]+", "name": "entity.other.attribute-name.html.gleamfc" },
+        { "match": "=", "name": "punctuation.separator.key-value.html.gleamfc" },
+        {
+          "name": "string.quoted.html.gleamfc",
+          "begin": "([\"'])",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.html.gleamfc" } },
+          "end": "\\1",
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.html.gleamfc" } },
+          "patterns": [{ "include": "#expression" }, { "include": "#entity" }]
+        }
+      ]
+    },
+    "expression": {
+      "name": "meta.expression.gleamfc",
+      "contentName": "meta.embedded.expression.gleam source.gleam",
+      "begin": "\\{(?![#:/@])",
+      "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.gleamfc" } },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.embedded.end.gleamfc" } },
+      "patterns": [{ "include": "#gleam-code" }]
+    },
+    "gleam-code": {
+      "patterns": [{ "include": "#nested-braces" }, { "include": "source.gleam" }]
+    },
+    "nested-braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [{ "include": "#gleam-code" }]
+    },
+    "render-tag": {
+      "name": "meta.render.gleamfc",
+      "contentName": "meta.embedded.expression.gleam source.gleam",
+      "begin": "(\\{)(@render)\\b",
+      "beginCaptures": {
+        "1": { "name": "punctuation.section.embedded.begin.gleamfc" },
+        "2": { "name": "keyword.control.render.gleamfc" }
+      },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.embedded.end.gleamfc" } },
+      "patterns": [{ "include": "#gleam-code" }]
+    },
+    "block-tag": {
+      "patterns": [
+        {
+          "match": "(\\{)(/(?:if|each|case))\\s*(\\})",
+          "captures": {
+            "1": { "name": "punctuation.section.embedded.begin.gleamfc" },
+            "2": { "name": "keyword.control.block.gleamfc" },
+            "3": { "name": "punctuation.section.embedded.end.gleamfc" }
+          }
+        },
+        {
+          "name": "meta.block.gleamfc",
+          "contentName": "meta.embedded.expression.gleam source.gleam",
+          "begin": "(\\{)(#(?:if|each|case)|:else if|:else|:is)\\b",
+          "beginCaptures": {
+            "1": { "name": "punctuation.section.embedded.begin.gleamfc" },
+            "2": { "name": "keyword.control.block.gleamfc" }
+          },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.gleamfc" } },
+          "patterns": [{ "include": "#gleam-code" }]
+        }
+      ]
+    },
+    "entity": {
+      "match": "&(?:amp|lt|gt|quot|apos|nbsp|#[0-9]+|#[xX][0-9A-Fa-f]+);",
+      "name": "constant.character.entity.html.gleamfc"
+    }
+  }
+}

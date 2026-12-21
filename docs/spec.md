@@ -351,7 +351,7 @@ The default `root` is the current directory. The option `--css=PATH` sets the CS
 
 An error message has the format `path:line:column: error: message`, and then the source line and a caret.
 
-The watch mode compares the files by their content each 300 milliseconds. It takes its snapshot (the list of files and their content) after each run. Thus, the files that gfc writes do not start one more run.
+The watch mode compares the files by their content each 300 milliseconds. It takes its snapshot (the list of files and their content) after each run. Thus, the files that gfc writes do not start one more run. After each run, it prints `gfc: waiting for changes.`, so that an editor knows that the run is done.
 
 <a id="spec-errors"></a>
 ## Error mapping
@@ -401,5 +401,4 @@ Invariants:
 <a id="spec-open"></a>
 ## Open items
 
-1. Editor support: syntax highlighting and a language server.
-2. Error mapping in the editor. Today, only the `compile` and `watch` commands map errors.
+1. A language server: completion, hover, and errors while you type. Today, an editor shows the errors of the `compile` and `watch` commands. See [Concepts](editors.md#editors-concepts) in the editor guide.

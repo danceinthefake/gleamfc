@@ -1,0 +1,78 @@
+{
+  "name": "gleamfc",
+  "displayName": "gfc: Gleam file components",
+  "description": "Syntax highlighting and problem matchers for .gleamfc files. A community tool for Gleam.",
+  "version": "0.1.0",
+  "publisher": "gfc",
+  "license": "MIT",
+  "private": true,
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages"],
+  "keywords": ["gleam", "gfc", "lustre", "component"],
+  "extensionDependencies": ["Gleam.gleam"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "gleamfc",
+        "aliases": ["Gleam file component", "gleamfc"],
+        "extensions": [".gleamfc"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "gleamfc",
+        "scopeName": "source.gleamfc",
+        "path": "./syntaxes/gleamfc.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.gleam": "gleam",
+          "meta.embedded.expression.gleam": "gleam",
+          "meta.embedded.block.css": "css",
+          "meta.embedded.block.javascript": "javascript"
+        }
+      }
+    ],
+    "problemPatterns": [
+      {
+        "name": "gfc-gleam",
+        "patterns": [
+          { "regexp": "^(error|warning): (.+)$", "severity": 1, "message": 2 },
+          { "regexp": "^\\s*┌─ (.+):(\\d+):(\\d+)", "file": 1, "line": 2, "column": 3 }
+        ]
+      },
+      {
+        "name": "gfc",
+        "regexp": "^(\\S.*\\.gleamfc):(\\d+):(\\d+): (error): (.+)$",
+        "file": 1,
+        "line": 2,
+        "column": 3,
+        "severity": 4,
+        "message": 5
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "gfc-gleam",
+        "label": "gfc: Gleam errors",
+        "owner": "gfc-gleam",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": "$gfc-gleam",
+        "background": {
+          "beginsPattern": "^gfc: (a file changed|watching)",
+          "endsPattern": "^gfc: waiting for changes"
+        }
+      },
+      {
+        "name": "gfc",
+        "label": "gfc: component errors",
+        "owner": "gfc",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": "$gfc",
+        "background": {
+          "beginsPattern": "^gfc: (a file changed|watching)",
+          "endsPattern": "^gfc: waiting for changes"
+        }
+      }
+    ]
+  }
+}

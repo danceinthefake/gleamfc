@@ -137,6 +137,7 @@ The [spec](docs/spec.md) gives the full rules.
 | [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. Start here. |
 | [docs/spec.md](docs/spec.md) | The `.gleamfc` format, version 0. |
 | [docs/rendering-modes.md](docs/rendering-modes.md) | CSR, SSR, and SSG with one component. |
+| [docs/editors.md](docs/editors.md) | Set up VS Code, Vim, or Neovim. |
 | [docs/plan.md](docs/plan.md) | The phases, the decisions, and the open questions. |
 | [examples/counter](examples/counter) | A Lustre app with two components (CSR). |
 | [examples/fullstack](examples/fullstack) | One component in CSR, SSR, and SSG, with a server on the BEAM. |
@@ -158,7 +159,7 @@ Then open <http://localhost:8000/>.
 <a id="readme-status"></a>
 ## Status
 
-Version 0 is a draft. The markup syntax and the component model are not locked. Editor support is a later step.
+Version 0 is a draft. The markup syntax and the component model are not locked. Syntax highlighting is available for VS Code, Vim, and Neovim. A language server is a later step.
 
 <a id="readme-license"></a>
 ## License

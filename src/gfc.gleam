@@ -297,11 +297,15 @@ fn gleam_build(root: String, modules: List(sourcemap.Module)) -> Bool {
 /// The time between two looks at the source files, in milliseconds.
 const poll_interval = 300
 
+/// An editor reads this line to know that a run is done.
+const waiting = "gfc: waiting for changes."
+
 /// Compiles, then compiles again each time a file in root/src changes. The
 /// files are compared by content, so a change in the same second is found.
 fn watch(root: String, css_path: String) -> Nil {
   io.println("gfc: watching " <> source_dir(root) <> ". Press Ctrl+C to stop.")
   let _ = run(Compile, root, css_path)
+  io.println(waiting)
   watch_loop(root, css_path, snapshot(root))
 }
 
@@ -317,6 +321,7 @@ fn watch_loop(
     False -> {
       io.println("\ngfc: a file changed. Compiling again.")
       let _ = run(Compile, root, css_path)
+      io.println(waiting)
       // Take the snapshot after the run, so the files that gfc wrote do
       // not start one more run.
       watch_loop(root, css_path, snapshot(root))

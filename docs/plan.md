@@ -28,7 +28,8 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | 5a. Rendering modes | CSR, SSR, and SSG. The CLI runs on both targets. Nested `<script>` and `<style>` are raw text elements. `gfc/hydration` passes the model to the client. `examples/fullstack` proves each mode in a browser. See [Rendering modes: CSR, SSR, and SSG](rendering-modes.md). | Done |
 | 6. Component model | Stateless views by default. Opt-in local state with `<script component="tag-name">`: a Lustre component that renders on the server in a declarative shadow root and hydrates in the browser. See [Components with local state](spec.md#spec-stateful). | Done |
 | 7. Developer comfort | `compile` shows Gleam errors at their place in the `.gleamfc` file. `watch` compiles again on each change. `{#each items as item (key)}` makes a keyed list. See [Error mapping](spec.md#spec-errors). | Done |
-| 8. Editor support | Syntax highlighting for `.gleamfc`, then a language server. | Open |
+| 8. Editor support | Syntax highlighting and error lists for VS Code, Vim, and Neovim. See [Concepts](editors.md#editors-concepts) in the editor guide. | Done |
+| 8a. Language server | Completion, hover, and errors while you type. | Open |
 | 9. Release | Publish `gfc` to Hex. Hex had no package named `gfc` on 2026-12-20. | Open |
 
 <a id="plan-decisions"></a>
@@ -52,6 +53,7 @@ gfc (Gleam file components) is a community tool for Gleam. It lets you author Lu
 | Watch mode | Compare the files by content, each 300 milliseconds. | The standard library has no file events. A content check also finds two saves in the same second. |
 | Keyed lists | A key in parentheses at the end of the `{#each}` header, as in Svelte. It generates `keyed.fragment`. | A component with local state must keep its state when a list changes order. |
 | License | MIT. | Lustre and Svelte use MIT. It is short, and Hex accepts it. |
+| Editor grammars | Define only the markup. Embed the Gleam, CSS, and JavaScript grammars of the editor. | The colors of Gleam code are the same as in a `.gleam` file, and there is no second Gleam grammar to maintain. |
 | Hydration safety | Empty branches are `fragment([])`, and adjacent text is one text node. | `none()` and split text nodes do not match the server HTML. The browser test found both problems. |
 
 <a id="plan-open"></a>
