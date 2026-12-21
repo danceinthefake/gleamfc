@@ -5,8 +5,8 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleamfc/template.{
-  type Attribute, type Node, type Part, Call, Case, Code, Each, Element, Event,
-  Expression, Flag, If, Literal, RawText, Render, Spread, Text, Value,
+  type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Each, Element,
+  Event, Expression, Flag, If, Literal, RawText, Render, Spread, Text, Value,
 }
 import gleamfc/text
 
@@ -35,6 +35,8 @@ type Aliases {
     lustre: String,
     component: String,
     keyed: String,
+    /// The XML namespace of the elements at this place. It is empty for HTML.
+    namespace: String,
   )
 }
 
@@ -59,7 +61,9 @@ pub fn module(
   scope_class scope_class: Option(String),
   stateful stateful: Option(Stateful),
 ) -> String {
-  let existing = imports(script)
+  // A discarded alias such as `as _list` has no name that code can use.
+  let existing =
+    list.filter(imports(script), fn(pair) { !string.starts_with(pair.1, "_") })
   let alias = fn(module, default) {
     list.key_find(existing, module)
     |> option.from_result
@@ -74,6 +78,7 @@ pub fn module(
       lustre: alias("lustre", "gleamfc_lustre"),
       component: alias("gleamfc/component", "gleamfc_component"),
       keyed: alias("lustre/element/keyed", "gleamfc_keyed"),
+      namespace: "",
     )
   let view_code = case view {
     None -> ""
@@ -322,11 +327,13 @@ fn generate_node(
   case node {
     Text(content) ->
       aliases.element <> ".text(" <> text.gleam_string(content) <> ")"
-    Expression(code) -> aliases.element <> ".text(" <> code <> ")"
-    Render(code) -> code
+    Expression(code) -> aliases.element <> ".text(" <> argument(code) <> ")"
+    Render(code) -> argument(code)
     RawText(tag:, attributes:, content:) ->
       aliases.element
-      <> ".unsafe_raw_html(\"\", "
+      <> ".unsafe_raw_html("
+      <> text.gleam_string(aliases.namespace)
+      <> ", "
       <> text.gleam_string(tag)
       <> ", ["
       <> string.join(list.map(attributes, generate_attribute(_, aliases)), ", ")
@@ -335,8 +342,18 @@ fn generate_node(
       <> ")"
     Element(tag:, attributes:, children:) -> {
       let attributes = element_attributes(attributes, aliases, scope)
+      let namespace = element_namespace(tag, aliases.namespace)
+      let constructor = case namespace {
+        "" -> ".element("
+        _ -> ".namespaced(" <> text.gleam_string(namespace) <> ", "
+      }
+      // The children of <foreignObject> are HTML again.
+      let aliases = case tag {
+        "foreignObject" -> Aliases(..aliases, namespace: "")
+        _ -> Aliases(..aliases, namespace:)
+      }
       aliases.element
-      <> ".element("
+      <> constructor
       <> text.gleam_string(tag)
       <> ", ["
       <> string.join(attributes, ", ")
@@ -387,6 +404,51 @@ fn generate_node(
         })
       "case " <> subject <> " {\n" <> string.join(clauses, "\n") <> "\n}"
     }
+  }
+}
+
+const svg_namespace = "http://www.w3.org/2000/svg"
+
+const mathml_namespace = "http://www.w3.org/1998/Math/MathML"
+
+/// Elements that only SVG has. A component can have one of them as its root,
+/// for example an icon that is a `<path>`.
+const svg_elements = [
+  "animate", "animateMotion", "animateTransform", "circle", "clipPath", "defs",
+  "desc", "ellipse", "feBlend", "feColorMatrix", "feComponentTransfer",
+  "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap",
+  "feDistantLight", "feDropShadow", "feFlood", "feFuncA", "feFuncB", "feFuncG",
+  "feFuncR", "feGaussianBlur", "feImage", "feMerge", "feMergeNode",
+  "feMorphology", "feOffset", "fePointLight", "feSpecularLighting",
+  "feSpotLight", "feTile", "feTurbulence", "filter", "foreignObject", "g",
+  "line", "linearGradient", "marker", "mask", "metadata", "mpath", "path",
+  "pattern", "polygon", "polyline", "radialGradient", "rect", "stop", "symbol",
+  "textPath", "tspan", "use",
+]
+
+/// The namespace of an element. A browser draws an SVG element only if the
+/// element has the SVG namespace.
+fn element_namespace(tag: String, parent: String) -> String {
+  case tag, parent {
+    "svg", _ -> svg_namespace
+    "math", _ -> mathml_namespace
+    _, "" ->
+      case list.contains(svg_elements, tag) {
+        True -> svg_namespace
+        False -> ""
+      }
+    _, _ -> parent
+  }
+}
+
+/// Code as one function argument. Gleam permits `let` and `use` there only
+/// in a block.
+fn argument(code: String) -> String {
+  let is_statement =
+    list.any(["let ", "use "], fn(word) { string.starts_with(code, word) })
+  case is_statement {
+    True -> "{ " <> code <> " }"
+    False -> code
   }
 }
 
@@ -461,8 +523,28 @@ fn if_chain(
   }
 }
 
+/// The Boolean attributes of HTML. Lustre has a function for each of them.
+const boolean_attributes = [
+  "autofocus", "autoplay", "checked", "controls", "disabled", "formnovalidate",
+  "hidden", "inert", "ismap", "itemscope", "loop", "multiple", "muted",
+  "novalidate", "open", "playsinline", "readonly", "required", "selected",
+]
+
 fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
+  let is_boolean = case attribute {
+    Value(name:, parts: [Code(_)]) -> list.contains(boolean_attributes, name)
+    _ -> False
+  }
   case attribute {
+    Value(name:, parts: [Code(code)]) if is_boolean ->
+      aliases.attribute <> "." <> name <> "(" <> argument(code) <> ")"
+    ClassIf(name:, condition:) ->
+      aliases.attribute
+      <> ".classes([#("
+      <> text.gleam_string(name)
+      <> ", "
+      <> argument(condition)
+      <> ")])"
     Value(name:, parts:) ->
       aliases.attribute
       <> ".attribute("
@@ -472,17 +554,17 @@ fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
       <> ")"
     Flag(name:) ->
       aliases.attribute <> ".attribute(" <> text.gleam_string(name) <> ", \"\")"
-    Spread(code) -> code
+    Spread(code) -> argument(code)
     Event(name:, handler:) ->
       case event_function(name) {
         Ok(function) ->
-          aliases.event <> "." <> function <> "(" <> handler <> ")"
+          aliases.event <> "." <> function <> "(" <> argument(handler) <> ")"
         Error(Nil) ->
           aliases.event
           <> ".on("
           <> text.gleam_string(name)
           <> ", "
-          <> handler
+          <> argument(handler)
           <> ")"
       }
   }
@@ -492,7 +574,7 @@ fn call_argument(attribute: Attribute) -> Result(String, Nil) {
   case attribute {
     Value(name:, parts:) -> Ok(name <> ": " <> parts_expression(parts))
     Flag(name:) -> Ok(name <> ": True")
-    Event(..) | Spread(..) -> Error(Nil)
+    Event(..) | Spread(..) | ClassIf(..) -> Error(Nil)
   }
 }
 
@@ -500,7 +582,7 @@ fn parts_expression(parts: List(Part)) -> String {
   case parts {
     [] -> "\"\""
     [Literal(content)] -> text.gleam_string(content)
-    [Code(code)] -> code
+    [Code(code)] -> argument(code)
     _ ->
       parts
       |> list.map(fn(part) {

@@ -181,7 +181,7 @@
       "patterns": [
         { "include": "#expression" },
         {
-          "match": "\\b(on)(:)([A-Za-z][A-Za-z0-9_-]*)",
+          "match": "\\b(on|class)(:)([A-Za-z][A-Za-z0-9_-]*)",
           "captures": {
             "1": { "name": "keyword.control.directive.gleamfc" },
             "2": { "name": "punctuation.separator.directive.gleamfc" },
@@ -203,7 +203,7 @@
     "expression": {
       "name": "meta.expression.gleamfc",
       "contentName": "meta.embedded.expression.gleam source.gleam",
-      "begin": "\\{(?![#:/@])",
+      "begin": "\\{(?!#(?!\\()|[:/@])",
       "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.gleamfc" } },
       "end": "\\}",
       "endCaptures": { "0": { "name": "punctuation.section.embedded.end.gleamfc" } },

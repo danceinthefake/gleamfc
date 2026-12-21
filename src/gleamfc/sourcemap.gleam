@@ -1,8 +1,8 @@
 //// Maps a position in a generated module back to the component file.
 ////
 //// gleamfc copies each Gleam expression of the markup into the generated
-//// module without changes, but `gleam format` can change the white space.
-//// Thus, the map finds each expression in both files with white space
+//// module, but `gleam format` can change the white space and the trailing
+//// commas. Thus, the map finds each expression in both files with these
 //// ignored, and maps a position character by character. A position in the
 //// script maps by the text of its line.
 
@@ -10,44 +10,26 @@ import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/order
 import gleam/result
 import gleam/string
 import gleamfc/codegen
 import gleamfc/template.{
-  type Attribute, type Node, type Part, Call, Case, Code, Each, Element, Event,
-  Expression, Flag, If, Literal, RawText, Render, Spread, Text, Value,
+  type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Each, Element,
+  Event, Expression, Flag, If, Literal, RawText, Render, Spread, Text, Value,
 }
 import gleamfc/text
 
 pub opaque type SourceMap {
   SourceMap(
-    generated: Positions,
-    source: Positions,
-    /// Each expression found in both files: the start of the expression in
-    /// the white-space-free text of each file, and its length there.
-    spans: List(Span),
+    /// The source position of each character of the markup code.
+    markup: Dict(#(Int, Int), #(Int, Int)),
     /// The script lines of the generated module and of the source, for a
     /// position in the script.
     generated_lines: List(String),
-    source_lines: List(String),
+    script_lines: List(String),
     script_start_line: Int,
-    script_line_count: Int,
     view_line: Int,
-  )
-}
-
-type Span {
-  Span(generated: Int, source: Int, length: Int)
-}
-
-/// A text as graphemes without white space, with the offset of each of
-/// them in the full text.
-type Positions {
-  Positions(
-    squeezed: String,
-    offsets: Dict(Int, Int),
-    squeezed_index: Dict(Int, Int),
-    line_starts: List(Int),
   )
 }
 
@@ -65,45 +47,36 @@ pub fn new(
   view view: Option(codegen.View),
 ) -> SourceMap {
   let source = string.replace(source, "\r\n", "\n")
-  let markup_only = blank_blocks(source)
-  let generated_positions = positions(generated)
-  let source_positions = positions(markup_only)
-  let fragments = case view {
-    Some(view) -> fragments(view)
-    None -> []
-  }
-  let view_start =
-    string.split_once(generated_positions.squeezed, "pubfnview(")
-    |> result.map(fn(pair) { string.length(pair.0) })
-    |> result.unwrap(0)
-  let spans =
-    locate(
-      fragments,
-      generated_positions.squeezed,
-      source_positions.squeezed,
-      view_start,
-      0,
-      [],
-    )
   let generated_lines = string.split(generated, "\n")
   let view_line =
     generated_lines
-    |> list.index_map(fn(line, index) { #(line, index + 1) })
-    |> list.find(fn(pair) { string.starts_with(pair.0, "pub fn view(") })
-    |> result.map(fn(pair) { pair.1 })
-    |> result.unwrap(list.length(generated_lines) + 1)
+    |> list.take_while(fn(line) { !string.starts_with(line, "pub fn view(") })
+    |> list.length
+    |> int.add(1)
+  let markup = case view {
+    None -> dict.new()
+    Some(view) -> {
+      let view_code =
+        marks(generated, True)
+        |> list.drop_while(fn(mark) { mark.line < view_line })
+      // The body starts at the first brace. A parameter has none.
+      let body = list.drop_while(view_code, fn(mark) { mark.char != "{" })
+      let source = marks(blank_blocks(source), False)
+      let #(parameters, nodes) = fragments(view)
+      dict.new()
+      |> locate(parameters, view_code, source, view_code, source)
+      |> locate(nodes, body, source, body, source)
+    }
+  }
   let #(script_lines, script_start_line) = case script {
     Some(#(content, line)) -> #(string.split(content, "\n"), line)
     None -> #([], 0)
   }
   SourceMap(
-    generated: generated_positions,
-    source: source_positions,
-    spans:,
+    markup:,
     generated_lines:,
-    source_lines: script_lines,
+    script_lines:,
     script_start_line:,
-    script_line_count: list.length(script_lines),
     view_line:,
   )
 }
@@ -117,27 +90,8 @@ pub fn lookup(
 ) -> Result(#(Int, Int), Nil) {
   case line < map.view_line {
     True -> lookup_script(map, line, column)
-    False -> lookup_markup(map, line, column)
+    False -> dict.get(map.markup, #(line, column))
   }
-}
-
-fn lookup_markup(
-  map: SourceMap,
-  line: Int,
-  column: Int,
-) -> Result(#(Int, Int), Nil) {
-  use offset <- result.try(offset_of(map.generated, line, column))
-  use index <- result.try(dict.get(map.generated.squeezed_index, offset))
-  use span <- result.try(
-    list.find(map.spans, fn(span) {
-      index >= span.generated && index < span.generated + span.length
-    }),
-  )
-  use source_offset <- result.try(dict.get(
-    map.source.offsets,
-    span.source + index - span.generated,
-  ))
-  Ok(line_and_column(map.source, source_offset))
 }
 
 /// Maps a script line by its text. If the same text is on more than one
@@ -156,7 +110,7 @@ fn lookup_script(
     |> list.filter(fn(other) { string.trim(other) == wanted })
     |> list.length
   use #(source_line, index) <- result.try(
-    map.source_lines
+    map.script_lines
     |> list.index_map(fn(text, index) { #(text, index) })
     |> list.filter(fn(pair) { string.trim(pair.0) == wanted })
     |> nth(occurrence),
@@ -182,21 +136,26 @@ fn nth(items: List(a), index: Int) -> Result(a, Nil) {
 
 // FRAGMENTS -------------------------------------------------------------------
 
-/// The Gleam code of a view that comes from the component file, in the
-/// order that the code generator writes it.
-pub fn fragments(view: codegen.View) -> List(String) {
-  let parameters =
-    text.split_top_level(view.args, ",")
-    |> list.map(string.trim)
-    |> list.filter(fn(part) { part != "" })
-  list.append(parameters, list.flat_map(view.nodes, node_fragments))
-  |> list.filter(fn(code) { string.trim(code) != "" })
+/// Gleam code from the component file. In the source, `before` comes
+/// directly before the code and `after` comes directly after it.
+type Fragment {
+  Fragment(before: String, code: String, after: String)
 }
 
-fn node_fragments(node: Node) -> List(String) {
+/// The parameters of a view and the code of its nodes, in the order that the
+/// code generator writes them.
+fn fragments(view: codegen.View) -> #(List(Fragment), List(Fragment)) {
+  let parameters =
+    text.split_top_level(view.args, ",")
+    |> list.map(Fragment("", _, ""))
+  #(parameters, list.flat_map(view.nodes, node_fragments))
+}
+
+fn node_fragments(node: Node) -> List(Fragment) {
   case node {
     Text(_) -> []
-    Expression(code) | Render(code) -> [code]
+    Expression(code) -> [Fragment("{", code, "}")]
+    Render(code) -> [Fragment("{@render", code, "}")]
     RawText(attributes:, ..) -> list.flat_map(attributes, attribute_fragments)
     Element(attributes:, children:, ..) ->
       list.append(
@@ -205,197 +164,330 @@ fn node_fragments(node: Node) -> List(String) {
       )
     Call(function:, attributes:, children:) ->
       list.flatten([
-        [function],
+        [Fragment("<", function, "")],
         list.flat_map(attributes, attribute_fragments),
         list.flat_map(children, node_fragments),
       ])
     If(branches:, otherwise:) ->
-      list.append(
-        list.flat_map(branches, fn(branch) {
-          [branch.0, ..list.flat_map(branch.1, node_fragments)]
-        }),
-        list.flat_map(otherwise, node_fragments),
-      )
-    Each(items:, pattern:, index:, key:, body:) ->
+      branches
+      |> list.index_map(fn(branch, index) {
+        let before = case index {
+          0 -> "{#if"
+          _ -> "{:elseif"
+        }
+        [
+          Fragment(before, branch.0, "}"),
+          ..list.flat_map(branch.1, node_fragments)
+        ]
+      })
+      |> list.flatten
+      |> list.append(list.flat_map(otherwise, node_fragments))
+    Each(items:, pattern:, index:, key:, body:) -> {
+      // For a pattern that is not a name, the generated code has the index
+      // before the pattern. The map then has no position for the index.
+      let index = case index, text.is_name(pattern) {
+        Some(index), True -> [Fragment(",", index, "")]
+        _, _ -> []
+      }
+      let key = case key {
+        Some(key) -> [Fragment("(", key, ")}")]
+        None -> []
+      }
       list.flatten([
-        [items, pattern],
-        option.values([index, key]),
+        [Fragment("{#each", items, "as"), Fragment("as", pattern, "")],
+        index,
+        key,
         list.flat_map(body, node_fragments),
       ])
+    }
     Case(subject:, clauses:) -> [
-      subject,
+      Fragment("{#case", subject, "}"),
       ..list.flat_map(clauses, fn(clause) {
-        [clause.0, ..list.flat_map(clause.1, node_fragments)]
+        [
+          Fragment("{:is", clause.0, "}"),
+          ..list.flat_map(clause.1, node_fragments)
+        ]
       })
     ]
   }
 }
 
-fn attribute_fragments(attribute: Attribute) -> List(String) {
+fn attribute_fragments(attribute: Attribute) -> List(Fragment) {
   case attribute {
-    Value(parts:, ..) -> list.filter_map(parts, part_code)
+    Value(parts:, ..) -> list.filter_map(parts, part_fragment)
     Flag(..) -> []
-    Event(handler:, ..) -> [handler]
-    Spread(code) -> [code]
+    Event(handler: code, ..) | ClassIf(condition: code, ..) | Spread(code) -> [
+      Fragment("{", code, "}"),
+    ]
   }
 }
 
-fn part_code(part: Part) -> Result(String, Nil) {
+fn part_fragment(part: Part) -> Result(Fragment, Nil) {
   case part {
-    Code(code) -> Ok(code)
+    Code(code) -> Ok(Fragment("{", code, "}"))
     Literal(_) -> Error(Nil)
   }
 }
 
-/// Finds each fragment in both texts. The search starts after the previous
-/// match. If it fails, it starts again at the start of the text.
+// SEARCH ----------------------------------------------------------------------
+
+/// One character that is not white space, with its position. `inside` is True
+/// if code from the component file cannot start here: the character is in a
+/// string, or it continues a name.
+type Mark {
+  Mark(char: String, line: Int, column: Int, inside: Bool)
+}
+
+/// Finds each fragment in both texts and adds its characters to `found`. The
+/// search continues after the previous fragment. If it finds nothing there,
+/// it starts again at the start of the text.
 fn locate(
-  fragments: List(String),
-  generated: String,
-  source: String,
-  generated_from: Int,
-  source_from: Int,
-  found: List(Span),
-) -> List(Span) {
+  found: Dict(#(Int, Int), #(Int, Int)),
+  fragments: List(Fragment),
+  generated: List(Mark),
+  source: List(Mark),
+  all_generated: List(Mark),
+  all_source: List(Mark),
+) -> Dict(#(Int, Int), #(Int, Int)) {
   case fragments {
-    [] -> list.reverse(found)
-    [fragment, ..rest] -> {
-      let squeezed = squeeze(fragment)
-      let length = string.length(squeezed)
-      let generated_at =
-        find(generated, squeezed, generated_from)
-        |> result.lazy_or(fn() { find(generated, squeezed, 0) })
-      let source_at =
-        find(source, squeezed, source_from)
-        |> result.lazy_or(fn() { find(source, squeezed, 0) })
-      case generated_at, source_at {
-        Ok(g), Ok(s) ->
-          locate(rest, generated, source, g + length, s + length, [
-            Span(generated: g, source: s, length:),
-            ..found
-          ])
-        _, _ ->
-          locate(rest, generated, source, generated_from, source_from, found)
+    [] -> found
+    [Fragment(before:, code:, after:), ..rest] -> {
+      let code = squeeze(code)
+      let before = squeeze(before)
+      let after = squeeze(after)
+      let in_generated = fn(marks) { find_generated(marks, code) }
+      let in_source = fn(marks) { find_source(marks, before, code, after) }
+      let places = {
+        use generated <- result.try(
+          in_generated(generated)
+          |> result.lazy_or(fn() { in_generated(all_generated) }),
+        )
+        use source <- result.map(
+          in_source(source)
+          |> result.lazy_or(fn() { in_source(all_source) }),
+        )
+        #(generated, source)
+      }
+      case places {
+        Error(Nil) ->
+          locate(found, rest, generated, source, all_generated, all_source)
+        Ok(#(#(generated_code, generated), #(source_code, source))) ->
+          list.zip(generated_code, source_code)
+          |> list.fold(found, fn(found, pair) {
+            let #(from, to) = pair
+            dict.insert(found, #(from.line, from.column), #(to.line, to.column))
+          })
+          |> locate(rest, generated, source, all_generated, all_source)
       }
     }
   }
 }
 
-fn find(text: String, part: String, from: Int) -> Result(Int, Nil) {
-  case part {
-    "" -> Error(Nil)
-    _ ->
-      string.drop_start(text, from)
-      |> string.split_once(part)
-      |> result.map(fn(pair) { from + string.length(pair.0) })
+/// Finds code in the generated module. Returns its marks and the marks after
+/// it. A name that has a colon after it is an argument label of the
+/// generator, not code from the component file.
+fn find_generated(
+  marks: List(Mark),
+  code: List(String),
+) -> Result(#(List(Mark), List(Mark)), Nil) {
+  case marks {
+    [] -> Error(Nil)
+    [first, ..next] ->
+      case first.inside, take(marks, code, []) {
+        False, Ok(#(taken, rest)) ->
+          case rest {
+            [Mark(char: ":", ..), ..] | [Mark(inside: True, ..), ..] ->
+              find_generated(next, code)
+            _ -> Ok(#(taken, rest))
+          }
+        _, _ -> find_generated(next, code)
+      }
   }
 }
 
-// POSITIONS -------------------------------------------------------------------
-
-fn squeeze(text: String) -> String {
-  text
-  |> string.to_graphemes
-  |> list.filter(fn(char) { !is_space(char) })
-  |> string.concat
+/// Finds `before`, `code`, and `after` in the component file. Returns the
+/// marks of the code and the marks after it.
+fn find_source(
+  marks: List(Mark),
+  before: List(String),
+  code: List(String),
+  after: List(String),
+) -> Result(#(List(Mark), List(Mark)), Nil) {
+  case marks {
+    [] -> Error(Nil)
+    [_, ..next] -> {
+      let match = {
+        use #(_, at_code) <- result.try(take(marks, before, []))
+        use #(taken, rest) <- result.try(take(at_code, code, []))
+        use _ <- result.map(take(rest, after, []))
+        #(taken, rest)
+      }
+      case match {
+        Ok(match) -> Ok(match)
+        Error(Nil) -> find_source(next, before, code, after)
+      }
+    }
+  }
 }
 
-fn is_space(char: String) -> Bool {
-  char == " " || char == "\n" || char == "\t" || char == "\r"
+/// Takes `wanted` from the start of `marks`.
+fn take(
+  marks: List(Mark),
+  wanted: List(String),
+  taken: List(Mark),
+) -> Result(#(List(Mark), List(Mark)), Nil) {
+  case wanted, marks {
+    [], _ -> Ok(#(list.reverse(taken), marks))
+    [char, ..wanted], [mark, ..marks] if char == mark.char ->
+      take(marks, wanted, [mark, ..taken])
+    _, _ -> Error(Nil)
+  }
 }
 
-fn positions(text: String) -> Positions {
-  let chars = string.to_graphemes(text)
-  let #(_, _, offsets, squeezed_index, squeezed, line_starts) =
-    list.fold(chars, #(0, 0, dict.new(), dict.new(), [], [0]), fn(state, char) {
-      let #(offset, count, offsets, index, squeezed, line_starts) = state
-      let index = dict.insert(index, offset, count)
-      let line_starts = case char {
-        "\n" -> [offset + 1, ..line_starts]
-        _ -> line_starts
+fn squeeze(code: String) -> List(String) {
+  marks(code, False) |> list.map(fn(mark) { mark.char })
+}
+
+/// The characters of a text that are not white space or a trailing comma.
+/// `is_gleam` is True for a text that is only Gleam code. There, the marks
+/// in a string or in a comment are `inside`.
+fn marks(text: String, is_gleam: Bool) -> List(Mark) {
+  marks_loop(string.to_graphemes(text), 1, 1, "", Plain, is_gleam, [])
+}
+
+type Place {
+  Plain
+  InString
+  InComment
+}
+
+/// `previous` is the character before `chars`. The marks in `out` are in
+/// reverse order.
+fn marks_loop(
+  chars: List(String),
+  line: Int,
+  column: Int,
+  previous: String,
+  place: Place,
+  is_gleam: Bool,
+  out: List(Mark),
+) -> List(Mark) {
+  case chars {
+    [] -> list.reverse(out)
+    ["\n", ..rest] -> {
+      let place = case place {
+        InComment -> Plain
+        _ -> place
       }
-      case is_space(char) {
-        True -> #(offset + 1, count, offsets, index, squeezed, line_starts)
-        False -> #(
-          offset + 1,
-          count + 1,
-          dict.insert(offsets, count, offset),
-          index,
-          [char, ..squeezed],
-          line_starts,
-        )
+      marks_loop(rest, line + 1, 1, "\n", place, is_gleam, out)
+    }
+    [" " as char, ..rest] | ["\t" as char, ..rest] | ["\r" as char, ..rest] ->
+      marks_loop(rest, line, column + 1, char, place, is_gleam, out)
+    [char, ..rest] -> {
+      let inside =
+        place != Plain
+        || is_name_char(char)
+        && { previous == "." || is_name_char(previous) }
+      let out = case out, char {
+        [Mark(char: ",", ..), ..before], ")"
+        | [Mark(char: ",", ..), ..before], "]"
+        | [Mark(char: ",", ..), ..before], "}"
+        -> before
+        _, _ -> out
       }
-    })
-  Positions(
-    squeezed: string.concat(list.reverse(squeezed)),
-    offsets:,
-    squeezed_index:,
-    line_starts: list.reverse(line_starts),
+      let next_place = case is_gleam, place, char, rest {
+        True, Plain, "\"", _ -> InString
+        True, Plain, "/", ["/", ..] -> InComment
+        True, InString, "\"", _ if previous != "\\" -> Plain
+        _, _, _, _ -> place
+      }
+      // Two backslashes are one escaped backslash. It escapes nothing.
+      let previous = case previous, char {
+        "\\", "\\" -> ""
+        _, _ -> char
+      }
+      marks_loop(rest, line, column + 1, previous, next_place, is_gleam, [
+        Mark(char:, line:, column:, inside:),
+        ..out
+      ])
+    }
+  }
+}
+
+fn is_name_char(char: String) -> Bool {
+  char != ""
+  && string.contains(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",
+    char,
   )
 }
 
-fn offset_of(positions: Positions, line: Int, column: Int) -> Result(Int, Nil) {
-  use start <- result.map(nth(positions.line_starts, line - 1))
-  start + column - 1
-}
-
-fn line_and_column(positions: Positions, offset: Int) -> #(Int, Int) {
-  let before =
-    list.take_while(positions.line_starts, fn(start) { start <= offset })
-  let line = list.length(before)
-  let start = list.last(before) |> result.unwrap(0)
-  #(line, offset - start + 1)
-}
-
-/// Replaces the content of the `<script>` and `<style>` blocks with spaces.
-/// The offsets and the line breaks stay the same. Thus, a search for markup
-/// code does not find the same text in the script.
+/// Replaces the comments and the content of the `<script>` and `<style>`
+/// elements with spaces. The line breaks stay. Thus, a search for markup code
+/// does not find the same text there.
 fn blank_blocks(source: String) -> String {
-  blank_loop(source, ["<script", "<style"], "")
+  blank_loop(source, [])
 }
 
-fn blank_loop(rest: String, openers: List(String), done: String) -> String {
+fn blank_loop(source: String, done: List(String)) -> String {
   let next =
-    openers
-    |> list.filter_map(fn(opener) {
-      string.split_once(rest, opener)
-      |> result.map(fn(pair) { #(string.length(pair.0), opener) })
+    [#("<!--", "-->"), #("<script", "</script>"), #("<style", "</style>")]
+    |> list.filter_map(fn(block) {
+      use #(before, rest) <- result.map(string.split_once(source, block.0))
+      #(before, block.0, rest, block.1)
     })
-    |> list.sort(fn(a, b) { int.compare(a.0, b.0) })
+    // Both texts start at the same place, so the block that comes first has
+    // the text that the other one starts with.
+    |> list.sort(fn(a, b) {
+      case string.starts_with(b.0, a.0) {
+        True -> order.Lt
+        False -> order.Gt
+      }
+    })
     |> list.first
   case next {
-    Error(Nil) -> done <> rest
-    Ok(#(at, opener)) -> {
-      let before = string.slice(rest, 0, at)
-      let after_opener = string.drop_start(rest, at)
-      let close = "</" <> string.drop_start(opener, 1) <> ">"
-      case string.split_once(after_opener, ">") {
-        Error(Nil) -> done <> rest
-        Ok(#(tag, body)) ->
-          case string.split_once(body, close) {
-            Error(Nil) -> done <> rest
-            Ok(#(content, tail)) ->
-              blank_loop(
-                tail,
-                openers,
-                done <> before <> tag <> ">" <> spaces(content) <> close,
-              )
-          }
+    Error(Nil) -> string.concat(list.reverse([source, ..done]))
+    Ok(#(before, open, rest, close)) -> {
+      let #(tag, content) = case open {
+        "<!--" -> #("", rest)
+        _ -> split_tag(string.to_graphemes(rest), "", [])
       }
+      let #(content, rest) =
+        string.split_once(content, close) |> result.unwrap(#(content, ""))
+      blank_loop(rest, [close, spaces(content), tag, open, before, ..done])
+    }
+  }
+}
+
+/// Splits the text after `<script` or `<style` at the end of the tag. A `>`
+/// in a quoted value does not end the tag.
+fn split_tag(
+  chars: List(String),
+  quote: String,
+  taken: List(String),
+) -> #(String, String) {
+  case chars {
+    [] -> #(string.concat(list.reverse(taken)), "")
+    [">", ..rest] if quote == "" -> #(
+      string.concat(list.reverse([">", ..taken])),
+      string.concat(rest),
+    )
+    [char, ..rest] -> {
+      let quote = case char, quote {
+        "\"", "" | "'", "" -> char
+        _, _ if char == quote -> ""
+        _, _ -> quote
+      }
+      split_tag(rest, quote, [char, ..taken])
     }
   }
 }
 
 fn spaces(text: String) -> String {
   text
-  |> string.to_graphemes
-  |> list.map(fn(char) {
-    case char {
-      "\n" -> "\n"
-      _ -> " "
-    }
-  })
-  |> string.concat
+  |> string.split("\n")
+  |> list.map(fn(line) { string.repeat(" ", string.length(line)) })
+  |> string.join("\n")
 }
 
 // OUTPUT ----------------------------------------------------------------------
@@ -431,7 +523,14 @@ fn rewrite_lines(
       case location(line, modules) {
         Error(Nil) -> rewrite_lines(rest, modules, [line, ..out])
         Ok(#(prefix, module, generated_line, generated_column)) ->
-          case lookup(module.map, generated_line, generated_column) {
+          case
+            lookup_range(
+              module.map,
+              generated_line,
+              generated_column,
+              caret_count(rest),
+            )
+          {
             Error(Nil) ->
               rewrite_lines(rest, modules, [
                 line
@@ -440,7 +539,7 @@ fn rewrite_lines(
                   <> ")",
                 ..out
               ])
-            Ok(#(source_line, source_column)) -> {
+            Ok(#(source_line, source_column, carets)) -> {
               // The gutter must be wide enough for the larger line number.
               let width =
                 int.max(
@@ -462,6 +561,7 @@ fn rewrite_lines(
                   generated_line,
                   source_line,
                   source_column,
+                  carets,
                   width,
                 )
               rewrite_lines(
@@ -472,6 +572,37 @@ fn rewrite_lines(
             }
           }
       }
+  }
+}
+
+/// Maps a range of `count` columns. Gleam can mark more code than the
+/// expression in the component file, for example a list that gleamfc
+/// generated around it. The result is the source line, the first source
+/// column in the range, and the number of source columns.
+fn lookup_range(
+  map: SourceMap,
+  line: Int,
+  column: Int,
+  count: Int,
+) -> Result(#(Int, Int, Int), Nil) {
+  let places =
+    list.repeat(Nil, count)
+    |> list.index_map(fn(_, index) { lookup(map, line, column + index) })
+    |> result.values
+  use #(source_line, first) <- result.map(list.first(places))
+  let last =
+    places
+    |> list.filter(fn(place) { place.0 == source_line })
+    |> list.fold(first, fn(last, place) { int.max(last, place.1) })
+  #(source_line, first, last - first + 1)
+}
+
+/// The number of `^` marks in the snippet after a location. The caret line
+/// is the third line.
+fn caret_count(lines: List(String)) -> Int {
+  case lines {
+    [_, _, carets, ..] -> int.max(1, list.length(string.split(carets, "^")) - 1)
+    _ -> 1
   }
 }
 
@@ -508,27 +639,29 @@ fn rewrite_snippet(
   generated_line: Int,
   source_line: Int,
   source_column: Int,
+  carets: Int,
   width: Int,
 ) -> #(List(String), List(String)) {
   let number = int.to_string(generated_line)
   case lines {
-    [_gutter, code, carets, ..rest] ->
+    [_gutter, code, caret_line, ..rest] ->
       case
         string.starts_with(string.trim_start(code), number <> " │"),
         source_text(module.source, source_line)
       {
         True, Ok(text) -> {
-          let caret_body =
-            string.split_once(carets, "│")
-            |> result.map(fn(pair) { string.trim_start(pair.1) })
-            |> result.unwrap("^")
+          let label = case string.split(caret_line, "^") |> list.last {
+            Ok(label) -> string.trim_end(label)
+            Error(Nil) -> ""
+          }
           let snippet = [
             pad("", width) <> "│",
             pad(int.to_string(source_line), width - 1) <> " │ " <> text,
             pad("", width)
               <> "│ "
               <> string.repeat(" ", source_column - 1)
-              <> caret_body,
+              <> string.repeat("^", carets)
+              <> label,
           ]
           #(snippet, rest)
         }

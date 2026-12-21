@@ -134,7 +134,8 @@ sequenceDiagram
 | `src/gleamfc/codegen.gleam` | The code generator. |
 | `src/gleamfc/css.gleam` | The CSS scoper. |
 | `src/gleamfc/cursor.gleam` | The read position that the parsers share. |
-| `src/gleamfc/text.gleam` | Text helpers: splitting, escaping, and character references. |
+| `src/gleamfc/text.gleam` | Text helpers: splitting, names, and escaping. |
+| `src/gleamfc/entities.gleam` | HTML character references, for example `&copy;`. |
 | `src/gleamfc/diagnostic.gleam` | Error messages with a line and a column. |
 | `src/gleamfc/sourcemap.gleam` | Maps a Gleam error in a generated module back to the component file. See [Error mapping](spec.md#spec-errors). |
 | `src/gleamfc/hydration.gleam` | The model handoff for SSR and SSG: `json_script` and `read_json_script`. |
@@ -158,7 +159,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 57 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, and the runtime helpers. |
+| `gleam test` and `gleam test --target erlang` | 83 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the runtime helpers, and the command line. |
 | `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the two example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
 | `cd examples/counter && gleam test` | The views render to the expected HTML. |

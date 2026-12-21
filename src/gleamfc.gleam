@@ -3,6 +3,7 @@
 
 import argv
 import filepath
+import gleam/bool
 import gleam/io
 import gleam/list
 import gleam/option.{None, Some}
@@ -12,6 +13,7 @@ import gleamfc/codegen
 import gleamfc/compiler
 import gleamfc/diagnostic
 import gleamfc/sourcemap
+import gleamfc/text
 import simplifile
 
 const usage =
@@ -42,19 +44,28 @@ Options:
 const default_css = "priv/static/gleamfc.css"
 
 pub fn main() -> Nil {
-  case parse_arguments(argv.load().arguments) {
-    Ok(Run(mode:, root:, css:)) -> {
-      let succeeded = run(mode, root, css)
-      case succeeded {
-        True -> Nil
-        False -> exit(1)
-      }
+  case execute(argv.load().arguments) {
+    True -> Nil
+    False -> exit(1)
+  }
+}
+
+/// Runs one command. The result is False if the exit code must be 1.
+@internal
+pub fn execute(arguments: List(String)) -> Bool {
+  case parse_arguments(arguments) {
+    Ok(Run(mode:, root:, css:)) -> run(mode, root, css)
+    Ok(Watch(root:, css:)) -> {
+      watch(root, css)
+      True
     }
-    Ok(Watch(root:, css:)) -> watch(root, css)
-    Ok(Help) -> io.println(usage)
+    Ok(Help) -> {
+      io.println(usage)
+      True
+    }
     Error(message) -> {
       io.println_error("error: " <> message <> "\n\n" <> usage)
-      exit(1)
+      False
     }
   }
 }
@@ -74,6 +85,8 @@ type Command {
 }
 
 fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
+  let is_help = fn(argument) { argument == "--help" || argument == "-h" }
+  use <- bool.guard(list.any(arguments, is_help), Ok(Help))
   let #(options, positional) =
     list.partition(arguments, string.starts_with(_, "--"))
   use css <- result.try(css_option(options))
@@ -106,9 +119,13 @@ type Compiled {
   Compiled(
     source: String,
     target: String,
+    /// The path of the module from the project directory.
+    generated_path: String,
     module: String,
     css: String,
-    map: sourcemap.Module,
+    /// Makes the source map. It takes time, so gleamfc calls it only if
+    /// Gleam reports something in this module.
+    map: fn() -> sourcemap.Module,
   )
 }
 
@@ -119,25 +136,58 @@ fn run(mode: Mode, root: String, css_path: String) -> Bool {
       io.println_error("error: " <> message)
       False
     }
-    Ok([]) -> {
-      io.println("gleamfc: no .gleamfc files in " <> source_dir)
-      mode != Compile || gleam_build(root, [])
-    }
     Ok(files) -> {
+      case files {
+        [] -> io.println("gleamfc: no .gleamfc files in " <> source_dir)
+        _ -> Nil
+      }
       let scratch = scratch_dir(root)
       let results = list.map(files, compile_file(source_dir, scratch, _))
-      let compiled = list.filter_map(results, fn(result) { result })
+      let compiled = result.values(results)
       let failed = list.length(compiled) < list.length(results)
-      let modules_ok = list.all(compiled, emit_module(mode, _))
-      let css_ok = emit_css(mode, root, css_path, compiled)
-      let gleamfc_ok = !failed && modules_ok && css_ok
+      // Handle each module, also if there is an error in one of them.
+      let modules_ok =
+        compiled |> list.map(emit_module(mode, _)) |> list.all(fn(ok) { ok })
+      // Without the styles of a component that failed, the CSS file is not
+      // complete. Keep the previous one.
+      let css_ok = failed || emit_css(mode, root, css_path, compiled)
+      let orphans_ok = report_orphans(mode, source_dir, files)
+      let gleamfc_ok = !failed && modules_ok && css_ok && orphans_ok
       case mode {
-        Compile if gleamfc_ok ->
-          gleam_build(root, list.map(compiled, fn(c) { c.map }))
+        Compile if gleamfc_ok -> gleam_build(root, compiled)
         _ -> gleamfc_ok
       }
     }
   }
+}
+
+/// Reports each generated module that has no component file, for example
+/// after a rename. gleamfc does not delete it. It is an error only for
+/// `check`.
+fn report_orphans(
+  mode: Mode,
+  source_dir: String,
+  components: List(String),
+) -> Bool {
+  let orphans =
+    simplifile.get_files(source_dir)
+    |> result.unwrap([])
+    |> list.filter(fn(file) {
+      string.ends_with(file, ".gleam")
+      && !list.contains(components, file <> "fc")
+      && case simplifile.read(file) {
+        Ok(content) -> string.starts_with(content, codegen.header_prefix)
+        Error(_) -> False
+      }
+    })
+    |> list.sort(string.compare)
+  list.each(orphans, fn(file) {
+    io.println_error(
+      file
+      <> ": warning: The component file of this generated module does not exist. Delete the module. To keep it, remove its first line.",
+    )
+  })
+  mode != Check || orphans == []
 }
 
 fn source_dir(root: String) -> String {
@@ -167,7 +217,16 @@ fn compile_file(
   let relative = relative_to(file, source_dir)
   let module_name = string.drop_end(relative, string.length(".gleamfc"))
   let display = "src/" <> relative
+  let is_module_name =
+    list.all(string.split(module_name, "/"), text.is_module_segment)
   case simplifile.read(file) {
+    _ if !is_module_name -> {
+      io.println_error(
+        display
+        <> ": error: The file name must be a Gleam module name: lowercase letters, digits, and _, for example my_button.gleamfc.",
+      )
+      Error(Nil)
+    }
     Error(error) -> {
       io.println_error(
         display <> ": error: " <> simplifile.describe_error(error),
@@ -188,9 +247,10 @@ fn compile_file(
             None -> ""
           }
           let target = filepath.join(source_dir, module_name <> ".gleam")
-          let map =
+          let generated_path = "src/" <> module_name <> ".gleam"
+          let map = fn() {
             sourcemap.Module(
-              generated_path: "src/" <> module_name <> ".gleam",
+              generated_path:,
               source_path: display,
               source:,
               map: sourcemap.new(
@@ -200,7 +260,15 @@ fn compile_file(
                 view: output.view,
               ),
             )
-          Ok(Compiled(source: display, target:, module:, css:, map:))
+          }
+          Ok(Compiled(
+            source: display,
+            target:,
+            generated_path:,
+            module:,
+            css:,
+            map:,
+          ))
         }
       }
   }
@@ -249,8 +317,12 @@ fn emit_css(
     _ -> filepath.join(root, css_path)
   }
   let existing = simplifile.read(target)
+  let has_old_css = case existing {
+    Ok(content) -> string.starts_with(content, "/* src/")
+    Error(_) -> False
+  }
   case css, mode, existing {
-    "", _, _ -> True
+    "", _, _ if !has_old_css -> True
     _, _, Ok(content) if content == css -> True
     _, Check, _ -> {
       io.println_error(target <> ": not current. Run gleamfc build.")
@@ -282,8 +354,12 @@ fn write(target: String, content: String, label: String) -> Bool {
 
 /// Runs `gleam build` in root and prints its output. Each location in a
 /// generated module is shown at its place in the component file.
-fn gleam_build(root: String, modules: List(sourcemap.Module)) -> Bool {
+fn gleam_build(root: String, compiled: List(Compiled)) -> Bool {
   let #(status, output) = run_capture("gleam", ["build"], root)
+  let modules =
+    compiled
+    |> list.filter(fn(c) { string.contains(output, c.generated_path) })
+    |> list.map(fn(c) { c.map() })
   let output = sourcemap.rewrite(output, modules)
   case status {
     0 -> io.print(output)

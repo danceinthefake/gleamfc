@@ -22,7 +22,7 @@ syntax match gleamfcEntity /&\%(amp\|lt\|gt\|quot\|apos\|nbsp\|#\d\+\|#[xX]\x\+\
 syntax region gleamfcComment start=/<!--/ end=/-->/ contains=@Spell
 
 " Gleam in braces. The braces of the expression itself are balanced.
-syntax region gleamfcExpression matchgroup=gleamfcBrace start=/{\%([#:\/@]\)\@!/ end=/}/ contains=gleamfcNestedBraces,@gleamfcGleam
+syntax region gleamfcExpression matchgroup=gleamfcBrace start=/{\%(#\%((\)\@!\|[:\/@]\)\@!/ end=/}/ contains=gleamfcNestedBraces,@gleamfcGleam
 syntax region gleamfcBlock matchgroup=gleamfcKeyword start=/{\%(#\%(if\|each\|case\)\|:else if\|:else\|:is\|@render\)\>/ end=/}/ contains=gleamfcNestedBraces,@gleamfcGleam
 syntax match gleamfcKeyword /{\/\%(if\|each\|case\)\s*}/
 syntax region gleamfcNestedBraces start=/{/ end=/}/ contained transparent contains=gleamfcNestedBraces,@gleamfcGleam
@@ -31,7 +31,7 @@ syntax region gleamfcNestedBraces start=/{/ end=/}/ contained transparent contai
 syntax region gleamfcTag matchgroup=gleamfcTagDelimiter start=/<\/\?\ze\a/ end=/\/\?>/ contains=@gleamfcTagContent
 syntax cluster gleamfcTagContent contains=gleamfcTagName,gleamfcComponent,gleamfcTagError,gleamfcAttribute,gleamfcEvent,gleamfcValue,gleamfcExpression
 syntax match gleamfcAttribute /[^[:space:]"'<>\/={}]\+/ contained
-syntax match gleamfcEvent /\<on:[A-Za-z][A-Za-z0-9_-]*/ contained
+syntax match gleamfcEvent /\<\%(on\|class\):[A-Za-z][A-Za-z0-9_-]*/ contained
 syntax match gleamfcTagName /\%(<\/\?\)\@2<=\l[A-Za-z0-9_:-]*/ contained
 syntax match gleamfcComponent /\%(<\/\?\)\@2<=\l[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]\+/ contained
 syntax match gleamfcTagError /\%(<\/\?\)\@2<=\u[A-Za-z0-9_.:-]*/ contained

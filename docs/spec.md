@@ -115,6 +115,8 @@ An element is an HTML tag, for example `<div class="card">...</div>`. The compil
 2. Any element can close itself with `/>`, for example `<div />`.
 3. A tag name that starts with an uppercase letter is an error. To use another component, see [component calls](#spec-template-components).
 4. A `<script>` or `<style>` element at the top level is a block. In other places, it is a [raw text element](#spec-template-raw).
+5. `<svg>`, `<math>`, and the elements in them get their XML namespace (the name that tells a browser which language an element belongs to). The compiler then calls `element.namespaced`. An element that only SVG has, for example `<path>`, always gets the SVG namespace. Thus, a component can be a part of an icon.
+6. A doctype is an error, because `element.to_document_string` adds it.
 
 <a id="spec-template-raw"></a>
 ### Raw text elements
@@ -135,11 +137,15 @@ A `<script>` or `<style>` element in an element or in a control block is a raw t
 | `class="card"` | Static value | `attribute.attribute("class", "card")` |
 | `class="card {kind}"` | Value with an interpolation | `attribute.attribute("class", "card " <> kind)` |
 | `href={url}` | Gleam expression of type `String` | `attribute.attribute("href", url)` |
-| `disabled` | Boolean attribute | `attribute.attribute("disabled", "")` |
+| `disabled` | Boolean attribute that is always on | `attribute.attribute("disabled", "")` |
+| `disabled={busy}` | Boolean attribute with an expression of type `Bool` | `attribute.disabled(busy)` |
+| `class:active={on}` | Class that is present if the `Bool` is `True` | `attribute.classes([#("active", on)])` |
 | `on:click={Clicked}` | Event handler | `event.on_click(Clicked)` |
 | `{attribute.value(text)}` | Spread one `Attribute` expression | `attribute.value(text)` |
 
-Use double or single quotes around a static value. An unquoted value is an error.
+Use double or single quotes around a static value. An unquoted value is an error. A control block in a tag is also an error.
+
+These attributes take a `Bool`: `autofocus`, `autoplay`, `checked`, `controls`, `disabled`, `formnovalidate`, `hidden`, `inert`, `ismap`, `itemscope`, `loop`, `multiple`, `muted`, `novalidate`, `open`, `playsinline`, `readonly`, `required`, and `selected`. In HTML, `disabled="false"` still disables an element. Thus, a `String` is not permitted there.
 
 The compiler changes these event names to the related function of the `lustre/event` module:
 
@@ -161,11 +167,11 @@ The compiler changes these event names to the related function of the `lustre/ev
 | `{@render child}` | Gleam expression of type `Element(msg)` | `child` |
 | `<!-- note -->` | Comment | (nothing) |
 
-The compiler finds the end of an expression by counting braces. It ignores braces in Gleam strings.
+The compiler finds the end of an expression by counting braces. It ignores braces in Gleam strings and in Gleam comments. A comment ends at the end of its line, so put the closing brace on a new line.
 
 The compiler applies these white space rules to static text:
 
-1. In `<pre>` and `<textarea>`, the text stays as it is.
+1. In `<pre>` and `<textarea>`, the text stays as it is, also in control blocks. A line break directly after the opening tag is removed, as in HTML.
 2. If a white space run at the start or the end of a text contains a line break, the compiler removes it.
 3. The compiler changes each other white space run to one space.
 4. If no text remains, the compiler removes the text node.
@@ -174,7 +180,7 @@ To keep a space that rule 2 removes, write `{" "}`.
 
 The compiler joins each run of static text and `{expr}` into one text node. For example, `Count: {n}` becomes `element.text("Count: " <> { n })`. An HTML parser also makes one text node from adjacent text. Thus, hydration finds the same nodes in the server HTML.
 
-The compiler decodes these character references: `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;`, `&#NNN;`, and `&#xHHH;`. To write a literal brace, use `{"{"}` or `{"}"}`.
+The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character references of HTML 4, for example `&amp;`, `&nbsp;`, and `&copy;`. Another name is an error. To write a literal brace, use `{"{"}` or `{"}"}`.
 
 <a id="spec-template-blocks"></a>
 ### Control blocks
@@ -240,8 +246,9 @@ button.view(label: "Add", on_press: Increment)
 
 1. Each attribute becomes a labeled argument. A static or interpolated value is a `String`. A boolean attribute is `True`.
 2. If the tag has children, the compiler adds the argument `children: [...]`. The function must accept a `children: List(Element(msg))` argument.
-3. Event attributes and spread attributes are not permitted on a component call.
+3. Event attributes, conditional classes, and spread attributes are not permitted on a component call.
 4. The script must import the module of the function.
+5. Each attribute name must be a valid Gleam argument name. Thus, `data-id` and `type` are errors.
 
 The view function of a component file has labeled parameters. Thus, a component call works for each component file.
 
@@ -315,8 +322,9 @@ The style block contains CSS.
 2. The compiler puts the scope class before a pseudo-element. For example, `.btn:hover::after` becomes `.btn:hover.gleamfc-ui-button::after`.
 3. To make one selector global, write `:global(selector)`. The compiler removes `:global(...)` and does not scope that selector.
 4. To make all of the block global, write `<style global>`.
-5. The compiler scopes the rules in `@media`, `@supports`, `@container`, and `@layer`. It copies other at-rules, for example `@keyframes` and `@font-face`, without changes.
+5. The compiler scopes the rules in `@media`, `@supports`, `@container`, `@layer`, `@scope`, and `@starting-style`. It copies other at-rules, for example `@keyframes` and `@font-face`, without changes.
 6. The compiler removes CSS comments.
+7. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
 
 Version 0 does not add the CSS to the generated module. The `gleamfc build` command writes the CSS of all components to one file. The default file is `priv/static/gleamfc.css`. Link that file from your HTML page.
 
@@ -332,7 +340,11 @@ The generated module has these parts, in this order:
 
 The compiler formats the module with `gleam format`. Thus, `gleam format --check` accepts the module. If the formatter fails, the compiler writes the module without formatting, and `gleam build` shows the syntax error.
 
-If the target `.gleam` file exists and does not start with the gleamfc header, the compiler does not overwrite it. It stops with an error.
+The name of a component file must be a Gleam module name, for example `my_button.gleamfc`.
+
+If the target `.gleam` file exists and does not start with the gleamfc header, the compiler does not overwrite it. It reports an error and continues with the other files.
+
+If a component file has an error, the compiler keeps the previous CSS file. If a generated module has no component file, for example after a rename, the compiler shows a warning and does not delete the module. For `check`, this is an error.
 
 <a id="spec-cli"></a>
 ## The command line interface
@@ -360,10 +372,10 @@ The Gleam compiler reports a type error at a line and a column of the generated 
 
 A source map (a table from positions in one file to positions in another) does this. gleamfc makes it for each module in two parts:
 
-1. Markup code. The compiler copies each Gleam expression of the markup into the module without changes. Only `gleam format` changes the white space. Thus, the map finds each expression in both files, in the order of the code generator, with white space ignored. It then maps a position character by character.
+1. Markup code. The compiler copies each Gleam expression of the markup into the module without changes. Only `gleam format` changes the white space and the trailing commas. Thus, the map finds each expression in both files, in the order of the code generator, with these ignored. It then maps a position character by character.
 2. Script code. gleamfc copies the script without changes. The map finds the generated line by its text, with white space at the start and at the end ignored. If the same text is on more than one line, the map uses the same occurrence in both files.
 
-If a position is in code that gleamfc generated, the map has no source position. The output then keeps the generated location and adds the path of the component file.
+Gleam sometimes marks a range that starts in generated code. The location then goes to the first code in that range that comes from the component file. If the range has no such code, the map has no source position. The output then keeps the generated location and adds the path of the component file.
 
 <a id="spec-contracts"></a>
 ## Contracts
@@ -385,12 +397,12 @@ Invariants:
 1. The compiler never overwrites a `.gleam` file that does not start with the gleamfc header.
 2. The compiler output is deterministic: the same input gives the same bytes.
 3. Each HTML element of the markup of a component with a scoped style has the scope class.
-4. For the same model, the HTML that the server renders and the first render in the browser have the same DOM nodes. Thus, hydration changes no node.
+4. For the same model, the HTML that the server renders and the first render in the browser have the same DOM nodes. Thus, hydration changes no node. There are two exceptions. An expression that gives an empty string has no text node in the server HTML, so hydration adds the node. It then also replaces the siblings that follow. Hydration replaces a [raw text element](#spec-template-raw) with an equal one, because Lustre cannot compare its content.
 
 <a id="spec-proof"></a>
 ## Proof plan
 
-1. Unit tests in `test/` cover the file parser, the markup parser, the code generator, the CSS scoper, and the runtime helpers. They run on JavaScript and on Erlang.
+1. Unit tests in `test/` cover the file parser, the markup parser, the code generator, the CSS scoper, the runtime helpers, and the command line. They run on JavaScript and on Erlang.
 2. The example project in `examples/counter` has component files. `gleam run -m gleamfc -- build` and then `gleam build` must complete with zero errors.
 3. `gleam run -m gleamfc -- check` in the example must exit with code 0 after a build.
 4. A test in the example renders the view functions to HTML with `element.to_string` and compares the result.

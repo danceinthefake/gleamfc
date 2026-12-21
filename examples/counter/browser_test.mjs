@@ -33,6 +33,10 @@ const count = page.locator(".count");
 await count.waitFor();
 check(await shows(count, "Count: 0"), "the count starts at 0");
 
+// Without the SVG namespace, a browser gives the path no size.
+const icon = await page.locator(".icon path").evaluate((node) => node.getBoundingClientRect().width);
+check(icon > 0, "the SVG icon has a size");
+
 const plus = page.getByRole("button", { name: "+1" });
 for (let i = 0; i < 10; i++) await plus.click();
 check(await shows(count, "Count: 10"), "ten clicks give 10");
@@ -43,7 +47,13 @@ await page.getByRole("button", { name: "Reset" }).click();
 await page.getByRole("button", { name: "-1" }).click();
 check(await shows(page.locator(".badge"), "Below zero"), "the warning shows below 0");
 
+check((await count.getAttribute("class")).includes("negative"), "the conditional class is on below 0");
+
+const hint = page.locator(".hint");
+check(await hint.isHidden(), "the hint is hidden without a draft");
 await page.locator("input").fill("hello");
+await hint.waitFor({ timeout: 3000 }).catch(() => {});
+check(await hint.isVisible(), "the hint shows with a draft");
 await page.getByRole("button", { name: "Save" }).click();
 check(await shows(page.locator("p"), "Saved note: hello"), "the note is saved");
 await page.waitForFunction(() => document.querySelector("input").value === "");

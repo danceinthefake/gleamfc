@@ -9,6 +9,7 @@ import gleam/result
 import gleam/string
 import gleamfc/cursor.{type Cursor}
 import gleamfc/diagnostic.{type Diagnostic}
+import gleamfc/entities
 import gleamfc/text
 
 pub type Node {
@@ -47,6 +48,8 @@ pub type Attribute {
   Flag(name: String)
   /// `on:name={handler}`.
   Event(name: String, handler: String)
+  /// `class:name={condition}`: the class is present if the condition is True.
+  ClassIf(name: String, condition: String)
   /// `{expression}` in a tag: one Lustre `Attribute`.
   Spread(String)
 }
@@ -101,6 +104,10 @@ fn check_end(rest: Cursor) -> Result(Nil, Diagnostic) {
     EndOfInput -> Ok(Nil)
     CloseTag(name) ->
       Error(cursor.error(rest, "</" <> name <> "> has no matching opening tag."))
+    Else -> Error(cursor.error(rest, "{:else} is not in a control block."))
+    ElseIf(_) ->
+      Error(cursor.error(rest, "{:else if} is not in a control block."))
+    Is(_) -> Error(cursor.error(rest, "{:is} is not in a control block."))
     Branch(text) ->
       Error(cursor.error(rest, "{:" <> text <> "} is not in a control block."))
     End(text) ->
@@ -144,8 +151,8 @@ fn nodes_loop(
         True -> comment(cur) |> result.map(fn(rest) { #(None, rest) })
         False -> element(cur, preserve) |> result.map(some_node)
       }
-    Ok("{") -> brace(cur) |> result.map(some_node)
-    _ -> Ok(static_text(cur, preserve))
+    Ok("{") -> brace(cur, preserve) |> result.map(some_node)
+    _ -> static_text(cur, preserve)
   }
   use #(node, rest) <- result.try(parsed)
   case node {
@@ -155,10 +162,17 @@ fn nodes_loop(
 }
 
 /// Parses the children of a control block branch. A text node that is only
-/// one space at the start or the end of the branch is removed.
-fn branch(cur: Cursor) -> Result(#(List(Node), Cursor), Diagnostic) {
-  use #(children, rest) <- result.map(nodes(cur, False))
-  #(trim_space_nodes(children), rest)
+/// one space at the start or the end of the branch is removed, unless
+/// `preserve` keeps the white space.
+fn branch(
+  cur: Cursor,
+  preserve: Bool,
+) -> Result(#(List(Node), Cursor), Diagnostic) {
+  use #(children, rest) <- result.map(nodes(cur, preserve))
+  case preserve {
+    True -> #(children, rest)
+    False -> #(trim_space_nodes(children), rest)
+  }
 }
 
 fn trim_space_nodes(children: List(Node)) -> List(Node) {
@@ -181,16 +195,38 @@ fn comment(cur: Cursor) -> Result(Cursor, Diagnostic) {
   }
 }
 
-fn static_text(cur: Cursor, preserve: Bool) -> #(Option(Node), Cursor) {
+fn static_text(
+  cur: Cursor,
+  preserve: Bool,
+) -> Result(#(Option(Node), Cursor), Diagnostic) {
   let #(raw, rest) = cursor.take_while(cur, fn(c) { c != "<" && c != "{" })
   let cleaned = case preserve {
     True -> raw
     False -> clean_space(raw)
   }
   case cleaned {
-    "" -> #(None, rest)
-    _ -> #(Some(Text(text.decode_entities(cleaned))), rest)
+    "" -> Ok(#(None, rest))
+    _ -> {
+      use content <- result.map(decode_entities(cur, cleaned))
+      #(Some(Text(content)), rest)
+    }
   }
+}
+
+/// Decodes the character references in a text that starts at the cursor. The
+/// position of the error is the position of the unknown reference.
+fn decode_entities(cur: Cursor, content: String) -> Result(String, Diagnostic) {
+  use unknown <- result.map_error(entities.decode(content))
+  let at = case cursor.take_until(cur, unknown) {
+    Ok(#(_, at)) -> at
+    Error(Nil) -> cur
+  }
+  cursor.error(
+    at,
+    "Unknown character reference "
+      <> unknown
+      <> ". Write the character itself. To write &, use &amp;.",
+  )
 }
 
 /// Applies the white space rules of the spec to one text node.
@@ -235,6 +271,12 @@ fn element(
   start: Cursor,
   preserve: Bool,
 ) -> Result(#(Node, Cursor), Diagnostic) {
+  use <- bool.lazy_guard(cursor.starts_with(start, "<!"), fn() {
+    Error(cursor.error(
+      start,
+      "Remove the doctype. element.to_document_string adds it to the page.",
+    ))
+  })
   let #(tag, after_tag) = cursor.take_while(cursor.advance(start), is_tag_char)
   use Nil <- result.try(check_tag(start, tag))
   use #(attributes, self_closing, rest) <- result.try(attributes(after_tag, []))
@@ -243,13 +285,21 @@ fn element(
     fn() { raw_text(start, tag, attributes, rest) },
   )
   let is_call = string.contains(tag, ".")
-  use Nil <- result.try(check_call_attributes(start, tag, is_call, attributes))
+  use Nil <- result.try(case is_call {
+    True -> check_call(start, tag, attributes)
+    False -> Ok(Nil)
+  })
   let no_children =
     self_closing || { !is_call && list.contains(void_elements, tag) }
+  let is_pre = tag == "pre" || tag == "textarea"
+  // An HTML parser ignores a line break directly after <pre> or <textarea>.
+  let rest = case is_pre && cursor.peek(rest) == Ok("\n") {
+    True -> cursor.advance(rest)
+    False -> rest
+  }
   use #(children, rest) <- result.try(case no_children {
     True -> Ok(#([], rest))
-    False ->
-      children(start, tag, rest, preserve || tag == "pre" || tag == "textarea")
+    False -> children(start, tag, rest, preserve || is_pre)
   })
   case is_call {
     True -> Ok(#(Call(tag, attributes, children), rest))
@@ -281,14 +331,17 @@ fn children(
   preserve: Bool,
 ) -> Result(#(List(Node), Cursor), Diagnostic) {
   use #(children, rest) <- result.try(nodes(cur, preserve))
-  let close = "</" <> tag <> ">"
-  case cursor.starts_with(rest, close) {
-    True -> Ok(#(children, cursor.skip(rest, close)))
+  let #(name, after) = cursor.take_while(cursor.skip(rest, "</"), is_tag_char)
+  let after = cursor.skip_space(after)
+  let closes = cursor.starts_with(rest, "</") && name == tag
+  case closes && cursor.peek(after) == Ok(">") {
+    True -> Ok(#(children, cursor.advance(after)))
     False ->
       Error(cursor.error(
         rest,
-        "Expected "
-          <> close
+        "Expected </"
+          <> tag
+          <> ">"
           <> " to close the <"
           <> tag
           <> "> on line "
@@ -325,28 +378,43 @@ fn check_tag(start: Cursor, tag: String) -> Result(Nil, Diagnostic) {
   }
 }
 
-fn check_call_attributes(
+/// Makes sure that a component call can become a Gleam function call.
+fn check_call(
   start: Cursor,
   tag: String,
-  is_call: Bool,
   attributes: List(Attribute),
 ) -> Result(Nil, Diagnostic) {
+  let is_function = case string.split(tag, ".") {
+    [module, function] -> text.is_label(module) && text.is_label(function)
+    _ -> False
+  }
   let bad =
-    list.any(attributes, fn(attribute) {
+    list.find_map(attributes, fn(attribute) {
       case attribute {
-        Event(..) | Spread(..) -> True
-        Value(..) | Flag(..) -> False
+        Event(..) | Spread(..) | ClassIf(..) ->
+          Ok(
+            "Event, class, and spread attributes are not permitted on a component call. Pass the value as an argument.",
+          )
+        Value(name:, ..) | Flag(name:) ->
+          case text.is_label(name) {
+            True -> Error(Nil)
+            False ->
+              Ok(
+                name
+                <> " is not a Gleam argument name. Use lowercase letters, digits, and _, and no reserved word.",
+              )
+          }
       }
     })
   // A call to a function named `element` takes HTML-style attributes.
-  let element_call = string.ends_with(tag, ".element")
-  case is_call && bad && !element_call {
-    True ->
+  case is_function, string.ends_with(tag, ".element"), bad {
+    False, _, _ ->
       Error(cursor.error(
         start,
-        "Event and spread attributes are not permitted on a component call. Pass the handler as an argument.",
+        "A component call needs a module and a function, for example <button.view />.",
       ))
-    False -> Ok(Nil)
+    True, False, Ok(message) -> Error(cursor.error(start, message))
+    True, _, _ -> Ok(Nil)
   }
 }
 
@@ -366,7 +434,7 @@ fn attributes(
         False -> Error(cursor.error(cur, "Expected /> here."))
       }
     Ok("{") -> {
-      use #(code, rest) <- result.try(expression(cur))
+      use #(code, rest) <- result.try(attribute_expression(cur))
       attributes(rest, [Spread(code), ..found])
     }
     Ok(_) -> {
@@ -382,29 +450,45 @@ fn attribute(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
     name == "",
     Error(cursor.error(cur, "Expected an attribute name here.")),
   )
-  let event = case name {
-    "on:" <> event -> Some(event)
-    _ -> None
-  }
-  case cursor.peek(rest), event {
-    Ok("="), _ -> {
-      use #(parts, rest) <- result.try(attribute_value(cursor.advance(rest)))
-      case event, parts {
-        None, _ -> Ok(#(Value(name, parts), rest))
-        Some(event), [Code(handler)] -> Ok(#(Event(event, handler), rest))
-        Some(_), _ -> Error(event_error(cur))
-      }
+  use #(parts, rest) <- result.try(case cursor.peek(rest) {
+    Ok("=") -> {
+      use #(parts, rest) <- result.map(attribute_value(cursor.advance(rest)))
+      #(Some(parts), rest)
     }
-    _, None -> Ok(#(Flag(name), rest))
-    _, Some(_) -> Error(event_error(cur))
-  }
+    _ -> Ok(#(None, rest))
+  })
+  use attribute <- result.map(case name, parts {
+    "on:" <> event, Some([Code(handler)]) if event != "" ->
+      Ok(Event(event, handler))
+    "on:" <> _, _ ->
+      Error(cursor.error(
+        cur,
+        "An event handler needs a Gleam expression in braces, for example on:click={Clicked}.",
+      ))
+    "class:" <> class, Some([Code(condition)]) if class != "" ->
+      Ok(ClassIf(class, condition))
+    "class:" <> _, _ ->
+      Error(cursor.error(
+        cur,
+        "A conditional class needs a Bool in braces, for example class:active={model.active}.",
+      ))
+    _, Some(parts) -> Ok(Value(name, parts))
+    _, None -> Ok(Flag(name))
+  })
+  #(attribute, rest)
 }
 
-fn event_error(cur: Cursor) -> Diagnostic {
-  cursor.error(
-    cur,
-    "An event handler needs a Gleam expression in braces, for example on:click={Clicked}.",
-  )
+/// Reads `{code}` in a tag. A control block is not permitted there.
+fn attribute_expression(cur: Cursor) -> Result(#(String, Cursor), Diagnostic) {
+  let tags = ["{#if", "{#each", "{#case", "{:", "{/if", "{/each", "{@"]
+  case first_prefix(cur, tags) {
+    "" -> expression(cur)
+    _ ->
+      Error(cursor.error(
+        cur,
+        "A control block is not permitted in a tag. Use a case expression or class:name={condition}.",
+      ))
+  }
 }
 
 fn is_attribute_char(char: String) -> Bool {
@@ -415,42 +499,56 @@ fn is_attribute_char(char: String) -> Bool {
 fn attribute_value(cur: Cursor) -> Result(#(List(Part), Cursor), Diagnostic) {
   case cursor.peek(cur) {
     Ok("{") -> {
-      use #(code, rest) <- result.try(expression(cur))
+      use #(code, rest) <- result.try(attribute_expression(cur))
       Ok(#([Code(code)], rest))
     }
     Ok("\"" as quote) | Ok("'" as quote) ->
-      quoted_parts(cursor.advance(cur), cur, quote, [], [])
+      quoted_parts(cursor.advance(cur), cur, quote, cursor.advance(cur), [], [])
     _ ->
       Error(cursor.error(cur, "Put the attribute value in quotes or braces."))
   }
 }
 
+/// Reads the parts of a quoted value up to the closing quote. `literal` has
+/// the static characters since `from`, in reverse order.
 fn quoted_parts(
   cur: Cursor,
   start: Cursor,
   quote: String,
+  from: Cursor,
   literal: List(String),
   parts: List(Part),
 ) -> Result(#(List(Part), Cursor), Diagnostic) {
   let flush = fn() {
     case literal {
-      [] -> parts
-      _ -> [
-        Literal(text.decode_entities(string.concat(list.reverse(literal)))),
-        ..parts
-      ]
+      [] -> Ok(parts)
+      _ -> {
+        let content = string.concat(list.reverse(literal))
+        use content <- result.map(decode_entities(from, content))
+        [Literal(content), ..parts]
+      }
     }
   }
   case cursor.peek(cur) {
     Error(Nil) -> Error(cursor.error(start, "This value has no closing quote."))
-    Ok(char) if char == quote ->
-      Ok(#(list.reverse(flush()), cursor.advance(cur)))
+    Ok(char) if char == quote -> {
+      use parts <- result.map(flush())
+      #(list.reverse(parts), cursor.advance(cur))
+    }
     Ok("{") -> {
-      use #(code, rest) <- result.try(expression(cur))
-      quoted_parts(rest, start, quote, [], [Code(code), ..flush()])
+      use parts <- result.try(flush())
+      use #(code, rest) <- result.try(attribute_expression(cur))
+      quoted_parts(rest, start, quote, rest, [], [Code(code), ..parts])
     }
     Ok(char) ->
-      quoted_parts(cursor.advance(cur), start, quote, [char, ..literal], parts)
+      quoted_parts(
+        cursor.advance(cur),
+        start,
+        quote,
+        from,
+        [char, ..literal],
+        parts,
+      )
   }
 }
 
@@ -474,21 +572,27 @@ fn tagged_expression(
   }
 }
 
-fn brace(cur: Cursor) -> Result(#(Node, Cursor), Diagnostic) {
-  case
-    first_prefix(cur, ["{#if ", "{#each ", "{#case ", "{@render ", "{#", "{@"])
-  {
-    "{#if " -> if_block(cur)
-    "{#each " -> each_block(cur)
-    "{#case " -> case_block(cur)
-    "{@render " -> {
-      use #(code, rest) <- result.map(tagged_expression(cur, "{@render "))
+/// Reads a block, a render tag, or an expression at `{`. The code `{#(` is
+/// an expression that starts with a tuple.
+fn brace(cur: Cursor, preserve: Bool) -> Result(#(Node, Cursor), Diagnostic) {
+  let is_tag =
+    cursor.starts_with(cur, "{@")
+    || cursor.starts_with(cur, "{#")
+    && !cursor.starts_with(cur, "{#(")
+  let #(word, _) = cursor.take_while(cursor.skip(cur, "{#"), is_tag_char)
+  case is_tag, cursor.starts_with(cur, "{#"), word {
+    True, True, "if" -> if_block(cur, preserve)
+    True, True, "each" -> each_block(cur, preserve)
+    True, True, "case" -> case_block(cur, preserve)
+    True, True, _ ->
+      Error(cursor.error(cur, "Unknown block. Use {#if}, {#each}, or {#case}."))
+    True, False, "render" -> {
+      use #(code, rest) <- result.map(tagged_expression(cur, "{@render"))
       #(Render(code), rest)
     }
-    "{#" ->
-      Error(cursor.error(cur, "Unknown block. Use {#if}, {#each}, or {#case}."))
-    "{@" -> Error(cursor.error(cur, "Unknown tag. Use {@render element}."))
-    _ -> {
+    True, False, _ ->
+      Error(cursor.error(cur, "Unknown tag. Use {@render element}."))
+    False, _, _ -> {
       use #(code, rest) <- result.map(expression(cur))
       #(Expression(code), rest)
     }
@@ -505,7 +609,13 @@ fn first_prefix(cur: Cursor, prefixes: List(String)) -> String {
 type Closer {
   EndOfInput
   CloseTag(name: String)
-  /// `{:text}`, for example `{:else}` or `{:is Some(x)}`.
+  /// `{:else}`.
+  Else
+  /// `{:else if condition}`.
+  ElseIf(condition: String)
+  /// `{:is pattern}`.
+  Is(pattern: String)
+  /// Another `{:text}`. It is always an error.
   Branch(text: String)
   /// `{/text}`, for example `{/if}`.
   End(text: String)
@@ -515,7 +625,7 @@ fn closer(cur: Cursor) -> Result(#(Closer, Cursor), Diagnostic) {
   case first_prefix(cur, ["{:", "{/", "</"]) {
     "{:" -> {
       use #(code, rest) <- result.map(tagged_expression(cur, "{:"))
-      #(Branch(code), rest)
+      #(branch_tag(code), rest)
     }
     "{/" -> {
       use #(code, rest) <- result.map(tagged_expression(cur, "{/"))
@@ -529,25 +639,52 @@ fn closer(cur: Cursor) -> Result(#(Closer, Cursor), Diagnostic) {
   }
 }
 
-fn if_block(start: Cursor) -> Result(#(Node, Cursor), Diagnostic) {
-  use #(condition, rest) <- result.try(tagged_expression(start, "{#if "))
-  use #(children, rest) <- result.try(branch(rest))
-  if_branches(start, rest, [#(condition, children)])
+fn branch_tag(code: String) -> Closer {
+  case code, after_word(code, "is"), after_word(code, "else") {
+    "else", _, _ -> Else
+    _, Some(pattern), _ -> Is(pattern)
+    _, _, Some(rest) ->
+      case after_word(rest, "if") {
+        Some(condition) -> ElseIf(condition)
+        None -> Branch(code)
+      }
+    _, _, _ -> Branch(code)
+  }
+}
+
+/// The code after `word` and white space, if `code` starts with them.
+fn after_word(code: String, word: String) -> Option(String) {
+  let rest = string.drop_start(code, string.length(word))
+  let trimmed = string.trim_start(rest)
+  case string.starts_with(code, word) && rest != trimmed {
+    True -> Some(trimmed)
+    False -> None
+  }
+}
+
+fn if_block(
+  start: Cursor,
+  preserve: Bool,
+) -> Result(#(Node, Cursor), Diagnostic) {
+  use #(condition, rest) <- result.try(tagged_expression(start, "{#if"))
+  use #(children, rest) <- result.try(branch(rest, preserve))
+  if_branches(start, rest, preserve, [#(condition, children)])
 }
 
 fn if_branches(
   start: Cursor,
   cur: Cursor,
+  preserve: Bool,
   branches: List(#(String, List(Node))),
 ) -> Result(#(Node, Cursor), Diagnostic) {
   use #(stop, rest) <- result.try(closer(cur))
   case stop {
-    Branch("else if " <> condition) -> {
-      use #(children, rest) <- result.try(branch(rest))
-      if_branches(start, rest, [#(string.trim(condition), children), ..branches])
+    ElseIf(condition) -> {
+      use #(children, rest) <- result.try(branch(rest, preserve))
+      if_branches(start, rest, preserve, [#(condition, children), ..branches])
     }
-    Branch("else") -> {
-      use #(otherwise, rest) <- result.try(branch(rest))
+    Else -> {
+      use #(otherwise, rest) <- result.try(branch(rest, preserve))
       use rest <- result.map(expect_end(start, rest, "if"))
       #(If(list.reverse(branches), otherwise), rest)
     }
@@ -557,8 +694,11 @@ fn if_branches(
   }
 }
 
-fn each_block(start: Cursor) -> Result(#(Node, Cursor), Diagnostic) {
-  use #(header, rest) <- result.try(tagged_expression(start, "{#each "))
+fn each_block(
+  start: Cursor,
+  preserve: Bool,
+) -> Result(#(Node, Cursor), Diagnostic) {
+  use #(header, rest) <- result.try(tagged_expression(start, "{#each"))
   use #(items, binding) <- result.try(
     case text.split_top_level(header, " as ") {
       [items, first, ..more] ->
@@ -584,7 +724,7 @@ fn each_block(start: Cursor) -> Result(#(Node, Cursor), Diagnostic) {
       }
     _ -> #(binding, None)
   }
-  use #(body, rest) <- result.try(branch(rest))
+  use #(body, rest) <- result.try(branch(rest, preserve))
   use rest <- result.map(expect_end(start, rest, "each"))
   #(Each(string.trim(items), string.trim(pattern), index, key, body), rest)
 }
@@ -614,27 +754,32 @@ fn each_key(
   }
 }
 
-fn case_block(start: Cursor) -> Result(#(Node, Cursor), Diagnostic) {
-  use #(subject, rest) <- result.try(tagged_expression(start, "{#case "))
+fn case_block(
+  start: Cursor,
+  preserve: Bool,
+) -> Result(#(Node, Cursor), Diagnostic) {
+  use #(subject, rest) <- result.try(tagged_expression(start, "{#case"))
   let rest = cursor.skip_space(rest)
-  case cursor.starts_with(rest, "{:is ") {
-    True -> case_clauses(start, rest, subject, [])
-    False -> Error(cursor.error(rest, "Expected a {:is pattern} clause here."))
+  use #(stop, _) <- result.try(closer(rest))
+  case stop {
+    Is(_) -> case_clauses(start, rest, preserve, subject, [])
+    _ -> Error(cursor.error(rest, "Expected a {:is pattern} clause here."))
   }
 }
 
 fn case_clauses(
   start: Cursor,
   cur: Cursor,
+  preserve: Bool,
   subject: String,
   clauses: List(#(String, List(Node))),
 ) -> Result(#(Node, Cursor), Diagnostic) {
   use #(stop, rest) <- result.try(closer(cur))
   case stop {
-    Branch("is " <> pattern) -> {
-      use #(children, rest) <- result.try(branch(rest))
-      case_clauses(start, rest, subject, [
-        #(string.trim(pattern), children),
+    Is(pattern) -> {
+      use #(children, rest) <- result.try(branch(rest, preserve))
+      case_clauses(start, rest, preserve, subject, [
+        #(pattern, children),
         ..clauses
       ])
     }

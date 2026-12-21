@@ -54,6 +54,9 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | Keyed lists | A key in parentheses at the end of the `{#each}` header, as in Svelte. It generates `keyed.fragment`. | A component with local state must keep its state when a list changes order. |
 | License | MIT. | Lustre and Svelte use MIT. It is short, and Hex accepts it. |
 | Editor grammars | Define only the markup. Embed the Gleam, CSS, and JavaScript grammars of the editor. | The colors of Gleam code are the same as in a `.gleam` file, and there is no second Gleam grammar to maintain. |
+| Boolean attributes | An expression for `disabled`, `hidden`, and similar attributes is a `Bool`. | In HTML, `disabled="false"` still disables the element. A type error is better than this trap. |
+| Unknown character references | An error, not text. | Before, `&copy;` was in the page as text, with no warning. |
+| Modules without a component file | A warning for `build` and an error for `check`. gleamfc deletes no file. | A user can keep a generated module on purpose. |
 | Hydration safety | Empty branches are `fragment([])`, and adjacent text is one text node. | `none()` and split text nodes do not match the server HTML. The browser test found both problems. |
 
 <a id="plan-open"></a>

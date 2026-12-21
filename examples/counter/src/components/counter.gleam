@@ -51,12 +51,36 @@ pub fn view(model model: Model) {
       gleamfc_element.element(
         "h1",
         [attribute.class("gleamfc-components-counter")],
-        [gleamfc_element.text("gleamfc counter")],
+        [
+          gleamfc_element.namespaced(
+            "http://www.w3.org/2000/svg",
+            "svg",
+            [
+              attribute.attribute("class", "icon"),
+              attribute.attribute("viewBox", "0 0 24 24"),
+              attribute.attribute("aria-hidden", "true"),
+              attribute.class("gleamfc-components-counter"),
+            ],
+            [
+              gleamfc_element.namespaced(
+                "http://www.w3.org/2000/svg",
+                "path",
+                [
+                  attribute.attribute("d", "M12 4v16M4 12h16"),
+                  attribute.class("gleamfc-components-counter"),
+                ],
+                [],
+              ),
+            ],
+          ),
+          gleamfc_element.text("gleamfc counter"),
+        ],
       ),
       gleamfc_element.element(
         "p",
         [
           attribute.attribute("class", "count"),
+          attribute.classes([#("negative", model.count < 0)]),
           attribute.attribute("data-count", int.to_string(model.count)),
           attribute.class("gleamfc-components-counter"),
         ],
@@ -167,6 +191,15 @@ pub fn view(model model: Model) {
           ),
           button.view(label: "Save", on_press: NoteSaved),
         ],
+      ),
+      gleamfc_element.element(
+        "p",
+        [
+          attribute.attribute("class", "hint"),
+          attribute.hidden(model.draft == ""),
+          attribute.class("gleamfc-components-counter"),
+        ],
+        [gleamfc_element.text("Press Save to keep the note.")],
       ),
       case model.note {
         Some(note) ->

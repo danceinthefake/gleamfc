@@ -166,12 +166,13 @@ pub fn text_whitespace_rules_test() {
 pub fn pre_keeps_whitespace_test() {
   let assert Ok([Element("pre", [], [Text(content)])]) =
     parse("<pre>\n  a\n    b</pre>")
-  assert content == "\n  a\n    b"
+  assert content == "  a\n    b"
 }
 
 pub fn entities_are_decoded_test() {
-  let assert Ok([Text(content)]) = parse("a &amp; b &lt; &#65;&#x42; &unknown;")
-  assert content == "a & b < AB &unknown;"
+  let assert Ok([Text(content)]) =
+    parse("a &amp; b &lt; &#65;&#x42; &copy; ?a=1&b=2")
+  assert content == "a & b < AB © ?a=1&b=2"
 }
 
 pub fn braces_in_strings_do_not_close_an_expression_test() {
@@ -693,4 +694,176 @@ pub fn keeps_a_location_in_other_modules_test() {
     ),
   ]
   assert sourcemap.rewrite(output, modules) == output
+}
+
+/// Compiles `source` and maps the last occurrence of `part` in the module.
+fn mapped(source: String, part: String) -> Result(#(Int, Int), Nil) {
+  let #(module, map) = map_for(source)
+  let #(line, column) = last_position(module, part)
+  sourcemap.lookup(map, line, column)
+}
+
+pub fn maps_a_short_name_that_is_also_in_text_and_in_comments_test() {
+  let source =
+    "<!-- {name} -->\n<script args=\"name: String\"></script>\n<p title=\"name\">name: {name}</p>\n"
+  assert mapped(source, "name })") == Ok(#(3, 24))
+}
+
+pub fn maps_code_after_a_script_tag_with_an_arrow_test() {
+  let source =
+    "<script args=\"f: fn(Int) -> String\">const a = 1</script><p>{f(1)}</p>"
+  assert mapped(source, "f(1)") == Ok(#(1, 61))
+  assert mapped(source, "f: fn(Int)") == Ok(#(1, 15))
+}
+
+pub fn maps_a_condition_of_a_class_test() {
+  let source = "<script args=\"on: Bool\"></script>\n<p class:on={on}>on</p>"
+  assert mapped(source, "on)])") == Ok(#(2, 14))
+}
+
+pub fn an_error_on_generated_code_points_to_the_code_in_it_test() {
+  let source = "<script args=\"on: Int\"></script>\n<p class:a={on}>x</p>"
+  let #(module, map) = map_for(source)
+  let #(line, column) = last_position(module, "#(\"a\", on)")
+  let number = string.inspect(line)
+  let output =
+    "  ┌─ src/hello.gleam:"
+    <> number
+    <> ":"
+    <> string.inspect(column)
+    <> "\n  │\n"
+    <> number
+    <> " │ x\n  │ ^^^^^^^^^^ Label"
+  let modules = [
+    sourcemap.Module(
+      generated_path: "src/hello.gleam",
+      source_path: "src/hello.gleamfc",
+      source:,
+      map:,
+    ),
+  ]
+  assert sourcemap.rewrite(output, modules)
+    == "  ┌─ src/hello.gleamfc:2:13\n  │\n2 │ <p class:a={on}>x</p>\n  │             ^^ Label"
+}
+
+// BUGS ------------------------------------------------------------------------
+
+/// The generated module of a component with no script, or the error message.
+fn module_of(source: String) -> String {
+  case compiler.compile(source:, path: "a.gleamfc", module_name: "a") {
+    Ok(output) -> output.module
+    Error(diagnostic) -> diagnostic.message
+  }
+}
+
+pub fn css_strings_can_have_braces_quotes_and_comments_test() {
+  assert css.scope(".a::after { content: '}'; color: red } .b { top: 0 }", "x")
+    == ".a.x::after {\n  content: '}';\n  color: red;\n}\n.b.x {\n  top: 0;\n}"
+  assert css.scope(".a { content: \"/*\"; } .b { top: 0 }", "x")
+    == ".a.x {\n  content: \"/*\";\n}\n.b.x {\n  top: 0;\n}"
+  assert css.scope(".a { content: 'a;b' }", "x")
+    == ".a.x {\n  content: 'a;b';\n}"
+  assert css.scope_selectors("[title=\"a,  }b\"] > i", "x")
+    == "[title=\"a,  }b\"] > i.x"
+}
+
+pub fn css_at_rules_without_a_space_are_scoped_test() {
+  assert css.scope("@media(width > 1px) { .a { top: 0 } }", "x")
+    == "@media(width > 1px) {\n  .a.x {\n    top: 0;\n  }\n}"
+}
+
+pub fn css_host_and_escapes_test() {
+  assert css.scope_selectors(":host, :host(.on) p", "x")
+    == ":host, :host(.on) p.x"
+  assert css.scope_selectors(".a\\+b, .sm\\:before", "x")
+    == ".a\\+b.x, .sm\\:before.x"
+}
+
+pub fn svg_elements_have_the_svg_namespace_test() {
+  let module =
+    module_of("<svg><a><path /></a><foreignObject><p /></foreignObject></svg>")
+  let svg = "namespaced(\"http://www.w3.org/2000/svg\", "
+  assert string.contains(module, svg <> "\"svg\"")
+  assert string.contains(module, svg <> "\"a\"")
+  assert string.contains(module, svg <> "\"path\"")
+  assert string.contains(module, ".element(\"p\"")
+  // The root of an icon component can be a part of an SVG.
+  assert string.contains(module_of("<g />"), svg <> "\"g\"")
+  assert string.contains(module_of("<a />"), ".element(\"a\"")
+}
+
+pub fn boolean_attributes_take_a_bool_test() {
+  assert string.contains(
+    module_of("<input disabled={a} required value={b} />"),
+    "[gleamfc_attribute.disabled(a), gleamfc_attribute.attribute(\"required\", \"\"), gleamfc_attribute.attribute(\"value\", b)]",
+  )
+}
+
+pub fn conditional_class_test() {
+  assert string.contains(
+    module_of("<p class=\"a\" class:is-on={on} />"),
+    "gleamfc_attribute.classes([#(\"is-on\", on)])",
+  )
+  assert string.contains(module_of("<p class:on />"), "needs a Bool in braces")
+}
+
+pub fn comments_in_expressions_test() {
+  let assert Ok([Expression(code)]) =
+    parse("{\n// don't stop }\nname // the \"name\n}")
+  assert code == "// don't stop }\nname // the \"name\n"
+  let assert Ok([Expression("\"http://a\"")]) = parse("{\"http://a\"}")
+}
+
+pub fn block_tags_can_have_line_breaks_test() {
+  let assert Ok([If([#("a", _), #("b", _)], _)]) =
+    parse("{#if\n  a}1{:else\n if\n b}2{/if}")
+  let assert Ok([Each("xs", "x", Some("i"), Some("k"), _)]) =
+    parse("{#each xs\n  as x, i\n  (k)}1{/each}")
+}
+
+pub fn a_tuple_can_start_an_expression_test() {
+  let assert Ok([Expression("#(a, b).0")]) = parse("{#(a, b).0}")
+}
+
+pub fn blocks_in_pre_keep_whitespace_test() {
+  let assert Ok([Element("pre", _, [If([#("a", [Text(content)])], [])])]) =
+    parse("<pre>{#if a}\n  one\n{/if}</pre>")
+  assert content == "\n  one\n"
+}
+
+pub fn a_closing_tag_can_have_a_space_test() {
+  let assert Ok([Element("div", [], [])]) = parse("<div></div\n>")
+}
+
+pub fn unknown_character_reference_is_an_error_test() {
+  let assert Error(Diagnostic(message:, line:, column:)) =
+    parse("<p>\n a &nope; b</p>")
+  assert string.starts_with(message, "Unknown character reference &nope;.")
+  assert #(line, column) == #(2, 4)
+}
+
+pub fn component_calls_must_be_valid_gleam_test() {
+  assert string.contains(
+    module_of("<b.view data-id=\"x\" />"),
+    "data-id is not a Gleam argument name",
+  )
+  assert string.contains(
+    module_of("<b.view type=\"x\" />"),
+    "type is not a Gleam argument name",
+  )
+  assert string.contains(module_of("<my-b.view />"), "a module and a function")
+}
+
+pub fn a_block_in_an_attribute_is_an_error_test() {
+  assert string.contains(
+    module_of("<p class=\"{#if a}x{/if}\" />"),
+    "A control block is not permitted in a tag",
+  )
+}
+
+pub fn statements_in_braces_are_a_block_test() {
+  assert string.contains(
+    module_of("<p>{let a = b\n a}</p>"),
+    ".text({ let a = b\n a })",
+  )
 }

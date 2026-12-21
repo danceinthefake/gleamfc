@@ -35,6 +35,17 @@
 .count.gleamfc-components-counter {
   font-size: 24px;
 }
+.count.negative.gleamfc-components-counter {
+  color: #7a1712;
+}
+.icon.gleamfc-components-counter {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: #0e5132;
+  stroke-width: 4;
+  margin-right: 4px;
+}
 .badge.gleamfc-components-counter {
   display: inline-block;
   padding: 4px 8px;

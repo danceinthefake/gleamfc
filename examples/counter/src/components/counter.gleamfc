@@ -37,8 +37,13 @@ fn step(model: Model, count: Int) -> Model {
 </script>
 
 <section class="counter">
-  <h1>gleamfc counter</h1>
-  <p class="count" data-count="{int.to_string(model.count)}">
+  <h1>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 4v16M4 12h16" />
+    </svg>
+    gleamfc counter
+  </h1>
+  <p class="count" class:negative={model.count < 0} data-count="{int.to_string(model.count)}">
     Count: {int.to_string(model.count)}
   </p>
 
@@ -73,6 +78,7 @@ fn step(model: Model, count: Int) -> Model {
     </label>
     <button.view label="Save" on_press={NoteSaved} />
   </div>
+  <p class="hint" hidden={model.draft == ""}>Press Save to keep the note.</p>
   {#case model.note}
     {:is Some(note)} <p>Saved note: <strong>{note}</strong></p>
     {:is None} <p class="empty">No note saved.</p>
@@ -98,6 +104,19 @@ fn step(model: Model, count: Int) -> Model {
 
 .count {
   font-size: 24px;
+}
+
+.count.negative {
+  color: #7a1712;
+}
+
+.icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: #0e5132;
+  stroke-width: 4;
+  margin-right: 4px;
 }
 
 .badge {

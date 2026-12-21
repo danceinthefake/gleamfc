@@ -1,18 +1,31 @@
 //// Small text helpers that the parsers share.
 
-import gleam/int
 import gleam/list
-import gleam/result
 import gleam/string
 
-/// Splits `text` at each `separator` that is not in parentheses, brackets,
-/// braces, or a string literal. The parts are not trimmed.
+/// Splits Gleam code at each `separator` that is not in parentheses,
+/// brackets, braces, or a string literal. A space in the separator matches
+/// each white space character. The parts are not trimmed.
 pub fn split_top_level(text: String, separator: String) -> List(String) {
+  split(text, separator, ["\""])
+}
+
+/// The same as `split_top_level`, for CSS. There, a string can also have
+/// single quotes.
+pub fn split_css(text: String, separator: String) -> List(String) {
+  split(text, separator, ["\"", "'"])
+}
+
+fn split(
+  text: String,
+  separator: String,
+  quotes: List(String),
+) -> List(String) {
   split_loop(
     string.to_graphemes(text),
     string.to_graphemes(separator),
+    quotes,
     0,
-    False,
     [],
     [],
   )
@@ -21,57 +34,89 @@ pub fn split_top_level(text: String, separator: String) -> List(String) {
 fn split_loop(
   chars: List(String),
   separator: List(String),
+  quotes: List(String),
   depth: Int,
-  in_string: Bool,
   current: List(String),
   parts: List(String),
 ) -> List(String) {
   let finish = fn(current) { string.concat(list.reverse(current)) }
-  case chars, in_string {
-    [], _ -> list.reverse([finish(current), ..parts])
-    ["\\", escaped, ..rest], True ->
+  case chars {
+    [] -> list.reverse([finish(current), ..parts])
+    ["\\", escaped, ..rest] ->
       split_loop(
         rest,
         separator,
+        quotes,
         depth,
-        True,
         [escaped, "\\", ..current],
         parts,
       )
-    ["\"", ..rest], _ ->
-      split_loop(rest, separator, depth, !in_string, ["\"", ..current], parts)
-    [char, ..rest], True ->
-      split_loop(rest, separator, depth, True, [char, ..current], parts)
-    [char, ..rest], False -> {
-      case depth == 0 && starts_with(chars, separator) {
-        True ->
+    [char, ..rest] ->
+      case
+        depth == 0 && starts_with(chars, separator),
+        list.contains(quotes, char)
+      {
+        True, _ ->
           split_loop(
             list.drop(chars, list.length(separator)),
             separator,
+            quotes,
             depth,
-            False,
             [],
             [finish(current), ..parts],
           )
-        False -> {
+        False, True -> {
+          let #(current, rest) = take_string(rest, char, [char, ..current])
+          split_loop(rest, separator, quotes, depth, current, parts)
+        }
+        False, False -> {
           let depth = case char {
             "(" | "[" | "{" -> depth + 1
             ")" | "]" | "}" -> depth - 1
             _ -> depth
           }
-          split_loop(rest, separator, depth, False, [char, ..current], parts)
+          split_loop(rest, separator, quotes, depth, [char, ..current], parts)
         }
       }
-    }
+  }
+}
+
+/// Moves the rest of a string literal, with its closing `quote`, from
+/// `chars` to the front of `taken`. Returns `taken` and the other
+/// characters. An escaped quote does not close the string.
+pub fn take_string(
+  chars: List(String),
+  quote: String,
+  taken: List(String),
+) -> #(List(String), List(String)) {
+  case chars {
+    [] -> #(taken, [])
+    ["\\", escaped, ..rest] ->
+      take_string(rest, quote, [escaped, "\\", ..taken])
+    [char, ..rest] if char == quote -> #([char, ..taken], rest)
+    [char, ..rest] -> take_string(rest, quote, [char, ..taken])
   }
 }
 
 fn starts_with(chars: List(String), prefix: List(String)) -> Bool {
   case chars, prefix {
     _, [] -> True
+    [c, ..chars], [" ", ..prefix] ->
+      { c == " " || c == "\n" || c == "\t" } && starts_with(chars, prefix)
     [c, ..chars], [p, ..prefix] if c == p -> starts_with(chars, prefix)
     _, _ -> False
   }
+}
+
+const reserved_words = [
+  "as", "assert", "auto", "case", "const", "delegate", "derive", "echo", "else",
+  "fn", "if", "implement", "import", "let", "macro", "opaque", "panic", "pub",
+  "test", "todo", "type", "use",
+]
+
+/// True if `name` can be the label of a Gleam argument.
+pub fn is_label(name: String) -> Bool {
+  is_name(name) && !list.contains(reserved_words, name)
 }
 
 /// True if `text` is one Gleam name, for example `item` or `_`.
@@ -82,6 +127,11 @@ pub fn is_name(text: String) -> Bool {
       { is_lower(first) || first == "_" }
       && list.all(chars, fn(c) { is_lower(c) || is_digit(c) || c == "_" })
   }
+}
+
+/// True if `name` can be one part of a Gleam module name.
+pub fn is_module_segment(name: String) -> Bool {
+  is_label(name) && !string.starts_with(name, "_")
 }
 
 fn is_lower(char: String) -> Bool {
@@ -102,43 +152,4 @@ pub fn gleam_string(text: String) -> String {
     |> string.replace("\r", "\\r")
     |> string.replace("\t", "\\t")
   "\"" <> escaped <> "\""
-}
-
-/// Decodes the HTML character references that the spec lists. An unknown
-/// reference stays as it is.
-pub fn decode_entities(text: String) -> String {
-  case string.split_once(text, "&") {
-    Error(Nil) -> text
-    Ok(#(before, after)) -> {
-      let decoded = {
-        use #(name, rest) <- result.try(string.split_once(after, ";"))
-        use char <- result.map(entity(name))
-        char <> decode_entities(rest)
-      }
-      case decoded {
-        Ok(tail) -> before <> tail
-        Error(Nil) -> before <> "&" <> decode_entities(after)
-      }
-    }
-  }
-}
-
-fn entity(name: String) -> Result(String, Nil) {
-  case name {
-    "amp" -> Ok("&")
-    "lt" -> Ok("<")
-    "gt" -> Ok(">")
-    "quot" -> Ok("\"")
-    "apos" -> Ok("'")
-    "nbsp" -> Ok("\u{00A0}")
-    "#x" <> hex | "#X" <> hex ->
-      int.base_parse(hex, 16) |> result.try(codepoint)
-    "#" <> decimal -> int.parse(decimal) |> result.try(codepoint)
-    _ -> Error(Nil)
-  }
-}
-
-fn codepoint(value: Int) -> Result(String, Nil) {
-  use point <- result.map(string.utf_codepoint(value))
-  string.from_utf_codepoints([point])
 }

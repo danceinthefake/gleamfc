@@ -19,7 +19,9 @@ pub fn unscoped(css: String) -> String {
   css |> remove_comments |> string.trim
 }
 
-const scoped_at_rules = ["@media", "@supports", "@container", "@layer"]
+const scoped_at_rules = [
+  "@media", "@supports", "@container", "@layer", "@scope", "@starting-style",
+]
 
 fn rules(
   chars: List(String),
@@ -35,7 +37,7 @@ fn rules(
       case stop {
         ";" -> rules(rest, class, [prelude <> ";", ..out])
         "{" -> {
-          let #(body, rest) = read_block(rest, 0, False, [])
+          let #(body, rest) = read_block(rest, 0, [])
           rules(rest, class, [rule(prelude, body, class), ..out])
         }
         _ -> list.reverse([prelude, ..out])
@@ -45,18 +47,27 @@ fn rules(
 }
 
 fn rule(prelude: String, body: String, class: String) -> String {
-  let keyword = prelude |> string.split(" ") |> list.first
-  case string.starts_with(prelude, "@"), keyword {
-    True, Ok(keyword) ->
-      case list.contains(scoped_at_rules, string.lowercase(keyword)) {
+  case string.starts_with(prelude, "@") {
+    True ->
+      case list.contains(scoped_at_rules, at_keyword(prelude)) {
         True -> {
           let inner = rules(string.to_graphemes(body), class, [])
           prelude <> " {\n" <> indent(string.join(inner, "\n")) <> "\n}"
         }
         False -> prelude <> " {" <> body <> "}"
       }
-    _, _ -> scope_selectors(prelude, class) <> " {" <> declarations(body) <> "}"
+    False ->
+      scope_selectors(prelude, class) <> " {" <> declarations(body) <> "}"
   }
+}
+
+/// The keyword of an at-rule, for example `@media` in `@media(width > 1px)`.
+fn at_keyword(prelude: String) -> String {
+  prelude
+  |> string.to_graphemes
+  |> list.take_while(fn(c) { !is_space(c) && c != "(" })
+  |> string.concat
+  |> string.lowercase
 }
 
 /// Puts each declaration on its own line. A body with nested rules stays
@@ -66,7 +77,7 @@ fn declarations(body: String) -> String {
     True -> body
     False ->
       body
-      |> text.split_top_level(";")
+      |> text.split_css(";")
       |> list.map(string.trim)
       |> list.filter(fn(declaration) { declaration != "" })
       |> list.map(fn(declaration) { "\n  " <> declaration <> ";" })
@@ -93,6 +104,11 @@ fn read_prelude(
   }
   case chars {
     [] -> done("", [])
+    ["\\", c, ..rest] -> read_prelude(rest, depth, [c, "\\", ..taken])
+    ["\"" as quote, ..rest] | ["'" as quote, ..rest] -> {
+      let #(taken, rest) = text.take_string(rest, quote, [quote, ..taken])
+      read_prelude(rest, depth, taken)
+    }
     ["{", ..rest] if depth == 0 -> done("{", rest)
     [";", ..rest] if depth == 0 -> done(";", rest)
     ["(" as c, ..rest] | ["[" as c, ..rest] ->
@@ -107,32 +123,45 @@ fn read_prelude(
 fn read_block(
   chars: List(String),
   depth: Int,
-  quote: Bool,
   taken: List(String),
 ) -> #(String, List(String)) {
-  case chars, quote {
-    [], _ -> #(string.concat(list.reverse(taken)), [])
-    ["\\", c, ..rest], True -> read_block(rest, depth, True, [c, "\\", ..taken])
-    ["\"", ..rest], _ -> read_block(rest, depth, !quote, ["\"", ..taken])
-    [c, ..rest], True -> read_block(rest, depth, True, [c, ..taken])
-    ["}", ..rest], False if depth == 0 -> #(
-      string.concat(list.reverse(taken)),
-      rest,
-    )
-    ["}", ..rest], False -> read_block(rest, depth - 1, False, ["}", ..taken])
-    ["{", ..rest], False -> read_block(rest, depth + 1, False, ["{", ..taken])
-    [c, ..rest], False -> read_block(rest, depth, False, [c, ..taken])
+  case chars {
+    [] -> #(string.concat(list.reverse(taken)), [])
+    ["\\", c, ..rest] -> read_block(rest, depth, [c, "\\", ..taken])
+    ["\"" as quote, ..rest] | ["'" as quote, ..rest] -> {
+      let #(taken, rest) = text.take_string(rest, quote, [quote, ..taken])
+      read_block(rest, depth, taken)
+    }
+    ["}", ..rest] if depth == 0 -> #(string.concat(list.reverse(taken)), rest)
+    ["}", ..rest] -> read_block(rest, depth - 1, ["}", ..taken])
+    ["{", ..rest] -> read_block(rest, depth + 1, ["{", ..taken])
+    [c, ..rest] -> read_block(rest, depth, [c, ..taken])
   }
 }
 
+/// Removes each comment that is not in a string.
 fn remove_comments(css: String) -> String {
-  case string.split_once(css, "/*") {
-    Error(Nil) -> css
-    Ok(#(before, after)) ->
-      case string.split_once(after, "*/") {
-        Ok(#(_, rest)) -> before <> remove_comments(rest)
-        Error(Nil) -> before
-      }
+  comments_loop(string.to_graphemes(css), [])
+}
+
+fn comments_loop(chars: List(String), taken: List(String)) -> String {
+  case chars {
+    [] -> string.concat(list.reverse(taken))
+    ["\\", c, ..rest] -> comments_loop(rest, [c, "\\", ..taken])
+    ["\"" as quote, ..rest] | ["'" as quote, ..rest] -> {
+      let #(taken, rest) = text.take_string(rest, quote, [quote, ..taken])
+      comments_loop(rest, taken)
+    }
+    ["/", "*", ..rest] -> comments_loop(skip_comment(rest), taken)
+    [c, ..rest] -> comments_loop(rest, [c, ..taken])
+  }
+}
+
+fn skip_comment(chars: List(String)) -> List(String) {
+  case chars {
+    [] -> []
+    ["*", "/", ..rest] -> rest
+    [_, ..rest] -> skip_comment(rest)
   }
 }
 
@@ -141,7 +170,7 @@ fn remove_comments(css: String) -> String {
 /// Scopes each selector in a comma-separated list.
 pub fn scope_selectors(selectors: String, class: String) -> String {
   selectors
-  |> text.split_top_level(",")
+  |> text.split_css(",")
   |> list.map(normalize_space)
   |> list.map(scope_selector(_, class))
   |> string.join(", ")
@@ -156,11 +185,13 @@ fn scope_selector(selector: String, class: String) -> String {
       let #(head, compound) = list.split(chars, cut)
       let #(base, pseudo) =
         list.split(compound, pseudo_element_index(compound, 0, 0))
-      string.concat(head)
-      <> string.concat(base)
-      <> "."
-      <> class
-      <> string.concat(pseudo)
+      let base = string.concat(base)
+      // The host element is outside the markup, so it has no scope class.
+      let scope = case string.starts_with(base, ":host") {
+        True -> ""
+        False -> "." <> class
+      }
+      string.concat(head) <> base <> scope <> string.concat(pseudo)
     }
   }
 }
@@ -175,6 +206,11 @@ fn last_combinator(
 ) -> Int {
   case chars {
     [] -> cut
+    ["\\", _, ..rest] -> last_combinator(rest, index + 2, depth, cut)
+    ["\"" as quote, ..rest] | ["'" as quote, ..rest] -> {
+      let #(skipped, rest) = text.take_string(rest, quote, [quote])
+      last_combinator(rest, index + list.length(skipped), depth, cut)
+    }
     ["(", ..rest] | ["[", ..rest] ->
       last_combinator(rest, index + 1, depth + 1, cut)
     [")", ..rest] | ["]", ..rest] ->
@@ -193,6 +229,11 @@ const legacy_pseudo_elements = ["before", "after", "first-line", "first-letter"]
 fn pseudo_element_index(chars: List(String), index: Int, depth: Int) -> Int {
   case chars {
     [] -> index
+    ["\\", _, ..rest] -> pseudo_element_index(rest, index + 2, depth)
+    ["\"" as quote, ..rest] | ["'" as quote, ..rest] -> {
+      let #(skipped, rest) = text.take_string(rest, quote, [quote])
+      pseudo_element_index(rest, index + list.length(skipped), depth)
+    }
     ["(", ..rest] -> pseudo_element_index(rest, index + 1, depth + 1)
     [")", ..rest] -> pseudo_element_index(rest, index + 1, depth - 1)
     [":", ":", ..] if depth == 0 -> index
@@ -236,19 +277,27 @@ fn until_close(
   }
 }
 
+/// Changes each white space run that is not in a string to one space.
 fn normalize_space(selector: String) -> String {
-  selector
-  |> string.to_graphemes
-  |> list.map(fn(c) {
-    case is_space(c) {
-      True -> " "
-      False -> c
+  space_loop(string.to_graphemes(string.trim(selector)), [])
+}
+
+fn space_loop(chars: List(String), taken: List(String)) -> String {
+  case chars, taken {
+    [], _ -> string.concat(list.reverse(taken))
+    ["\\", c, ..rest], _ -> space_loop(rest, [c, "\\", ..taken])
+    ["\"" as quote, ..rest], _ | ["'" as quote, ..rest], _ -> {
+      let #(taken, rest) = text.take_string(rest, quote, [quote, ..taken])
+      space_loop(rest, taken)
     }
-  })
-  |> string.concat
-  |> string.split(" ")
-  |> list.filter(fn(word) { word != "" })
-  |> string.join(" ")
+    [c, ..rest], [" ", ..] if c == " " || c == "\n" || c == "\t" ->
+      space_loop(rest, taken)
+    [c, ..rest], _ ->
+      case is_space(c) {
+        True -> space_loop(rest, [" ", ..taken])
+        False -> space_loop(rest, [c, ..taken])
+      }
+  }
 }
 
 fn is_space(char: String) -> Bool {

@@ -107,7 +107,9 @@ fn take_until_loop(
 }
 
 /// Takes a Gleam expression up to the `}` that matches an `{` before the
-/// cursor. The cursor moves past the `}`. Braces in strings do not count.
+/// cursor. The cursor moves past the `}`. Braces in strings and in comments
+/// do not count. After a comment, the expression ends with a line break, so
+/// that the code after it does not become a part of the comment.
 pub fn take_expression(cursor: Cursor) -> Result(#(String, Cursor), Nil) {
   expression_loop(cursor, 0, False, [])
 }
@@ -115,21 +117,41 @@ pub fn take_expression(cursor: Cursor) -> Result(#(String, Cursor), Nil) {
 fn expression_loop(
   cursor: Cursor,
   depth: Int,
-  in_string: Bool,
+  has_comment: Bool,
   taken: List(String),
 ) -> Result(#(String, Cursor), Nil) {
   let next = advance(cursor)
-  case cursor.chars, in_string {
-    [], _ -> Error(Nil)
-    ["\\", escaped, ..], True ->
-      expression_loop(advance(next), depth, True, [escaped, "\\", ..taken])
-    ["\"", ..], _ -> expression_loop(next, depth, !in_string, ["\"", ..taken])
-    [char, ..], True -> expression_loop(next, depth, True, [char, ..taken])
-    ["}", ..], False if depth == 0 ->
-      Ok(#(string.trim(string.concat(list.reverse(taken))), next))
-    ["}", ..], False -> expression_loop(next, depth - 1, False, ["}", ..taken])
-    ["{", ..], False -> expression_loop(next, depth + 1, False, ["{", ..taken])
-    [char, ..], False -> expression_loop(next, depth, False, [char, ..taken])
+  case cursor.chars {
+    [] -> Error(Nil)
+    ["\"", ..] -> {
+      let #(string, rest) = take_string(next, ["\"", ..taken])
+      expression_loop(rest, depth, has_comment, string)
+    }
+    ["/", "/", ..] -> {
+      let #(comment, rest) = take_while(cursor, fn(char) { char != "\n" })
+      expression_loop(rest, depth, True, [comment, ..taken])
+    }
+    ["}", ..] if depth == 0 -> {
+      let code = string.trim(string.concat(list.reverse(taken)))
+      case has_comment {
+        True -> Ok(#(code <> "\n", next))
+        False -> Ok(#(code, next))
+      }
+    }
+    ["}", ..] -> expression_loop(next, depth - 1, has_comment, ["}", ..taken])
+    ["{", ..] -> expression_loop(next, depth + 1, has_comment, ["{", ..taken])
+    [char, ..] -> expression_loop(next, depth, has_comment, [char, ..taken])
+  }
+}
+
+/// Takes the rest of a Gleam string literal, with its closing quote.
+fn take_string(cursor: Cursor, taken: List(String)) -> #(List(String), Cursor) {
+  let next = advance(cursor)
+  case cursor.chars {
+    [] -> #(taken, cursor)
+    ["\\", escaped, ..] -> take_string(advance(next), [escaped, "\\", ..taken])
+    ["\"", ..] -> #(["\"", ..taken], next)
+    [char, ..] -> take_string(next, [char, ..taken])
   }
 }
 

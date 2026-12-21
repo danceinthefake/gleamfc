@@ -33,6 +33,9 @@ export const cases = [
   [">Go<", "Go", null, ""],
   ["<button.view", "button", "support.class.component.gleamfc", "gleamfcComponent"],
   ["<button.view", "Increment", "entity.name.type.gleam", "gleamIdentifier"],
+  ["<p class:active", "active", "entity.other.attribute-name.event.gleamfc", "gleamfcEvent"],
+  ["<p class:active", "41", "constant.numeric.decimal.gleam", "gleamNumber"],
+  ["<p class:active", "tuple", null, ""],
   ["<Wrong", "Wrong", "invalid.illegal.tag-name.gleamfc", "gleamfcTagError"],
 
   // The first closing brace ends the case expression, not the markup expression.
