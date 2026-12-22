@@ -5,9 +5,10 @@
 export const cases = [
   // The comment and the script tag.
   ["<!-- A file", "hard", "comment.block.html.gleamfc", "gleamfcComment"],
-  ['<script args="model', "script", "entity.name.tag.script.html.gleamfc", "gleamfcTagName"],
-  ['<script args="model', "Model", "entity.name.type.gleam", "gleamIdentifier"],
-  ['<script args="model', "->", "keyword.operator.arrow.gleam", "gleamOperator"],
+  ["<script args='model", "script", "entity.name.tag.script.html.gleamfc", "gleamfcTagName"],
+  ["<script args='model", "Model", "entity.name.type.gleam", "gleamIdentifier"],
+  ["<script args='model", '"big"', "string.quoted.double.gleam", "gleamString"],
+  ["<script args='model", "->", "keyword.operator.arrow.gleam", "gleamOperator"],
   ['lang="gleam"', "lang", "entity.other.attribute-name.html.gleamfc", "gleamfcAttribute"],
 
   // Gleam in the script. The text "}</p>" in a string does not end it.

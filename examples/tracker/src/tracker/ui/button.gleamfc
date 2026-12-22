@@ -1,4 +1,4 @@
-<script args="label: String, kind: String, on_press: msg"></script>
+<script args='label: String, kind: String = "", on_press: msg'></script>
 
 <button type="button" class="button {kind}" on:click={on_press}>{label}</button>
 

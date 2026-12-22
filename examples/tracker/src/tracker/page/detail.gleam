@@ -59,9 +59,10 @@ pub fn view(issue issue: Issue, comment comment: String) {
             ]),
             gleamfc_element.fragment(
               list.map(issue.labels, fn(label) {
-                badge.view(kind: "label", children: [
-                  gleamfc_element.text(label),
-                ])
+                badge.view(
+                  children: [gleamfc_element.text(label)],
+                  kind: badge.default_kind(),
+                )
               }),
             ),
           ],

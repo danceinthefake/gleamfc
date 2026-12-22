@@ -61,7 +61,7 @@ fn sorted(sort: Sort, column: Column) -> String {
         <td>{int.to_string(item.id)}</td>
         <td>
           <a href={route.href(route.Detail(item.id))}>{item.title}</a>
-          {#each item.labels as label}<badge.view kind="label">{label}</badge.view>{/each}
+          {#each item.labels as label}<badge.view>{label}</badge.view>{/each}
         </td>
         <td><badge.view kind={issue.status_id(item.status)}>{issue.status_name(item.status)}</badge.view></td>
         <td><badge.view kind={issue.priority_id(item.priority)}>{issue.priority_id(item.priority)}</badge.view></td>

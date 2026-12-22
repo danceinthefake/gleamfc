@@ -32,6 +32,30 @@ pub fn parse(source: String) -> Result(Component, Diagnostic) {
   file(cursor.new(source, 1, 1), Component(None, None, []))
 }
 
+/// Reads only the `args` attribute of the script block. This is much faster
+/// than `parse`, and it also works if the markup has an error.
+pub fn arguments(source: String) -> Result(String, Nil) {
+  use #(before, rest) <- result.try(string.split_once(source, "<script"))
+  // A comment can have an example of a script.
+  let comment = string.split(before, "<!--") |> list.last |> result.unwrap("")
+  let in_comment =
+    string.contains(before, "<!--") && !string.contains(comment, "-->")
+  use <- bool.lazy_guard(in_comment, fn() {
+    use #(_, rest) <- result.try(string.split_once(rest, "-->"))
+    arguments(rest)
+  })
+  let #(script, after) =
+    string.split_once(rest, "</script>") |> result.unwrap(#(rest, ""))
+  let found = {
+    use #(attributes, _) <- result.try(
+      attributes(cursor.new(script, 1, 1), []) |> result.replace_error(Nil),
+    )
+    list.key_find(attributes, "args")
+  }
+  // A script in the markup, for example `<script src="...">`, has no args.
+  result.lazy_or(found, fn() { arguments(after) })
+}
+
 fn file(cur: Cursor, found: Component) -> Result(Component, Diagnostic) {
   use #(nodes, rest) <- result.try(template.segment(cur, after: found.markup))
   let found = Component(..found, markup: list.append(found.markup, nodes))
@@ -86,7 +110,11 @@ fn attributes(
     Ok(_) -> {
       let #(name, rest) = cursor.take_while(cur, is_name_char)
       use <- bool.lazy_guard(name == "", fn() {
-        Error(cursor.error(cur, "Expected an attribute name here."))
+        let hint = case cursor.peek(cur) {
+          Ok("\"") -> " For a value that has \", use ' around the value."
+          _ -> ""
+        }
+        Error(cursor.error(cur, "Expected an attribute name here." <> hint))
       })
       case cursor.peek(rest) {
         Ok("=") -> {

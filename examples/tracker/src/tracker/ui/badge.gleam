@@ -17,3 +17,8 @@ pub fn view(kind kind: String, children children: List(Element(msg))) {
     [element.fragment(children)],
   )
 }
+
+/// The value of `kind` if a call of `view` omits it.
+pub fn default_kind() -> String {
+  ""
+}

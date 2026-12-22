@@ -13,7 +13,7 @@ import tracker/ui/button
   >
     <p>{question}</p>
     <div class="actions">
-      <button.view label="Cancel" kind="" on_press={on_cancel} />
+      <button.view label="Cancel" on_press={on_cancel} />
       <button.view label={action} kind="danger" on_press={on_confirm} />
     </div>
   </div>

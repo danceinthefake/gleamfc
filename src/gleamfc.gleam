@@ -244,7 +244,17 @@ fn compile_file(
       Error(Nil)
     }
     Ok(source) ->
-      case compiler.compile(source:, path: display, module_name:) {
+      case
+        compiler.compile_in_project(
+          source:,
+          path: display,
+          module_name:,
+          components: fn(module) {
+            simplifile.read(filepath.join(source_dir, module <> ".gleamfc"))
+            |> result.replace_error(Nil)
+          },
+        )
+      {
         Error(diagnostic) -> {
           io.println_error(diagnostic.to_string(diagnostic, display, source))
           Error(Nil)

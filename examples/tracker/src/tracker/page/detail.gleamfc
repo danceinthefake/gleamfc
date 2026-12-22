@@ -15,7 +15,7 @@ import tracker/ui/button
   <h1>{issue.title} <small>#{int.to_string(issue.id)}</small></h1>
   <p>
     <badge.view kind={issue.priority_id(issue.priority)}>{issue.priority_id(issue.priority)} priority</badge.view>
-    {#each issue.labels as label}<badge.view kind="label">{label}</badge.view>{/each}
+    {#each issue.labels as label}<badge.view>{label}</badge.view>{/each}
   </p>
 
   {#if issue.body == ""}

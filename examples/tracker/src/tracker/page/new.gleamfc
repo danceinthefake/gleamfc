@@ -20,10 +20,10 @@ import tracker/ui/field
       on:input={TitleTyped}
     />
   </field.view>
-  <field.view id="body" label="Description" error={None}>
+  <field.view id="body" label="Description">
     <textarea id="body" rows="6" value={draft.body} on:input={BodyTyped}></textarea>
   </field.view>
-  <field.view id="priority" label="Priority" error={None}>
+  <field.view id="priority" label="Priority">
     <select id="priority" on:change={PriorityPicked}>
       {#each issue.priorities as priority}
         <option value={issue.priority_id(priority)} selected={priority == draft.priority}>{issue.priority_id(priority)}</option>

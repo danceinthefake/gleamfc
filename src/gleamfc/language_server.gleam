@@ -52,6 +52,8 @@ type Document {
     /// has an error that gleamfc reports.
     positions: Option(Positions),
     error: Option(Diagnostic),
+    /// The view arguments of the last text with no gleamfc error.
+    args: String,
     /// The warnings of gleamfc for the text.
     warnings: List(Diagnostic),
     /// The number of versions that `gleam lsp` got. 0 means that the module
@@ -209,12 +211,13 @@ fn change(
         source: "",
         positions: None,
         error: None,
+        args: "",
         warnings: [],
         version: 0,
         gleam_diagnostics: [],
       ),
     )
-  let #(document, actions) = case compile(source, file) {
+  let #(document, actions) = case compile(state, source, file) {
     Error(error) -> #(
       Document(
         ..previous,
@@ -234,6 +237,9 @@ fn change(
           source:,
           positions: Some(positions),
           error: None,
+          args: output.view
+            |> option.map(fn(view) { view.args })
+            |> option.unwrap(""),
           warnings: output.warnings,
           version:,
         ),
@@ -251,10 +257,40 @@ fn change(
     document.error != None
     || previous.error != None
     || document.warnings != previous.warnings
-  case show {
-    True -> #(state, list.append(actions, [ToEditor(report(file, document))]))
-    False -> #(state, actions)
+  let actions = case show {
+    True -> list.append(actions, [ToEditor(report(file, document))])
+    False -> actions
   }
+  case document.args == previous.args {
+    True -> #(state, actions)
+    False -> change_callers(state, file, actions)
+  }
+}
+
+/// Compiles the other open files again after a change of the view arguments
+/// of `file`. A call of this component can then omit other arguments.
+fn change_callers(
+  state: State,
+  file: String,
+  actions: List(Action),
+) -> #(State, List(Action)) {
+  let name =
+    string.split(file, "/")
+    |> list.last
+    |> result.unwrap("")
+    |> string.drop_end(string.length(".gleamfc"))
+  let callers =
+    dict.to_list(state.documents)
+    |> list.filter(fn(pair) {
+      pair.0 != file
+      && string.contains({ pair.1 }.source, "<" <> name <> ".view")
+    })
+  use #(state, actions), #(caller, document) <- list.fold(callers, #(
+    state,
+    actions,
+  ))
+  let #(state, more) = change(state, caller, document.source)
+  #(state, list.append(actions, more))
 }
 
 /// Writes the first version of a module that does not exist on disk.
@@ -277,6 +313,7 @@ fn new_module(
 }
 
 fn compile(
+  state: State,
   source: String,
   file: String,
 ) -> Result(compiler.Output, Diagnostic) {
@@ -284,10 +321,19 @@ fn compile(
     [path, _, ..] -> path
     _ -> "component.gleamfc"
   }
-  compiler.compile(
+  let folder = string.drop_end(file, string.length(path))
+  compiler.compile_in_project(
     source:,
     path: "src/" <> path,
     module_name: string.drop_end(path, string.length(".gleamfc")),
+    components: fn(module) {
+      // The text in the editor can be newer than the file.
+      let file = folder <> module <> ".gleamfc"
+      case dict.get(state.documents, file) {
+        Ok(document) -> Ok(document.source)
+        Error(Nil) -> to_path(file) |> result.try(state.read)
+      }
+    },
   )
 }
 
@@ -509,7 +555,7 @@ fn component_of(
       use generated <- result.try(to_path(module) |> result.try(state.read))
       let is_generated = string.starts_with(generated, codegen.header_prefix)
       use output <- result.try(
-        compile(source, file) |> result.replace_error(Nil),
+        compile(state, source, file) |> result.replace_error(Nil),
       )
       case is_generated {
         True -> Ok(#(file, positions.new(source:, generated:, output:)))

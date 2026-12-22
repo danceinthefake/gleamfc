@@ -17,3 +17,8 @@ pub fn view(label label: String, kind kind: String, on_press on_press: msg) {
     [gleamfc_element.text(label)],
   )
 }
+
+/// The value of `kind` if a call of `view` omits it.
+pub fn default_kind() -> String {
+  ""
+}

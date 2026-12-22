@@ -108,6 +108,7 @@ pub fn raw_text_element_generates_unsafe_raw_html_test() {
       view: Some(codegen.View("", nodes)),
       scope_class: Some("gleamfc-x"),
       stateful: None,
+      optional: [],
     )
   assert string.contains(
     module,
@@ -317,6 +318,7 @@ pub fn module_reuses_script_imports_test() {
       view: Some(codegen.View("", nodes)),
       scope_class: None,
       stateful: None,
+      optional: [],
     )
   assert string.starts_with(module, codegen.header_prefix)
   assert string.contains(module, "import lustre/element as gleamfc_element\n")
@@ -335,6 +337,7 @@ pub fn group_rules_test() {
       view: Some(codegen.View("", nodes)),
       scope_class: None,
       stateful: None,
+      optional: [],
     )
   }
   assert string.contains(generate(""), "gleamfc_element.none()")
@@ -374,6 +377,7 @@ pub fn scope_class_is_added_to_elements_only_test() {
       view: Some(codegen.View("", nodes)),
       scope_class: Some("gleamfc-x"),
       stateful: None,
+      optional: [],
     )
   assert string.contains(
     module,
@@ -586,6 +590,7 @@ pub fn element_call_takes_html_attributes_test() {
       view: Some(codegen.View("", nodes)),
       scope_class: Some("gleamfc-x"),
       stateful: None,
+      optional: [],
     )
   assert string.contains(
     module,
@@ -1334,4 +1339,125 @@ pub fn imports_are_at_the_start_of_the_css_file_test() {
 pub fn warning_format_test() {
   assert diagnostic.warning_to_string(Diagnostic("bad", 1, 1), "a", "x")
     == "a:1:1: warning: bad\n1 | x\n    ^"
+}
+
+// OPTIONAL ARGUMENTS ----------------------------------------------------------
+
+const optional_button =
+  "<script args='label: String, size width: Int = one, kind: String = \"a, =b\", on: fn(a) -> b = fn(x) { x }, children: List(Element(m)) = []'>\nconst one = 1\n</script>\n<b />"
+
+/// Compiles a file that calls `optional_button` as the module `ui/button`.
+fn compile_call(source: String) -> compiler.Output {
+  let assert Ok(output) =
+    compiler.compile_in_project(
+      source:,
+      path: "a",
+      module_name: "a",
+      components: fn(module) {
+        case module {
+          "ui/button" -> Ok(optional_button)
+          "ui/broken" -> Ok("<p>")
+          _ -> Error(Nil)
+        }
+      },
+    )
+  output
+}
+
+pub fn a_default_is_a_public_function_test() {
+  let module = module_of(optional_button)
+  assert string.contains(
+    module,
+    "pub fn view(label label: String, size width: Int, kind kind: String, on on: fn(a) -> b, children children: List(Element(m))) {",
+  )
+  assert string.contains(module, "pub fn default_size() -> Int {\none\n}")
+  assert string.contains(
+    module,
+    "pub fn default_kind() -> String {\n\"a, =b\"\n}",
+  )
+  assert string.contains(
+    module,
+    "pub fn default_on() -> fn(a) -> b {\nfn(x) { x }\n}",
+  )
+  assert !string.contains(module, "default_label")
+}
+
+pub fn a_call_can_omit_optional_arguments_test() {
+  let module = fn(call) {
+    compile_call("<script>\nimport ui/button as b\n</script>\n" <> call).module
+  }
+  assert string.contains(
+    module("<b.view label=\"x\" />"),
+    "b.view(label: \"x\", size: b.default_size(), kind: b.default_kind(), on: b.default_on(), children: b.default_children())",
+  )
+  assert string.contains(
+    module(
+      "<b.view size={2} kind=\"k\">{#slot on as x}{x}{/slot}<i /></b.view>",
+    ),
+    "children: [gleamfc_element.element(\"i\", [], [])])",
+  )
+  // Without a component file, Gleam reports the arguments that are missing.
+  assert string.contains(
+    compile_call(
+      "<script>import ui/broken\nimport c</script><broken.view /><c.view />",
+    ).module,
+    "[broken.view(), c.view()]",
+  )
+}
+
+pub fn wrong_defaults_are_errors_test() {
+  let bad = fn(args, message) {
+    assert string.contains(
+      module_of("<script args='" <> args <> "'>\nfn default_b() { 1 }</script>"),
+      message,
+    )
+  }
+  bad("a: Int =", "no value after =")
+  bad("_a: Int = 1", "does not start with _")
+  bad("b: Int = 1", "must not define default_b")
+  assert string.contains(
+    module_of("<script args=\"a: String = \"x\"\"></script>"),
+    "use ' around the value",
+  )
+}
+
+pub fn defaults_have_a_source_position_test() {
+  let place = fn(source, output: compiler.Output, before, code) {
+    let map =
+      sourcemap.new(
+        generated: output.module,
+        source:,
+        script: output.script,
+        view: output.view,
+      )
+    let assert Ok(#(start, _)) =
+      string.split_once(output.module, before <> code)
+    let lines = string.split(start <> before, "\n")
+    let assert Ok(last) = list.last(lines)
+    sourcemap.lookup(map, list.length(lines), string.length(last) + 1)
+  }
+  let assert Ok(output) = compiler.compile(optional_button, "a", "a")
+  let in_button = fn(before, code) {
+    place(optional_button, output, before, code)
+  }
+  assert in_button("-> Int {\n", "one") == Ok(#(1, 48))
+  assert in_button("-> String {\n", "\"a, =b\"") == Ok(#(1, 68))
+  assert in_button("(label ", "label: String") == Ok(#(1, 15))
+  // The defaults that gleamfc adds do not move the name of a later argument.
+  let source =
+    "<script>import ui/button</script>\n<button.view />\n<button.view kind={a} />"
+  let output = compile_call(source)
+  assert place(source, output, "view(", "kind: a") == Ok(#(3, 14))
+}
+
+pub fn arguments_of_a_file_test() {
+  let script = "<script args='a: Int = 1' >\nconst b = \"<p>\"\n</script>"
+  assert sfc.arguments(script) == Ok("a: Int = 1")
+  assert sfc.arguments("<p>\r\n<b></p>" <> script) == Ok("a: Int = 1")
+  assert sfc.arguments("<!-- <script args='x'></script> -->\n" <> script)
+    == Ok("a: Int = 1")
+  assert sfc.arguments("<!-- a --><p><script src=\"x\"></script></p>" <> script)
+    == Ok("a: Int = 1")
+  assert sfc.arguments("<script>const a = 1</script><p />") == Error(Nil)
+  assert sfc.arguments("<p />") == Error(Nil)
 }

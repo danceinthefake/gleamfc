@@ -104,6 +104,39 @@ If a parameter name starts with `_`, the compiler does not add a label. The comp
 
 The compiler makes the view function if the file has markup or if the script has an `args` attribute. A view function with no markup returns `element.none()`.
 
+<a id="spec-template-optional"></a>
+### Optional arguments
+
+An argument can have a default. A component call can then omit it:
+
+```html
+<script args='label: String, kind: String = "plain", footer: Element(msg) = element.fragment([])'>
+import lustre/element.{type Element}
+</script>
+```
+
+```html
+<button.view label="Save" />
+<button.view label="Delete" kind="danger" />
+```
+
+Gleam has no optional arguments. Thus, the compiler makes a public function for each default and calls it for each argument that is not in the call:
+
+```gleam
+button.view(
+  label: "Save",
+  kind: button.default_kind(),
+  footer: button.default_footer(),
+)
+```
+
+1. Write `=` and a Gleam expression after the type. The expression can use the imports and the private names of its file.
+2. If the default has a string, put single quotes around the value of `args`.
+3. A slot and the argument `children` can have a default too. For an empty slot, use `element.fragment([])`. For no children, use `[]`.
+4. The name of the function is `default_` and then the label. The script must not define this name.
+5. An argument with a name that starts with `_` cannot have a default.
+6. The compiler reads the defaults from the component file in the `src` directory of the same project. In a call to a component of another package, and in a `.gleam` file, write all arguments.
+
 <a id="spec-template"></a>
 ## The markup
 
@@ -466,6 +499,7 @@ The generated module has these parts, in this order:
 2. The imports that the generated code needs. The compiler uses the alias `gleamfc_element`, `gleamfc_attribute`, `gleamfc_event`, `gleamfc_list`, or `gleamfc_keyed` (for `lustre/element/keyed`). If the script already imports the module, the compiler uses the alias of the script and adds no import.
 3. The script, without changes.
 4. The view function, if the file has markup or an `args` attribute.
+5. One function for each default of an argument. See [Optional arguments](#spec-template-optional).
 
 The compiler formats the module with `gleam format`. Thus, `gleam format --check` accepts the module. If the formatter fails, the compiler writes the module without formatting, and `gleam build` shows the syntax error.
 
@@ -505,7 +539,7 @@ A source map (a table from positions in one file to positions in another) does t
 1. Markup code. The compiler copies each Gleam expression of the markup into the module without changes. Only `gleam format` changes the white space and the trailing commas. Thus, the map finds each expression in both files, in the order of the code generator, with these ignored. It then maps a position character by character.
 2. Script code. gleamfc copies the script without changes. The map finds the generated line by its text, with white space at the start and at the end ignored. If the same text is on more than one line, the map uses the same occurrence in both files.
 
-The map also has the positions of the argument names of a component call. Thus, an error for a wrong attribute or slot name shows that name.
+The map also has the positions of the defaults in `args` and of the argument names of a component call. Thus, an error for a wrong attribute or slot name shows that name.
 
 Gleam sometimes marks a range that starts in generated code. The location then goes to the first code in that range that comes from the component file. If the range has no such code, the map has no source position. The output then keeps the generated location and adds the path of the component file.
 

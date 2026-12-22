@@ -45,3 +45,8 @@ pub fn view(
     ],
   )
 }
+
+/// The value of `error` if a call of `view` omits it.
+pub fn default_error() -> Option(String) {
+  None
+}

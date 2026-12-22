@@ -49,45 +49,55 @@ pub fn view(draft draft: Draft) {
             [],
           ),
         ]),
-        field.view(id: "body", label: "Description", error: None, children: [
-          gleamfc_html.textarea(
-            [
-              gleamfc_attribute.attribute("id", "body"),
-              gleamfc_attribute.attribute("rows", "6"),
-              gleamfc_event.on_input(BodyTyped),
-              gleamfc_attribute.class("gleamfc-tracker-page-new"),
-            ],
-            draft.body,
-          ),
-        ]),
-        field.view(id: "priority", label: "Priority", error: None, children: [
-          gleamfc_element.element(
-            "select",
-            [
-              gleamfc_attribute.attribute("id", "priority"),
-              gleamfc_event.on_change(PriorityPicked),
-              gleamfc_attribute.class("gleamfc-tracker-page-new"),
-            ],
-            [
-              gleamfc_element.fragment(
-                gleamfc_list.map(issue.priorities, fn(priority) {
-                  gleamfc_element.element(
-                    "option",
-                    [
-                      gleamfc_attribute.attribute(
-                        "value",
-                        issue.priority_id(priority),
-                      ),
-                      gleamfc_attribute.selected(priority == draft.priority),
-                      gleamfc_attribute.class("gleamfc-tracker-page-new"),
-                    ],
-                    [gleamfc_element.text(issue.priority_id(priority))],
-                  )
-                }),
-              ),
-            ],
-          ),
-        ]),
+        field.view(
+          id: "body",
+          label: "Description",
+          children: [
+            gleamfc_html.textarea(
+              [
+                gleamfc_attribute.attribute("id", "body"),
+                gleamfc_attribute.attribute("rows", "6"),
+                gleamfc_event.on_input(BodyTyped),
+                gleamfc_attribute.class("gleamfc-tracker-page-new"),
+              ],
+              draft.body,
+            ),
+          ],
+          error: field.default_error(),
+        ),
+        field.view(
+          id: "priority",
+          label: "Priority",
+          children: [
+            gleamfc_element.element(
+              "select",
+              [
+                gleamfc_attribute.attribute("id", "priority"),
+                gleamfc_event.on_change(PriorityPicked),
+                gleamfc_attribute.class("gleamfc-tracker-page-new"),
+              ],
+              [
+                gleamfc_element.fragment(
+                  gleamfc_list.map(issue.priorities, fn(priority) {
+                    gleamfc_element.element(
+                      "option",
+                      [
+                        gleamfc_attribute.attribute(
+                          "value",
+                          issue.priority_id(priority),
+                        ),
+                        gleamfc_attribute.selected(priority == draft.priority),
+                        gleamfc_attribute.class("gleamfc-tracker-page-new"),
+                      ],
+                      [gleamfc_element.text(issue.priority_id(priority))],
+                    )
+                  }),
+                ),
+              ],
+            ),
+          ],
+          error: field.default_error(),
+        ),
         gleamfc_element.element(
           "label",
           [

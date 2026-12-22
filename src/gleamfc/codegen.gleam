@@ -43,6 +43,9 @@ type Aliases {
     modifiers: String,
     /// The view parameters that are lists, for example `children`.
     lists: List(String),
+    /// The arguments that a call can omit, for example `kind` for
+    /// `button.view`.
+    optional: List(#(String, List(String))),
     /// The XML namespace of the elements at this place. It is empty for HTML.
     namespace: String,
   )
@@ -63,13 +66,15 @@ const used_modules = [
 
 /// Writes the module. `source_path` is the path of the component file, for
 /// the header. `scope_class` is the class to add to each element, if any.
-/// `stateful` is set for a component with local state.
+/// `stateful` is set for a component with local state. `optional` has the
+/// arguments that the markup can omit in its component calls.
 pub fn module(
   source_path source_path: String,
   script script: String,
   view view: Option(View),
   scope_class scope_class: Option(String),
   stateful stateful: Option(Stateful),
+  optional optional: List(#(String, List(String))),
 ) -> String {
   // A discarded alias such as `as _list` has no name that code can use.
   let existing =
@@ -92,11 +97,17 @@ pub fn module(
       modifiers: alias("gleamfc/event", "gleamfc_modifiers"),
       lists: option.map(view, fn(view) { list_parameters(view.args) })
         |> option.unwrap([]),
+      optional:,
       namespace: "",
     )
   let view_code = case view {
     None -> ""
-    Some(view) -> view_function(view, aliases, scope_class)
+    Some(view) ->
+      [
+        view_function(view, aliases, scope_class),
+        ..default_functions(view.args)
+      ]
+      |> string.join("\n\n")
   }
   let view_code = case stateful {
     None -> view_code
@@ -236,36 +247,100 @@ fn view_function(
   "pub fn view(" <> parameters(view.args) <> ") " <> braces(view.nodes, body)
 }
 
-/// The names of the parameters with a `List` type.
-fn list_parameters(args: String) -> List(String) {
-  text.split_top_level(args, ",")
-  |> list.filter_map(fn(parameter) {
-    use #(name, annotation) <- result.try(string.split_once(parameter, ":"))
-    use name <- result.try(string.split(string.trim(name), " ") |> list.last)
-    case string.starts_with(string.trim(annotation), "List(") {
-      True -> Ok(name)
-      False -> Error(Nil)
-    }
-  })
+/// One parameter of a view.
+pub type Parameter {
+  Parameter(
+    /// The label and the name, for example `text label`. A name with no label
+    /// is its own label, except if it starts with `_`.
+    names: String,
+    /// The label for a call. A name that starts with `_` has none.
+    label: Result(String, Nil),
+    annotation: Option(String),
+    /// The Gleam code after `=`. A call can omit this argument.
+    default: Option(String),
+  )
 }
 
-/// Adds a label to each parameter that has only a name.
-pub fn parameters(args: String) -> String {
+/// Reads the `args` attribute of a script.
+pub fn parse_parameters(args: String) -> List(Parameter) {
   args
   |> text.split_top_level(",")
   |> list.map(string.trim)
   |> list.filter(fn(parameter) { parameter != "" })
   |> list.map(fn(parameter) {
-    let #(name_part, type_part) = case string.split_once(parameter, ":") {
-      Ok(#(name, annotation)) -> #(
-        string.trim(name),
-        ": " <> string.trim(annotation),
+    let #(declaration, default) = case text.split_top_level(parameter, "=") {
+      [declaration, ..rest] if rest != [] -> #(
+        declaration,
+        Some(string.trim(string.join(rest, "="))),
       )
-      Error(Nil) -> #(parameter, "")
+      _ -> #(parameter, None)
     }
-    case text.is_name(name_part) && !string.starts_with(name_part, "_") {
-      True -> name_part <> " " <> name_part <> type_part
-      False -> name_part <> type_part
+    let #(names, annotation) = case string.split_once(declaration, ":") {
+      Ok(#(names, annotation)) -> #(names, Some(string.trim(annotation)))
+      Error(Nil) -> #(declaration, None)
+    }
+    let names = string.trim(names)
+    let has_label = text.is_name(names) && !string.starts_with(names, "_")
+    case has_label, string.split_once(names, " ") {
+      True, _ ->
+        Parameter(names <> " " <> names, Ok(names), annotation, default)
+      False, Ok(#(label, _)) -> Parameter(names, Ok(label), annotation, default)
+      False, Error(Nil) -> Parameter(names, Error(Nil), annotation, default)
+    }
+  })
+}
+
+/// The labels of the arguments that a call can omit.
+pub fn optional_labels(args: String) -> List(String) {
+  use parameter <- list.filter_map(parse_parameters(args))
+  case parameter.default {
+    Some(_) -> parameter.label
+    None -> Error(Nil)
+  }
+}
+
+/// The function that gives the default of an argument.
+pub fn default_function(label: String) -> String {
+  "default_" <> label
+}
+
+/// One public function for each default. A call that omits the argument calls
+/// the function. Thus, a default can use each name of its own file.
+fn default_functions(args: String) -> List(String) {
+  use parameter <- list.filter_map(parse_parameters(args))
+  case parameter {
+    Parameter(label: Ok(label), annotation:, default: Some(code), ..) ->
+      Ok(
+        "/// The value of `"
+        <> label
+        <> "` if a call of `view` omits it.\npub fn "
+        <> default_function(label)
+        <> "()"
+        <> option.unwrap(option.map(annotation, string.append(" -> ", _)), "")
+        <> " {\n"
+        <> code
+        <> "\n}",
+      )
+    _ -> Error(Nil)
+  }
+}
+
+/// The names of the parameters with a `List` type.
+fn list_parameters(args: String) -> List(String) {
+  use parameter <- list.filter_map(parse_parameters(args))
+  case parameter.annotation {
+    Some("List(" <> _) -> string.split(parameter.names, " ") |> list.last
+    _ -> Error(Nil)
+  }
+}
+
+/// The parameter list of the view function, with a label for each name.
+pub fn parameters(args: String) -> String {
+  parse_parameters(args)
+  |> list.map(fn(parameter) {
+    case parameter.annotation {
+      Some(annotation) -> parameter.names <> ": " <> annotation
+      None -> parameter.names
     }
   })
   |> string.join(", ")
@@ -612,6 +687,17 @@ fn labeled_call(
         "children: " <> node_list(children, aliases, scope),
       ])
   }
+  let module = string.drop_end(function, string.length("view"))
+  let omitted =
+    list.key_find(aliases.optional, function)
+    |> result.unwrap([])
+    |> list.filter(fn(label) {
+      !list.any(arguments, string.starts_with(_, label <> ": "))
+    })
+    |> list.map(fn(label) {
+      label <> ": " <> module <> default_function(label) <> "()"
+    })
+  let arguments = list.append(arguments, omitted)
   function <> "(" <> string.join(arguments, ", ") <> ")"
 }
 

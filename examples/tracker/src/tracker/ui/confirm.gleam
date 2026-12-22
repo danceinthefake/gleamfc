@@ -45,7 +45,11 @@ pub fn view(
               gleamfc_attribute.class("gleamfc-tracker-ui-confirm"),
             ],
             [
-              button.view(label: "Cancel", kind: "", on_press: on_cancel),
+              button.view(
+                label: "Cancel",
+                on_press: on_cancel,
+                kind: button.default_kind(),
+              ),
               button.view(label: action, kind: "danger", on_press: on_confirm),
             ],
           ),

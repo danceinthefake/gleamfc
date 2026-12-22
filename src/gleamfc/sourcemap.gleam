@@ -67,6 +67,7 @@ pub fn new(
       dict.new()
       |> locate(parameters, view_code, source, view_code, source)
       |> locate(nodes, body, source, body, source)
+      |> locate_defaults(view, body, source)
     }
   }
   let #(script_lines, script_start_line) = case script {
@@ -160,7 +161,14 @@ type Fragment {
 fn fragments(view: codegen.View) -> #(List(Fragment), List(Fragment)) {
   let parameters =
     text.split_top_level(view.args, ",")
-    |> list.map(Fragment("", _, ""))
+    |> list.map(fn(parameter) {
+      // The default is in a function after the view.
+      let declaration =
+        text.split_top_level(parameter, "=")
+        |> list.first
+        |> result.unwrap(parameter)
+      Fragment("", declaration, "")
+    })
   #(parameters, list.flat_map(view.nodes, node_fragments))
 }
 
@@ -409,6 +417,58 @@ fn in_source(
   }
 }
 
+/// Finds the default of each optional argument. In the generated module, it is
+/// the body of its own function.
+fn locate_defaults(
+  found: Dict(#(Int, Int), #(Int, Int)),
+  view: codegen.View,
+  generated: List(Mark),
+  source: List(Mark),
+) -> Dict(#(Int, Int), #(Int, Int)) {
+  use found, parameter <- list.fold(text.split_top_level(view.args, ","), found)
+  let places = {
+    use #(declaration, code) <- result.try(string.split_once(parameter, "="))
+    use label <- result.try(codegen.optional_labels(parameter) |> list.first)
+    let start = "pub fn " <> codegen.default_function(label) <> "("
+    use at_function <- result.try(after(generated, squeeze(start)))
+    use at_body <- result.try(after(at_function, ["{"]))
+    use #(from, _) <- result.try(take(at_body, squeeze(code), []))
+    let before = squeeze(declaration <> "=")
+    use #(to, _) <- result.map(find_source(
+      source,
+      before,
+      squeeze(code),
+      [],
+      False,
+    ))
+    #(from, to)
+  }
+  case places {
+    Ok(#(from, to)) -> pair_marks(found, from, to)
+    Error(Nil) -> found
+  }
+}
+
+/// The marks after the first place of `wanted`.
+fn after(marks: List(Mark), wanted: List(String)) -> Result(List(Mark), Nil) {
+  case take(marks, wanted, []), marks {
+    Ok(#(_, rest)), _ -> Ok(rest)
+    Error(Nil), [_, ..next] -> after(next, wanted)
+    Error(Nil), [] -> Error(Nil)
+  }
+}
+
+/// True if the value of an argument is the default that the code generator
+/// adds, for example `button.default_kind()`.
+fn is_default(value: List(Mark), label: List(String)) -> Bool {
+  let after_module =
+    list.drop_while(value, fn(mark) { is_name_char(mark.char) })
+  let call =
+    list.append(squeeze("." <> codegen.default_function("")), label)
+    |> list.append(["(", ")"])
+  take(after_module, call, []) != Error(Nil)
+}
+
 /// Finds code in the generated module. Returns its marks and the marks after
 /// it. A name that has a colon after it is an argument label, and only a
 /// `Label` fragment can match it.
@@ -423,7 +483,11 @@ fn find_generated(
       case first.inside, take(marks, code, []) {
         False, Ok(#(taken, rest)) ->
           case rest {
-            [Mark(char: ":", ..), ..] if is_label -> Ok(#(taken, rest))
+            [Mark(char: ":", ..), ..value] if is_label ->
+              case is_default(value, code) {
+                True -> find_generated(next, code, is_label)
+                False -> Ok(#(taken, rest))
+              }
             [Mark(char: ":", ..), ..] | [Mark(inside: True, ..), ..] ->
               find_generated(next, code, is_label)
             _ if is_label -> find_generated(next, code, is_label)

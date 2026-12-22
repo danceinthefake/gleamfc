@@ -73,7 +73,9 @@
         { "match": "\\bfn\\b", "name": "keyword.control.gleam" },
         { "match": "->", "name": "keyword.operator.arrow.gleam" },
         { "match": "\\b[A-Z][A-Za-z0-9]*\\b", "name": "entity.name.type.gleam" },
-        { "match": "\\b[a-z_][a-z0-9_]*(?=\\s*:)", "name": "variable.parameter.gleam" }
+        { "match": "\\b[a-z_][a-z0-9_]*(?=\\s*:)", "name": "variable.parameter.gleam" },
+        { "match": "\"(?:[^\"\\\\]|\\\\.)*\"", "name": "string.quoted.double.gleam" },
+        { "match": "\\b[0-9][0-9_.]*\\b", "name": "constant.numeric.decimal.gleam" }
       ]
     },
     "javascript-element": {

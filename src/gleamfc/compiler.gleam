@@ -2,6 +2,7 @@
 //// it takes the text of a `.gleamfc` file and returns the text of the
 //// generated module and the CSS.
 
+import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -29,19 +30,34 @@ pub type Output {
   )
 }
 
-/// Compiles one component file.
-///
-/// - `source` is the text of the file.
-/// - `path` is the path of the file, for the header of the module.
-/// - `module_name` is the Gleam module name, for example `ui/button`.
+/// Compiles one component file with no knowledge of the other files.
 pub fn compile(
   source source: String,
   path path: String,
   module_name module_name: String,
 ) -> Result(Output, Diagnostic) {
+  compile_in_project(source:, path:, module_name:, components: fn(_) {
+    Error(Nil)
+  })
+}
+
+/// Compiles one component file.
+///
+/// - `source` is the text of the file.
+/// - `path` is the path of the file, for the header of the module.
+/// - `module_name` is the Gleam module name, for example `ui/button`.
+/// - `components` gives the text of the component file of a module. The
+///   compiler reads there which arguments a component call can omit.
+pub fn compile_in_project(
+  source source: String,
+  path path: String,
+  module_name module_name: String,
+  components components: fn(String) -> Result(String, Nil),
+) -> Result(Output, Diagnostic) {
   use component <- result.try(sfc.parse(source))
   use script <- result.try(script(component.script))
   let view = view(component.script, component.markup)
+  use Nil <- result.try(check_defaults(component.script, view))
   use style <- result.try(
     check_attributes(component.style, "style", ["global"]),
   )
@@ -62,7 +78,14 @@ pub fn compile(
     |> option.then(non_empty)
   use stateful <- result.try(stateful(component.script, view, style_css))
   let module =
-    codegen.module(source_path: path, script:, view:, scope_class:, stateful:)
+    codegen.module(
+      source_path: path,
+      script:,
+      view:,
+      scope_class:,
+      stateful:,
+      optional: optional_arguments(source, script, components),
+    )
   let script_position =
     option.map(component.script, fn(block) { #(block.content, block.line) })
   let warnings = case style, scope_class {
@@ -76,6 +99,59 @@ pub fn compile(
     _, _ -> []
   }
   Ok(Output(module:, css: style_css, view:, script: script_position, warnings:))
+}
+
+/// Finds the component calls in the markup and reads the component file of
+/// each of them. The result has the arguments that each call can omit.
+fn optional_arguments(
+  source: String,
+  script: String,
+  components: fn(String) -> Result(String, Nil),
+) -> List(#(String, List(String))) {
+  use #(module, alias) <- list.filter_map(codegen.imports(script))
+  let function = alias <> ".view"
+  use <- bool.guard(!string.contains(source, "<" <> function), Error(Nil))
+  use text <- result.try(components(module))
+  use args <- result.map(sfc.arguments(text))
+  #(function, codegen.optional_labels(args))
+}
+
+/// Makes sure that each default can become a function.
+fn check_defaults(
+  script: Option(Block),
+  view: Option(codegen.View),
+) -> Result(Nil, Diagnostic) {
+  case script, view {
+    Some(block), Some(view) -> {
+      let error = fn(message) {
+        Error(Diagnostic(message, block.line, block.column))
+      }
+      let parameters = codegen.parse_parameters(view.args)
+      use Nil <- result.try(
+        list.try_each(parameters, fn(parameter) {
+          case parameter.default, parameter.label {
+            Some(""), _ ->
+              error(
+                "The argument "
+                <> parameter.names
+                <> " has no value after =. Write a Gleam expression.",
+              )
+            Some(_), Error(Nil) ->
+              error(
+                "The argument "
+                <> parameter.names
+                <> " has a default, so it needs a name that does not start with _.",
+              )
+            _, _ -> Ok(Nil)
+          }
+        }),
+      )
+      codegen.optional_labels(view.args)
+      |> list.map(codegen.default_function)
+      |> check_reserved(block, _)
+    }
+    _, _ -> Ok(Nil)
+  }
 }
 
 /// The scope class of a module, for example `gleamfc-ui-button`.

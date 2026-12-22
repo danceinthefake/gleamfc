@@ -33,6 +33,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8d. Server components | `examples/fullstack` runs a component file on the server, with one component for each visitor and one for all visitors. The compiler needed no change. See [Server components](rendering-modes.md#modes-live). | Done |
 | 8a. Language server | Errors, hover, go to definition, and completion while you type, with a setup for Neovim. See [Language server](editors.md#editors-lsp). | Done |
 | 8f. A larger example | `examples/tracker`: an issue tracker. The work on it found problems in form controls, events, and styles. Each of them is now fixed or is an error with a clear message. See [Values of form controls](spec.md#spec-template-forms). | Done |
+| 8g. Optional arguments | `kind: String = "plain"` in `args` gives a default, and a component call can omit the argument. See [Optional arguments](spec.md#spec-template-optional). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |
@@ -65,6 +66,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | Editor grammars | Define only the markup. Embed the Gleam, CSS, and JavaScript grammars of the editor. | The colors of Gleam code are the same as in a `.gleam` file, and there is no second Gleam grammar to maintain. |
 | Language server | A program between the editor and `gleam lsp`. It changes only the positions. | The types and the errors come from the Gleam compiler, and gleamfc needs no type checker. |
 | `value` of `<select>` | An error. | HTML ignores it, and a browser then selects the wrong option. `selected` on each option works in each rendering mode. |
+| Defaults of arguments | A public function for each default, in the module of the component. | The default can use private names, and the Gleam compiler still makes sure that each call is complete. |
 | Unused selectors | A warning, only if no element can match. | A wrong warning is worse than a missing one. |
 | Boolean attributes | An expression for `disabled`, `hidden`, and similar attributes is a `Bool`. | In HTML, `disabled="false"` still disables the element. A type error is better than this trap. |
 | Unknown character references | An error, not text. | Before, `&copy;` was in the page as text, with no warning. |

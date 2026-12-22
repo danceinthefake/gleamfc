@@ -1,4 +1,4 @@
-<script args="kind: String, children: List(Element(msg))">
+<script args='kind: String = "", children: List(Element(msg))'>
 import lustre/element.{type Element}
 </script>
 

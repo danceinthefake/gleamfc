@@ -50,8 +50,8 @@ syntax region gleamfcRawTag matchgroup=gleamfcTagDelimiter start=/<\ze\%(script\
 syntax region gleamfcRawEnd matchgroup=gleamfcTagDelimiter start=/<\/\ze\%(script\|style\)\s*>/ end=/>/ contained contains=gleamfcTagName
 
 " The args attribute holds a Gleam parameter list.
-syntax region gleamfcArgs matchgroup=gleamfcAttribute start=/\<args="/ end=/"/ contained contains=gleamIdentifier,gleamKeyword,gleamOperator
-syntax region gleamfcArgs matchgroup=gleamfcAttribute start=/\<args='/ end=/'/ contained contains=gleamIdentifier,gleamKeyword,gleamOperator
+syntax region gleamfcArgs matchgroup=gleamfcAttribute start=/\<args="/ end=/"/ contained contains=gleamIdentifier,gleamKeyword,gleamOperator,gleamString,gleamNumber
+syntax region gleamfcArgs matchgroup=gleamfcAttribute start=/\<args='/ end=/'/ contained contains=gleamIdentifier,gleamKeyword,gleamOperator,gleamString,gleamNumber
 
 highlight default link gleamfcEntity Special
 highlight default link gleamfcComment Comment

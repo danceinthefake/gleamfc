@@ -206,3 +206,55 @@ pub fn a_range_of_generated_code_has_no_source_test() {
   let range = Range(Position(0, 0), Position(0, 4))
   assert positions.source_range(positions, range) == Error(Nil)
 }
+
+fn change(
+  state: language_server.State,
+  method: String,
+  file: String,
+  text: String,
+) -> #(language_server.State, List(Action)) {
+  let document =
+    json_value.Object([
+      #("uri", json_value.String(file)),
+      #("text", json_value.String(text)),
+    ])
+  let changes =
+    json_value.Array([json_value.Object([#("text", json_value.String(text))])])
+  language_server.from_editor(
+    state,
+    json("{\"method\":\"textDocument/" <> method <> "\"}")
+      |> with_params([#("textDocument", document), #("contentChanges", changes)]),
+  )
+}
+
+/// If the arguments of an open component change, the files that call it get
+/// new modules too.
+pub fn a_change_of_the_arguments_compiles_the_callers_test() {
+  let box = "file:///p/src/ui/box.gleamfc"
+  let sent = fn(actions) {
+    use action <- list.filter_map(actions)
+    case action {
+      ToGleam(message) -> {
+        let text = json_value.to_string(message)
+        case string.contains(text, "box.view(") {
+          True -> Ok(string.contains(text, "size: box.default_size()"))
+          False -> Error(Nil)
+        }
+      }
+      _ -> Error(Nil)
+    }
+  }
+  let state = server()
+  let #(state, _) =
+    change(state, "didOpen", box, "<script args=\"size: Int\"></script>")
+  let #(state, actions) =
+    change(state, "didOpen", file, "<script>import ui/box</script><box.view />")
+  assert sent(actions) == [False]
+  let #(state, actions) =
+    change(state, "didChange", box, "<script args=\"size: Int = 1\"></script>")
+  assert sent(actions) == [True]
+  // The arguments did not change.
+  let #(_, actions) =
+    change(state, "didChange", box, "<script args=\"size: Int = 1\"></script>a")
+  assert sent(actions) == []
+}
