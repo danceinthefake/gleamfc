@@ -9,8 +9,8 @@ import gleamfc/hydration
 import gleamfc/sfc
 import gleamfc/sourcemap
 import gleamfc/template.{
-  Call, Case, Code, Each, Element, Event, Expression, Flag, If, Literal, RawText,
-  Render, Slot, Spread, Text, Value,
+  Call, Case, Code, Debounce, Each, Element, Event, Expression, Flag, If, Let,
+  Literal, PreventDefault, RawText, Render, Slot, Spread, Text, Value,
 }
 import gleamfc/text
 import gleeunit
@@ -144,7 +144,7 @@ pub fn elements_and_attributes_test() {
           Value("class", [Literal("a "), Code("b")]),
           Value("id", [Code("c")]),
           Flag("hidden"),
-          Event("click", "Go"),
+          Event("click", [], "Go"),
           Spread("attribute.value(v)"),
         ],
         [Element("br", [], [])],
@@ -189,7 +189,7 @@ pub fn if_chain_test() {
 }
 
 pub fn each_with_index_test() {
-  let assert Ok([Each(items, pattern, index, None, body)]) =
+  let assert Ok([Each(items, pattern, index, None, body, [])]) =
     parse("{#each list.take(xs, 3) as x, i} <li>{x}</li> {/each}")
   assert items == "list.take(xs, 3)"
   assert pattern == "x"
@@ -198,19 +198,19 @@ pub fn each_with_index_test() {
 }
 
 pub fn each_with_tuple_pattern_test() {
-  let assert Ok([Each(_, pattern, index, None, _)]) =
+  let assert Ok([Each(_, pattern, index, None, _, _)]) =
     parse("{#each pairs as #(a, b)}{a}{/each}")
   assert pattern == "#(a, b)"
   assert index == None
 }
 
 pub fn each_with_key_test() {
-  let assert Ok([Each(_, pattern, index, key, _)]) =
+  let assert Ok([Each(_, pattern, index, key, _, _)]) =
     parse("{#each todos as todo, i (todo.id)}{todo.title}{/each}")
   assert pattern == "todo"
   assert index == Some("i")
   assert key == Some("todo.id")
-  let assert Ok([Each(_, pattern, None, key, _)]) =
+  let assert Ok([Each(_, pattern, None, key, _, _)]) =
     parse("{#each pairs as #(id, name) (int.to_string(id))}{name}{/each}")
   assert pattern == "#(id, name)"
   assert key == Some("int.to_string(id)")
@@ -817,7 +817,7 @@ pub fn comments_in_expressions_test() {
 pub fn block_tags_can_have_line_breaks_test() {
   let assert Ok([If([#("a", _), #("b", _)], _)]) =
     parse("{#if\n  a}1{:else\n if\n b}2{/if}")
-  let assert Ok([Each("xs", "x", Some("i"), Some("k"), _)]) =
+  let assert Ok([Each("xs", "x", Some("i"), Some("k"), _, _)]) =
     parse("{#each xs\n  as x, i\n  (k)}1{/each}")
 }
 
@@ -1031,4 +1031,117 @@ pub fn source_map_finds_argument_names_test() {
 pub fn attribute_expression_can_start_with_a_comment_test() {
   assert message_of("<p title={// note\n a}></p>") == ""
   assert string.contains(message_of("<p title={/slot}></p>"), "control block")
+}
+
+// EVENT MODIFIERS -------------------------------------------------------------
+
+pub fn event_modifiers_test() {
+  let markup = "<a on:click.prevent_default={Go} on:x.debounce(300)={d}></a>"
+  assert template.parse(markup, 1, 1)
+    == Ok([
+      Element(
+        "a",
+        [
+          Event("click", [PreventDefault], "Go"),
+          Event("x", [Debounce(300)], "d"),
+        ],
+        [],
+      ),
+    ])
+  let module =
+    module_of(
+      "<i on:click.stop_propagation.throttle(50)={Go} on:x.debounce(1)={d} />",
+    )
+  assert string.contains(
+    module,
+    "gleamfc_event.throttle(gleamfc_event.stop_propagation(gleamfc_event.on_click(Go)), 50)",
+  )
+  assert string.contains(
+    module,
+    "gleamfc_event.debounce(gleamfc_event.on(\"x\", d), 1)",
+  )
+}
+
+pub fn wrong_event_modifiers_are_errors_test() {
+  let bad = fn(name) {
+    let message = message_of("<a on:click." <> name <> "={Go}></a>")
+    assert string.starts_with(message, "Unknown event modifier: ")
+  }
+  bad("prevent")
+  bad("debounce")
+  bad("debounce()")
+  bad("debounce(a)")
+  bad("debounce(-1)")
+  bad("debounce(10")
+  bad("")
+}
+
+// EMPTY LISTS -----------------------------------------------------------------
+
+pub fn each_with_else_test() {
+  let assert Ok([Each("xs", "x", None, None, body, otherwise)]) =
+    template.parse("{#each xs as x}<b />{:else} none {/each}", 1, 1)
+  assert body == [Element("b", [], [])]
+  assert otherwise == [Text(" none ")]
+  let module = module_of("{#each xs as x (x)}<b />{:else}<i />{/each}")
+  assert string.contains(module, "case gleamfc_list.map(xs, fn(x) {")
+  assert string.contains(module, "[] -> gleamfc_element.element(\"i\"")
+  assert string.contains(
+    module,
+    "gleamfc_items -> gleamfc_keyed.fragment(gleamfc_items)",
+  )
+  assert string.contains(
+    message_of("{#each xs as x}{:else if a}{/each}"),
+    "Expected {:else} or {/each}",
+  )
+  assert string.contains(
+    message_of("{#each xs as x}{:else}{:else}{/each}"),
+    "Expected {/each}",
+  )
+}
+
+// LET -------------------------------------------------------------------------
+
+pub fn let_binds_a_name_for_its_siblings_test() {
+  assert template.parse("<p>\n{@let a = b}\n{@let #(c, d) = a} {c}</p>", 1, 1)
+    == Ok([
+      Element("p", [], [Let("a = b"), Let("#(c, d) = a"), Expression("c")]),
+    ])
+  let module = module_of("<p>{@let a = b}{a}</p>")
+  assert string.contains(module, "{\nlet a = b\n[gleamfc_element.text(a)]\n}")
+}
+
+pub fn let_at_the_root_and_in_blocks_test() {
+  assert string.contains(
+    module_of("{@let a = b}<p />"),
+    "pub fn view() {\nlet a = b\ngleamfc_element.element(\"p\"",
+  )
+  assert string.contains(
+    module_of("{#each xs as x}{@let y = x}{y}{/each}"),
+    "fn(x) {\nlet y = x\ngleamfc_element.text(y)\n}",
+  )
+  assert string.contains(
+    module_of("{#if a}{@let b = c}{/if}"),
+    "True -> {\nlet b = c\ngleamfc_element.fragment([])\n}",
+  )
+}
+
+pub fn wrong_let_is_an_error_test() {
+  let bad = fn(markup, part) {
+    assert string.contains(message_of(markup), part)
+  }
+  bad("{@let a}", "Expected {@let name = value}")
+  bad("{@let a == b}", "Expected {@let name = value}")
+  bad("<p>a{@let b = c}</p>", "Put {@let} before all other content")
+  bad("<a.view>{@let b = c}</a.view>", "directly in a component call")
+  bad("{@letter}", "Unknown tag")
+  let assert Error(diagnostic) =
+    sfc.parse("<p />\n<style></style>\n{@let a = b}")
+  assert diagnostic.line == 3
+  let assert Ok(_) = sfc.parse("<!-- a -->\n<style></style>\n{@let a = b}\n{a}")
+}
+
+pub fn let_does_not_add_a_line_to_pre_test() {
+  let assert Ok([Element("pre", [], [Let("a = b"), Text("  c")])]) =
+    template.parse("<pre>\n{@let a = b}\n  c</pre>", 1, 1)
 }

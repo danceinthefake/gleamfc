@@ -12,6 +12,7 @@ pub fn view(
   row row: fn(item, Int) -> Element(msg),
   children children: List(Element(msg)),
 ) {
+  let shown = list.take(items, 5)
   element.element(
     "section",
     [
@@ -24,7 +25,7 @@ pub fn view(
         [gleamfc_attribute.class("gleamfc-components-panel")],
         [title],
       ),
-      case items == [] {
+      case shown == [] {
         True -> element.fragment(children)
         False ->
           element.element(
@@ -32,7 +33,7 @@ pub fn view(
             [gleamfc_attribute.class("gleamfc-components-panel")],
             [
               element.fragment(
-                list.index_map(list.take(items, 5), fn(item, index) {
+                list.index_map(shown, fn(item, index) {
                   element.element(
                     "li",
                     [gleamfc_attribute.class("gleamfc-components-panel")],

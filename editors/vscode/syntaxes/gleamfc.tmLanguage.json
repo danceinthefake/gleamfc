@@ -181,11 +181,12 @@
       "patterns": [
         { "include": "#expression" },
         {
-          "match": "\\b(on|class)(:)([A-Za-z][A-Za-z0-9_-]*)",
+          "match": "\\b(on|class)(:)([A-Za-z][A-Za-z0-9_-]*)((?:\\.[a-z_]+(?:\\([0-9]*\\))?)*)",
           "captures": {
             "1": { "name": "keyword.control.directive.gleamfc" },
             "2": { "name": "punctuation.separator.directive.gleamfc" },
-            "3": { "name": "entity.other.attribute-name.event.gleamfc" }
+            "3": { "name": "entity.other.attribute-name.event.gleamfc" },
+            "4": { "name": "storage.modifier.event.gleamfc" }
           }
         },
         { "match": "[^\\s\"'<>/={}]+", "name": "entity.other.attribute-name.html.gleamfc" },
@@ -220,7 +221,7 @@
     "render-tag": {
       "name": "meta.render.gleamfc",
       "contentName": "meta.embedded.expression.gleam source.gleam",
-      "begin": "(\\{)(@render)\\b",
+      "begin": "(\\{)(@render|@let)\\b",
       "beginCaptures": {
         "1": { "name": "punctuation.section.embedded.begin.gleamfc" },
         "2": { "name": "keyword.control.render.gleamfc" }

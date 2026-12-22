@@ -172,6 +172,22 @@ The compiler changes these event names to the related function of the `lustre/ev
 | `submit` | `on_submit` | `fn(List(#(String, String))) -> msg` |
 | Other names | `on(name, handler)` | `Decoder(msg)` |
 
+An event name can have modifiers. Each modifier starts with a dot:
+
+```html
+<a href="/next" on:click.prevent_default={Next}>Next</a>
+<input on:input.debounce(300)={Search} />
+```
+
+| Modifier | Effect | Generated Gleam |
+| --- | --- | --- |
+| `.prevent_default` | The browser does not do its default action. | `event.prevent_default(...)` |
+| `.stop_propagation` | The parent elements do not get the event. | `event.stop_propagation(...)` |
+| `.debounce(300)` | The app gets the last event of a burst, 300 milliseconds after it. | `event.debounce(..., 300)` |
+| `.throttle(300)` | The app gets a maximum of one event in 300 milliseconds. | `event.throttle(..., 300)` |
+
+The time is a whole number in the markup, not an expression. `on:submit` always prevents the default action. If the name of a custom event has a dot, or if the time is an expression, write the event as a spread, for example `{event.on("a.b", decoder)}`.
+
 <a id="spec-template-text"></a>
 ### Text and expressions
 
@@ -180,6 +196,7 @@ The compiler changes these event names to the related function of the `lustre/ev
 | `Hello` | Static text | `element.text("Hello")` |
 | `{name}` | Gleam expression of type `String` | `element.text(name)` |
 | `{@render child}` | Gleam expression of type `Element(msg)` | `child` |
+| `{@let name = value}` | A name for a value. See [Names for values](#spec-template-let). | `let name = value` |
 | `<!-- note -->` | Comment | (nothing) |
 
 The compiler finds the end of an expression by counting braces. It ignores braces in Gleam strings and in Gleam comments. A comment ends at the end of its line, so put the closing brace on a new line.
@@ -196,6 +213,25 @@ To keep a space that rule 2 removes, write `{" "}`.
 The compiler joins each run of static text and `{expr}` into one text node. For example, `Count: {n}` becomes `element.text("Count: " <> { n })`. An HTML parser also makes one text node from adjacent text. Thus, hydration finds the same nodes in the server HTML.
 
 The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character references of HTML 4, for example `&amp;`, `&nbsp;`, and `&copy;`. Another name is an error. To write a literal brace, use `{"{"}` or `{"}"}`.
+
+<a id="spec-template-let"></a>
+### Names for values
+
+`{@let}` gives a name to a value that the markup uses more than once.
+
+```html
+{#each model.lines as line}
+  {@let total = int.to_string(line.price * line.count)}
+  <li title={total}>{line.name}: {total}</li>
+{/each}
+```
+
+1. The tag is a Gleam `let` without the word `let`. Thus, a pattern and a type are permitted, for example `{@let #(x, y): Point = place}`.
+2. The name is valid in the element, the branch, or the slot that contains the tag. At the top level, it is valid in all of the markup.
+3. Put the tag before all other content of that element or block. More than one tag is permitted, and a tag can use the names of the tags before it.
+4. The tag is an error directly in a component call. Put it in a slot or in the element around the call.
+5. The compiler removes the white space after the tag. In `<pre>` and `<textarea>`, it removes only one line break.
+6. The tag adds no node to the page.
 
 <a id="spec-template-blocks"></a>
 ### Control blocks
@@ -229,6 +265,7 @@ The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character refe
 | `{#if c}A{/if}` | `case c { True -> A False -> element.fragment([]) }` |
 | `{#each xs as x}A{/each}` | `element.fragment(list.map(xs, fn(x) { A }))` |
 | `{#each xs as x, i}A{/each}` | `element.fragment(list.index_map(xs, fn(x, i) { A }))` |
+| `{#each xs as x}A{:else}B{/each}` | `case list.map(xs, fn(x) { A }) { [] -> B items -> element.fragment(items) }` |
 | `{#each xs as x (k)}A{/each}` | `keyed.fragment(list.map(xs, fn(x) { #(k, A) }))` |
 | `{#case v}{:is P}A{/case}` | `case v { P -> A }` |
 
@@ -242,7 +279,8 @@ The compiler does not use `element.none()` for an empty branch. On a server, `no
 4. A key (a value that identifies one item of a list) is optional. Write it in parentheses at the end of the `{#each}` header, after a space. The key must be a `String`, and each item must have a different key. With a key, Lustre moves the element of an item when the order changes. Without a key, Lustre compares the items by position. Thus, a component with local state in a list that changes order must have a key.
 5. A `{:is}` clause can have a guard, for example `{:is Some(n) if n > 0}`.
 6. In a `{#case}` block, only white space is permitted before the first `{:is}` clause.
-7. If a branch starts or ends with a text node that is only one space, the compiler removes that text node.
+7. The `{:else}` branch of an `{#each}` block shows if the list is empty. The compiler reads the list only once.
+8. If a branch starts or ends with a text node that is only one space, the compiler removes that text node.
 
 <a id="spec-template-components"></a>
 ### Component calls

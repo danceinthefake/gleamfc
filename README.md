@@ -118,11 +118,14 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `<a href={url}>`, `<a class="x {y}">` | Dynamic attributes. |
 | `disabled={busy}`, `class:active={on}` | Boolean attributes and conditional classes. |
 | `on:click={Msg}`, `on:input={Changed}` | Lustre event handlers. |
+| `on:input.debounce(300)={Search}` | Event modifiers: `prevent_default`, `stop_propagation`, `debounce(ms)`, and `throttle(ms)`. |
 | `<input {attribute.value(text)} />` | Spread one Lustre `Attribute`. |
 | `{#if c}...{:else if d}...{:else}...{/if}` | Conditions. |
 | `{#each items as item, index}...{/each}` | Lists. |
+| `{#each items as item}...{:else}...{/each}` | A list, with markup for an empty list. |
 | `{#each items as item (item.id)}...{/each}` | Keyed lists. Use a key if the items can change order. |
 | `{#case value}{:is Some(x)}...{:is None}...{/case}` | Gleam pattern matching. |
+| `{@let total = price * count}` | A name for a value in the markup. |
 | `{@render element}` | Insert an `Element`. |
 | `<button.view label="Add" />` | Call another component. |
 | `<panel.view>{#slot title}...{/slot}</panel.view>` | Give a component more than one piece of markup. |

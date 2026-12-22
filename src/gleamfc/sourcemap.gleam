@@ -16,7 +16,7 @@ import gleam/string
 import gleamfc/codegen
 import gleamfc/template.{
   type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Each, Element,
-  Event, Expression, Flag, If, Literal, RawText, Render, Slot, Spread, Text,
+  Event, Expression, Flag, If, Let, Literal, RawText, Render, Slot, Spread, Text,
   Value,
 }
 import gleamfc/text
@@ -159,6 +159,7 @@ fn node_fragments(node: Node) -> List(Fragment) {
   case node {
     Text(_) -> []
     Expression(code) -> [Fragment("{", code, "}")]
+    Let(code) -> [Fragment("{@let", code, "}")]
     Render(code) -> [Fragment("{@render", code, "}")]
     RawText(attributes:, ..) -> list.flat_map(attributes, attribute_fragments)
     Element(attributes:, children:, ..) ->
@@ -202,7 +203,7 @@ fn node_fragments(node: Node) -> List(Fragment) {
       })
       |> list.flatten
       |> list.append(list.flat_map(otherwise, node_fragments))
-    Each(items:, pattern:, index:, key:, body:) -> {
+    Each(items:, pattern:, index:, key:, body:, otherwise:) -> {
       // For a pattern that is not a name, the generated code has the index
       // before the pattern. The map then has no position for the index.
       let index = case index, text.is_name(pattern) {
@@ -218,6 +219,7 @@ fn node_fragments(node: Node) -> List(Fragment) {
         index,
         key,
         list.flat_map(body, node_fragments),
+        list.flat_map(otherwise, node_fragments),
       ])
     }
     Case(subject:, clauses:) -> [

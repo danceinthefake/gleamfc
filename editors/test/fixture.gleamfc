@@ -14,6 +14,10 @@ pub fn brace() -> String {
   <panel.view>
     {#slot row as entry, position}<em>{entry.name}</em>{/slot}
   </panel.view>
+  <form>
+    {@let limit: Int = 41}
+    <input on:input.stop_propagation.debounce(300)={Typed} />
+  </form>
   <p class:active={is_on} title={#("a", 41).0}>tuple</p>
   <Wrong />
   {case draft { "" -> "none" _ -> draft } |> show} rest

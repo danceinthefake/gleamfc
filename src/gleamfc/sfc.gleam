@@ -33,7 +33,7 @@ pub fn parse(source: String) -> Result(Component, Diagnostic) {
 }
 
 fn file(cur: Cursor, found: Component) -> Result(Component, Diagnostic) {
-  use #(nodes, rest) <- result.try(template.segment(cur))
+  use #(nodes, rest) <- result.try(template.segment(cur, after: found.markup))
   let found = Component(..found, markup: list.append(found.markup, nodes))
   case cursor.is_end(rest) {
     True -> Ok(found)

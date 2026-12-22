@@ -7,13 +7,14 @@ import gleam/list
 import lustre/element.{type Element}
 </script>
 
+{@let shown = list.take(items, 5)}
 <section class="panel">
   <header>{@render title}</header>
-  {#if items == []}
+  {#if shown == []}
     {@render element.fragment(children)}
   {:else}
     <ol>
-      {#each list.take(items, 5) as item, index}
+      {#each shown as item, index}
         <li>{@render row(item, index + 1)}</li>
       {/each}
     </ol>

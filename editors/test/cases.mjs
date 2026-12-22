@@ -59,6 +59,12 @@ export const cases = [
   ["{#slot", "#slot", "keyword.control.block.gleamfc", "gleamfcKeyword"],
   ["{#slot", "as", "keyword.control.gleam", "gleamKeyword"],
   ["{#slot", "/slot", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{@let", "@let", "keyword.control.render.gleamfc", "gleamfcKeyword"],
+  ["{@let", "41", "constant.numeric.decimal.gleam", "gleamNumber"],
+  ["<input on:input", "input.", "entity.other.attribute-name.event.gleamfc", "gleamfcEvent"],
+  ["<input on:input", "stop_propagation", "storage.modifier.event.gleamfc", "gleamfcEvent"],
+  ["<input on:input", "300", "storage.modifier.event.gleamfc", "gleamfcEvent"],
+  ["<input on:input", "Typed", "entity.name.type.gleam", "gleamIdentifier"],
   ["{@render", "@render", "keyword.control.render.gleamfc", "gleamfcKeyword"],
 
   // Nested raw text elements: CSS and JavaScript, not Gleam.

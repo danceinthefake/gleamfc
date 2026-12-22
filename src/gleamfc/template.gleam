@@ -30,19 +30,24 @@ pub type Node {
   /// `{#if}` with its `{:else if}` branches and the `{:else}` children.
   If(branches: List(#(String, List(Node))), otherwise: List(Node))
   /// `{#each items as pattern, index (key)}`. The index and the key are
-  /// optional. A key makes a keyed list.
+  /// optional. A key makes a keyed list. `otherwise` has the `{:else}`
+  /// children, for an empty list.
   Each(
     items: String,
     pattern: String,
     index: Option(String),
     key: Option(String),
     body: List(Node),
+    otherwise: List(Node),
   )
   /// `{#case subject}` with its `{:is pattern}` clauses.
   Case(subject: String, clauses: List(#(String, List(Node))))
   /// `{#slot name as parameter, parameter}`: markup for one argument of a
   /// component call. It is only in the children of a `Call`.
   Slot(name: String, parameters: List(String), body: List(Node))
+  /// `{@let pattern = expression}`: the text after `let`. Only text that is
+  /// white space can be before it in its list of nodes.
+  Let(String)
 }
 
 pub type Attribute {
@@ -50,12 +55,20 @@ pub type Attribute {
   Value(name: String, parts: List(Part))
   /// A boolean attribute with no value, for example `disabled`.
   Flag(name: String)
-  /// `on:name={handler}`.
-  Event(name: String, handler: String)
+  /// `on:name={handler}` or `on:name.modifier={handler}`.
+  Event(name: String, modifiers: List(Modifier), handler: String)
   /// `class:name={condition}`: the class is present if the condition is True.
   ClassIf(name: String, condition: String)
   /// `{expression}` in a tag: one Lustre `Attribute`.
   Spread(String)
+}
+
+/// A change to an event handler. The time is in milliseconds.
+pub type Modifier {
+  PreventDefault
+  StopPropagation
+  Debounce(delay: Int)
+  Throttle(delay: Int)
 }
 
 pub type Part {
@@ -72,10 +85,13 @@ type Context {
     parents: nesting.Parents,
     /// True directly in a component call. Only there, a `{#slot}` is permitted.
     in_call: Bool,
+    /// True for top-level markup that comes after other markup and a block.
+    continues: Bool,
   )
 }
 
-const root = Context(preserve: False, parents: [], in_call: False)
+const root =
+  Context(preserve: False, parents: [], in_call: False, continues: False)
 
 /// Parses template text that has no top-level blocks. `line` and `column`
 /// give the position of the text in the component file.
@@ -92,9 +108,14 @@ pub fn parse(
 
 /// Parses top-level markup of a component file. It stops at the end of the
 /// input or at a top-level `<script>` or `<style>` block, which the cursor
-/// stays on. A text node of one space at either edge is removed.
-pub fn segment(cur: Cursor) -> Result(#(List(Node), Cursor), Diagnostic) {
-  use #(nodes, rest) <- result.try(nodes_loop(cur, root, True, []))
+/// stays on. A text node of one space at either edge is removed. `after` has
+/// the markup that comes before this part of the file.
+pub fn segment(
+  cur: Cursor,
+  after after: List(Node),
+) -> Result(#(List(Node), Cursor), Diagnostic) {
+  let context = Context(..root, continues: has_content(after))
+  use #(nodes, rest) <- result.try(nodes_loop(cur, context, True, []))
   use Nil <- result.map(case is_block_start(rest) {
     True -> Ok(Nil)
     False -> check_end(rest)
@@ -169,7 +190,11 @@ fn nodes_loop(
         True -> comment(cur) |> result.map(fn(rest) { #(None, rest) })
         False -> element(cur, context) |> result.map(some_node)
       }
-    Ok("{") -> brace(cur, context) |> result.map(some_node)
+    Ok("{") ->
+      case tag_word(cur, "{@") {
+        "let" -> let_tag(cur, context, found) |> result.map(some_node)
+        _ -> brace(cur, context) |> result.map(some_node)
+      }
     _ -> static_text(cur, context)
   }
   use #(node, rest) <- result.try(parsed)
@@ -201,6 +226,25 @@ fn trim_space_nodes(children: List(Node)) -> List(Node) {
   |> list.reverse
   |> list.drop_while(is_space_node)
   |> list.reverse
+}
+
+/// True if the nodes have more than white space and `{@let}` tags.
+fn has_content(nodes: List(Node)) -> Bool {
+  list.any(nodes, fn(node) { !is_blank(node) && !is_let(node) })
+}
+
+fn is_blank(node: Node) -> Bool {
+  case node {
+    Text(content) -> string.trim(content) == ""
+    _ -> False
+  }
+}
+
+fn is_let(node: Node) -> Bool {
+  case node {
+    Let(_) -> True
+    _ -> False
+  }
 }
 
 fn some_node(pair: #(Node, Cursor)) -> #(Option(Node), Cursor) {
@@ -340,7 +384,9 @@ fn element(
         False -> nesting.inside(tag, context.parents)
       }
       let preserve = context.preserve || is_pre
-      children(start, tag, rest, Context(preserve:, parents:, in_call: is_call))
+      let context =
+        Context(preserve:, parents:, in_call: is_call, continues: False)
+      children(start, tag, rest, context)
     }
   })
   case is_call {
@@ -382,12 +428,6 @@ fn call_children(
         }
       }),
     )
-  let is_blank = fn(node) {
-    case node {
-      Text(content) -> string.trim(content) == ""
-      _ -> False
-    }
-  }
   let duplicate =
     list.find(names, fn(name) { list.count(names, fn(n) { n == name }) > 1 })
   case slots, string.ends_with(tag, ".element"), duplicate {
@@ -562,7 +602,7 @@ fn attribute(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
   })
   use attribute <- result.map(case name, parts {
     "on:" <> event, Some([Code(handler)]) if event != "" ->
-      Ok(Event(event, handler))
+      event_attribute(cur, event, handler)
     "on:" <> _, _ ->
       Error(cursor.error(
         cur,
@@ -579,6 +619,53 @@ fn attribute(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
     _, None -> Ok(Flag(name))
   })
   #(attribute, rest)
+}
+
+/// Splits the modifiers from an event name, as in `input.debounce(300)`.
+fn event_attribute(
+  cur: Cursor,
+  name: String,
+  handler: String,
+) -> Result(Attribute, Diagnostic) {
+  let #(name, words) = case string.split(name, ".") {
+    [name, ..words] -> #(name, words)
+    [] -> #(name, [])
+  }
+  use modifiers <- result.map(
+    list.try_map(words, fn(word) {
+      result.replace_error(
+        modifier(word),
+        cursor.error(
+          cur,
+          "Unknown event modifier: "
+            <> word
+            <> ". Use prevent_default, stop_propagation, debounce(300), or throttle(300). The number is the time in milliseconds.",
+        ),
+      )
+    }),
+  )
+  Event(name, modifiers, handler)
+}
+
+fn modifier(word: String) -> Result(Modifier, Nil) {
+  case word {
+    "prevent_default" -> Ok(PreventDefault)
+    "stop_propagation" -> Ok(StopPropagation)
+    "debounce(" <> rest -> milliseconds(rest) |> result.map(Debounce)
+    "throttle(" <> rest -> milliseconds(rest) |> result.map(Throttle)
+    _ -> Error(Nil)
+  }
+}
+
+/// Reads the number in `300)`.
+fn milliseconds(text: String) -> Result(Int, Nil) {
+  let number = string.drop_end(text, 1)
+  use <- bool.guard(text != number <> ")", Error(Nil))
+  use delay <- result.try(int.parse(number))
+  case delay >= 0 {
+    True -> Ok(delay)
+    False -> Error(Nil)
+  }
 }
 
 /// Reads `{code}` in a tag. A control block is not permitted there.
@@ -685,7 +772,8 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     cursor.starts_with(cur, "{@")
     || cursor.starts_with(cur, "{#")
     && !cursor.starts_with(cur, "{#(")
-  let #(word, _) = cursor.take_while(cursor.skip(cur, "{#"), is_tag_char)
+  let word = tag_word(cur, "{#")
+  let at_word = tag_word(cur, "{@")
   case is_tag, cursor.starts_with(cur, "{#"), word {
     True, True, "if" -> if_block(cur, context)
     True, True, "each" -> each_block(cur, context)
@@ -696,16 +784,63 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
         cur,
         "Unknown block. Use {#if}, {#each}, {#case}, or {#slot}.",
       ))
-    True, False, "render" -> {
+    True, False, _ if at_word == "render" -> {
       use #(code, rest) <- result.map(tagged_expression(cur, "{@render"))
       #(Render(code), rest)
     }
     True, False, _ ->
-      Error(cursor.error(cur, "Unknown tag. Use {@render element}."))
+      Error(cursor.error(
+        cur,
+        "Unknown tag. Use {@render element} or {@let name = value}.",
+      ))
     False, _, _ -> {
       use Nil <- result.try(check_text(cur, context))
       use #(code, rest) <- result.map(expression(cur))
       #(Expression(code), rest)
+    }
+  }
+}
+
+/// The word after `prefix`, for example `if` in `{#if a}`. It is empty if the
+/// cursor is not on the prefix.
+fn tag_word(cur: Cursor, prefix: String) -> String {
+  case cursor.starts_with(cur, prefix) {
+    True -> cursor.take_while(cursor.skip(cur, prefix), is_tag_char).0
+    False -> ""
+  }
+}
+
+/// Reads `{@let pattern = expression}`. `found` has the nodes before it.
+fn let_tag(
+  cur: Cursor,
+  context: Context,
+  found: List(Node),
+) -> Result(#(Node, Cursor), Diagnostic) {
+  let error = fn(message) { Error(cursor.error(cur, message)) }
+  use #(code, rest) <- result.try(tagged_expression(cur, "{@let"))
+  let is_binding = case text.split_top_level(code, "=") {
+    [pattern, value, ..] ->
+      string.trim(pattern) != "" && string.trim(value) != ""
+    _ -> False
+  }
+  case is_binding, context.in_call, context.continues || has_content(found) {
+    False, _, _ -> error("Expected {@let name = value}.")
+    _, True, _ ->
+      error(
+        "A {@let} is not permitted directly in a component call. Put it in a {#slot} or in the element around the call.",
+      )
+    _, _, True ->
+      error(
+        "Put {@let} before all other content of its element or block. The name is valid only there.",
+      )
+    True, False, False -> {
+      // The white space after the tag is not text of the view.
+      let rest = case context.preserve, cursor.peek(rest) {
+        False, _ -> cursor.skip_space(rest)
+        True, Ok("\n") -> cursor.advance(rest)
+        True, _ -> rest
+      }
+      Ok(#(Let(code), rest))
     }
   }
 }
@@ -836,8 +971,19 @@ fn each_block(
     _ -> #(binding, None)
   }
   use #(body, rest) <- result.try(branch(rest, context))
-  use rest <- result.map(expect_end(start, rest, "each"))
-  #(Each(string.trim(items), string.trim(pattern), index, key, body), rest)
+  use #(stop, after) <- result.try(closer(rest))
+  use #(otherwise, rest) <- result.try(case stop {
+    Else -> {
+      use #(otherwise, rest) <- result.try(branch(after, context))
+      use rest <- result.map(expect_end(start, rest, "each"))
+      #(otherwise, rest)
+    }
+    End("each") -> Ok(#([], after))
+    _ -> Error(block_error(start, rest, "{:else} or {/each}", "each"))
+  })
+  let items = string.trim(items)
+  let pattern = string.trim(pattern)
+  Ok(#(Each(items:, pattern:, index:, key:, body:, otherwise:), rest))
 }
 
 /// Splits the key from the end of an `{#each}` binding, as in

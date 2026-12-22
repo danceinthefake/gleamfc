@@ -1,12 +1,14 @@
 //// The code generator. It writes the Gleam module for a component: the
 //// header, the imports, the script, and the view function.
 
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleamfc/template.{
-  type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Each, Element,
-  Event, Expression, Flag, If, Literal, RawText, Render, Slot, Spread, Text,
+  type Attribute, type Modifier, type Node, type Part, Call, Case, ClassIf, Code,
+  Debounce, Each, Element, Event, Expression, Flag, If, Let, Literal,
+  PreventDefault, RawText, Render, Slot, Spread, StopPropagation, Text, Throttle,
   Value,
 }
 import gleamfc/text
@@ -218,8 +220,9 @@ fn view_function(
   aliases: Aliases,
   scope_class: Option(String),
 ) -> String {
-  let body = group(view.nodes, aliases, scope_class)
-  "pub fn view(" <> parameters(view.args) <> ") {\n" <> body <> "\n}"
+  let empty = aliases.element <> ".none()"
+  let body = group(view.nodes, empty, aliases, scope_class)
+  "pub fn view(" <> parameters(view.args) <> ") " <> braces(view.nodes, body)
 }
 
 /// Adds a label to each parameter that has only a name.
@@ -244,11 +247,17 @@ pub fn parameters(args: String) -> String {
   |> string.join(", ")
 }
 
-/// Generates one expression for a list of nodes.
-/// Generates the root expression of the view.
-fn group(nodes: List(Node), aliases: Aliases, scope: Option(String)) -> String {
+/// Generates one expression for a list of nodes. `empty` is the code for a
+/// list with no nodes.
+fn group(
+  nodes: List(Node),
+  empty: String,
+  aliases: Aliases,
+  scope: Option(String),
+) -> String {
+  use nodes <- with_bindings(nodes)
   case merge_text(nodes) {
-    [] -> aliases.element <> ".none()"
+    [] -> empty
     [node] -> generate_node(node, aliases, scope)
     nodes ->
       aliases.element <> ".fragment(" <> node_list(nodes, aliases, scope) <> ")"
@@ -265,9 +274,43 @@ fn branch_group(
   aliases: Aliases,
   scope: Option(String),
 ) -> String {
-  case nodes {
-    [] -> aliases.element <> ".fragment([])"
-    _ -> group(nodes, aliases, scope)
+  group(nodes, aliases.element <> ".fragment([])", aliases, scope)
+}
+
+/// The code of a list of nodes as the body of a function. With a `{@let}`,
+/// the code is a block, so it has its braces.
+fn braces(nodes: List(Node), code: String) -> String {
+  let is_block =
+    list.any(nodes, fn(node) {
+      case node {
+        Let(_) -> True
+        _ -> False
+      }
+    })
+  case is_block {
+    True -> code
+    False -> "{\n" <> code <> "\n}"
+  }
+}
+
+/// Generates the code of the nodes after the `{@let}` bindings of a list. If
+/// it has bindings, the result is a Gleam block. The parser permits only
+/// white space before a binding, so all other nodes can use the names.
+fn with_bindings(
+  nodes: List(Node),
+  generate: fn(List(Node)) -> String,
+) -> String {
+  let #(bindings, others) =
+    list.fold(nodes, #([], []), fn(found, node) {
+      case node {
+        Let(code) -> #(["let " <> code, ..found.0], found.1)
+        _ -> #(found.0, [node, ..found.1])
+      }
+    })
+  let code = generate(list.reverse(others))
+  case bindings {
+    [] -> code
+    _ -> "{\n" <> string.join(list.reverse([code, ..bindings]), "\n") <> "\n}"
   }
 }
 
@@ -276,6 +319,7 @@ fn node_list(
   aliases: Aliases,
   scope: Option(String),
 ) -> String {
+  use nodes <- with_bindings(nodes)
   let items = list.map(merge_text(nodes), generate_node(_, aliases, scope))
   "[" <> string.join(items, ", ") <> "]"
 }
@@ -368,8 +412,8 @@ fn generate_node(
         False -> labeled_call(function, attributes, children, aliases, scope)
       }
     If(branches:, otherwise:) -> if_chain(branches, otherwise, aliases, scope)
-    Each(items:, pattern:, index:, key:, body:) -> {
-      let body = branch_group(body, aliases, scope)
+    Each(items:, pattern:, index:, key:, body: nodes, otherwise:) -> {
+      let body = branch_group(nodes, aliases, scope)
       let #(fragment, body) = case key {
         None -> #(aliases.element, body)
         Some(key) -> #(aliases.keyed, "#(" <> key <> ", " <> body <> ")")
@@ -385,18 +429,32 @@ fn generate_node(
         None -> #("map", parameter)
         Some(index) -> #("index_map", parameter <> ", " <> index)
       }
-      fragment
-      <> ".fragment("
-      <> aliases.list
-      <> "."
-      <> mapper
-      <> "("
-      <> items
-      <> ", fn("
-      <> parameters
-      <> ") {\n"
-      <> body
-      <> "\n}))"
+      let function = case key, text.is_name(pattern) {
+        None, True -> braces(nodes, body)
+        _, _ -> braces([], body)
+      }
+      let elements =
+        aliases.list
+        <> "."
+        <> mapper
+        <> "("
+        <> items
+        <> ", fn("
+        <> parameters
+        <> ") "
+        <> function
+        <> ")"
+      case otherwise {
+        [] -> fragment <> ".fragment(" <> elements <> ")"
+        _ ->
+          "case "
+          <> elements
+          <> " {\n[] -> "
+          <> branch_group(otherwise, aliases, scope)
+          <> "\ngleamfc_items -> "
+          <> fragment
+          <> ".fragment(gleamfc_items)\n}"
+      }
     }
     Case(subject:, clauses:) -> {
       let clauses =
@@ -405,8 +463,8 @@ fn generate_node(
         })
       "case " <> subject <> " {\n" <> string.join(clauses, "\n") <> "\n}"
     }
-    // The parser permits a slot only in a call, and `labeled_call` takes it.
-    Slot(body:, ..) -> branch_group(body, aliases, scope)
+    // `labeled_call` and `with_bindings` take these nodes out of each list.
+    Slot(..) | Let(_) -> ""
   }
 }
 
@@ -468,17 +526,16 @@ fn labeled_call(
   let #(slots, children) = split_slots(children)
   let slots =
     list.map(slots, fn(slot) {
-      let #(name, parameters, body) = slot
-      let body = branch_group(body, aliases, scope)
+      let #(name, parameters, nodes) = slot
+      let body = branch_group(nodes, aliases, scope)
       case parameters {
         [] -> name <> ": " <> body
         _ ->
           name
           <> ": fn("
           <> string.join(parameters, ", ")
-          <> ") {\n"
-          <> body
-          <> "\n}"
+          <> ") "
+          <> braces(nodes, body)
       }
     })
   let arguments =
@@ -594,8 +651,8 @@ fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
     Flag(name:) ->
       aliases.attribute <> ".attribute(" <> text.gleam_string(name) <> ", \"\")"
     Spread(code) -> argument(code)
-    Event(name:, handler:) ->
-      case event_function(name) {
+    Event(name:, modifiers:, handler:) -> {
+      let event = case event_function(name) {
         Ok(function) ->
           aliases.event <> "." <> function <> "(" <> argument(handler) <> ")"
         Error(Nil) ->
@@ -606,6 +663,20 @@ fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
           <> argument(handler)
           <> ")"
       }
+      use event, modifier <- list.fold(modifiers, event)
+      aliases.event <> "." <> modifier_call(modifier, event)
+    }
+  }
+}
+
+fn modifier_call(modifier: Modifier, event: String) -> String {
+  case modifier {
+    PreventDefault -> "prevent_default(" <> event <> ")"
+    StopPropagation -> "stop_propagation(" <> event <> ")"
+    Debounce(delay:) ->
+      "debounce(" <> event <> ", " <> int.to_string(delay) <> ")"
+    Throttle(delay:) ->
+      "throttle(" <> event <> ", " <> int.to_string(delay) <> ")"
   }
 }
 

@@ -160,7 +160,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 95 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 102 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the runtime helpers, and the command line. |
 | `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the three example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
 | `cd examples/counter && gleam test` | The views render to the expected HTML. |
