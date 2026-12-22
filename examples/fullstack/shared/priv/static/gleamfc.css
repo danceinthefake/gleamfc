@@ -45,7 +45,7 @@ button.gleamfc-shared-counter {
   border-radius: 12px;
   background: #f4f6fb;
   color: #1c2540;
-  h2.gleamfc-shared-live {
+  h2:where(.gleamfc-shared-live) {
     margin-bottom: 0;
     font-size: 18px;
   }

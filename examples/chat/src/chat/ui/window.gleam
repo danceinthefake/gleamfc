@@ -118,7 +118,10 @@ pub fn view(model model: Model) {
                         person,
                         gleamfc_element.fragment([
                           case index > 0 {
-                            True -> gleamfc_element.text(", ")
+                            True ->
+                              gleamfc_element.fragment([
+                                gleamfc_element.text(", "),
+                              ])
                             False -> gleamfc_element.fragment([])
                           },
                           gleamfc_element.element(

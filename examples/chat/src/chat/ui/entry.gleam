@@ -59,7 +59,10 @@ pub fn view(message message: Message, name name: String) {
             [
               gleamfc_element.text("👍"),
               case likes > 0 {
-                True -> gleamfc_element.text(" " <> { int.to_string(likes) })
+                True ->
+                  gleamfc_element.fragment([
+                    gleamfc_element.text(" " <> { int.to_string(likes) }),
+                  ])
                 False -> gleamfc_element.fragment([])
               },
             ],

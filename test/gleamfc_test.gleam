@@ -189,6 +189,41 @@ pub fn a_line_break_next_to_text_is_a_space_test() {
   })
 }
 
+pub fn an_expression_can_start_with_a_comment_test() {
+  let assert Ok([Element("p", [], [Expression(code), Text(" b")])]) =
+    parse("<p>{// a } note\n  a\n} b</p>")
+  assert string.ends_with(string.trim(code), "a")
+}
+
+/// Text in a block needs markers. Without them, an HTML parser joins it with
+/// the text around the block, and hydration finds other nodes.
+pub fn text_next_to_other_text_has_markers_test() {
+  let has = fn(source, code) {
+    assert #(source, True)
+      == #(source, string.contains(module_of(source), code))
+  }
+  let text = fn(code) { "gleamfc_element.text(" <> code <> ")" }
+  let marked = fn(code) { "gleamfc_element.fragment([" <> code <> "])" }
+  has("a {#if b}c{/if}", "True -> " <> marked(text("\"c\"")))
+  has("a {#if b}{@render c}{/if}", "True -> " <> marked("c"))
+  has("<p>a {@render b}</p>", "[" <> text("\"a \"") <> ", " <> marked("b"))
+  has("<p>{@render a}{@render b}</p>", marked("a") <> ", " <> marked("b"))
+  has("<p>{@render a}</p>", "[], [a])")
+  has("<p>{@render a}<br /></p>", "[], [a, ")
+  // The text can be empty, and then the server HTML has no node for it.
+  has("<p>{a}<br /></p>", "[], [" <> marked(text("a")) <> ", ")
+  has("<p>{a}{b}<br /></p>", marked(text("{ a } <> { b }")))
+  has("<p>{a}</p>", "[], [" <> text("a") <> "])")
+  has("<p>{a}: <br /></p>", "[], [" <> text("{ a } <> \": \"") <> ", ")
+}
+
+pub fn pre_keeps_its_first_line_test() {
+  let start = "\"pre\", [], [gleamfc_element.fragment([]), "
+  assert string.contains(module_of("<pre>\n\na</pre>"), start)
+  assert string.contains(module_of("<pre>{a}</pre>"), start)
+  assert !string.contains(module_of("<pre>\na</pre>"), start)
+}
+
 pub fn a_block_keeps_a_space_at_its_edge_test() {
   let assert Ok([If(branches, [])]) = parse("{#if n > 0} {n}{/if}")
   assert branches == [#("n > 0", [Text(" "), Expression("n")])]
@@ -388,7 +423,7 @@ pub fn group_rules_test() {
   )
   assert string.contains(
     generate("{#each xs as #(a, b)}{a}{/each}"),
-    "fn(gleamfc_item) {\ncase gleamfc_item {\n#(a, b) -> gleamfc_element.text(a)",
+    "fn(gleamfc_item) {\ncase gleamfc_item {\n#(a, b) -> gleamfc_element.fragment([gleamfc_element.text(a)])",
   )
   assert string.contains(
     generate("<a href=\"/x?a={b}\" />"),
@@ -914,13 +949,13 @@ pub fn nested_css_rules_are_scoped_test() {
     )
     == ".a.x {
   top: 0;
-  .b.x {
+  .b:where(.x) {
     left: 0;
   }
   &:hover, .c & {
     left: 1px;
   }
-  > p.x {
+  > p:where(.x) {
     left: 2px;
   }
 }"
@@ -931,7 +966,12 @@ pub fn nested_css_at_rules_are_scoped_test() {
       ".a { @media (width > 1px) { top: 0; i { top: 1px } } }",
       "x",
     )
-    == ".a.x {\n  @media (width > 1px) {\n    top: 0;\n    i.x {\n      top: 1px;\n    }\n  }\n}"
+    == ".a.x {\n  @media (width > 1px) {\n    top: 0;\n    i:where(.x) {\n      top: 1px;\n    }\n  }\n}"
+}
+
+pub fn css_rules_in_a_host_rule_have_the_scope_class_test() {
+  assert css.scope(":host { p { top: 0 } }", "x")
+    == ":host {\n  p.x {\n    top: 0;\n  }\n}"
 }
 
 pub fn css_rules_in_a_global_rule_are_global_test() {
@@ -965,6 +1005,7 @@ pub fn markup_that_a_browser_changes_is_an_error_test() {
   let bad = fn(markup, start) {
     assert string.starts_with(message_of(markup), start)
   }
+  bad("<svg><g><div /></g></svg>", "<div> is not permitted in <svg>")
   bad("<table><tr></tr></table>", "<tr> is not permitted directly in <table>")
   bad("<div><td>a</td></div>", "<td> is not permitted directly in <div>")
   bad("<table>{name}</table>", "Text is not permitted directly in <table>")
@@ -986,6 +1027,7 @@ pub fn markup_that_a_browser_keeps_is_valid_test() {
   good("<table> <tbody> <tr> <td><p>a</p></td> </tr> </tbody> </table>")
   good("<ul><li>a<ul><li>b</li></ul></li></ul>")
   good("<button><p>a</p></button>")
+  good("<math><mtext><b>a</b></mtext></math>")
   good(
     "<svg><a><title>a</title></a><foreignObject><p>b</p></foreignObject></svg>",
   )
@@ -1155,7 +1197,7 @@ pub fn let_at_the_root_and_in_blocks_test() {
   )
   assert string.contains(
     module_of("{#each xs as x}{@let y = x}{y}{/each}"),
-    "fn(x) {\nlet y = x\ngleamfc_element.text(y)\n}",
+    "fn(x) {\nlet y = x\ngleamfc_element.fragment([gleamfc_element.text(y)])\n}",
   )
   assert string.contains(
     module_of("{#if a}{@let b = c}{/if}"),

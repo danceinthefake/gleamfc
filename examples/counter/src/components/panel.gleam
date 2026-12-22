@@ -26,7 +26,7 @@ pub fn view(
         [title],
       ),
       case shown == [] {
-        True -> element.fragment(children)
+        True -> element.fragment([element.fragment(children)])
         False ->
           element.element(
             "ol",

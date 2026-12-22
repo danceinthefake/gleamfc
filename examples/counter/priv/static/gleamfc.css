@@ -71,11 +71,11 @@ input.gleamfc-components-counter {
 /* src/components/panel.gleamfc */
 .panel.gleamfc-components-panel {
   margin: 16px 0;
-  & > header.gleamfc-components-panel {
+  & > header:where(.gleamfc-components-panel) {
     padding-bottom: 4px;
     border-bottom: 1px solid #3b4a6b;
   }
-  li.gleamfc-components-panel {
+  li:where(.gleamfc-components-panel) {
     padding: 4px 0;
   }
 }

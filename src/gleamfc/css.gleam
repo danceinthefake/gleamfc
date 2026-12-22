@@ -9,14 +9,15 @@ import gleamfc/text
 /// keyframes get the class as the start of their names.
 pub fn scope(css: String, class: String) -> String {
   let chars = css |> remove_comments |> string.to_graphemes
-  let scope = Scope(class:, prefix: class, keyframes: keyframes(chars, []))
+  let scope =
+    Scope(mark: "." <> class, prefix: class, keyframes: keyframes(chars, []))
   items(chars, scope, "", []) |> string.join("\n")
 }
 
 type Scope {
   Scope(
-    /// The class for the selectors. It is empty in a global rule.
-    class: String,
+    /// The selector to add to each selector. It is empty in a global rule.
+    mark: String,
     prefix: String,
     /// The names of the scoped keyframes in the style.
     keyframes: List(String),
@@ -89,11 +90,16 @@ fn rule(prelude: String, body: String, scope: Scope, margin: String) -> String {
     }
     False, _ -> {
       // The rules in a global rule are global too, as in `:global(.a) .b`.
-      let inner = case is_global(prelude) {
-        True -> Scope(..scope, class: "")
-        False -> scope
+      // A nested rule has the priority of its outer selector, which has the
+      // scope class. `:where` adds no priority, so the class counts once, as
+      // in a rule that is not nested. `:host` has no scope class.
+      let inner = case is_global(prelude), string.contains(prelude, ":host") {
+        True, _ -> Scope(..scope, mark: "")
+        False, True -> scope
+        False, False if scope.mark == "" -> scope
+        False, False -> Scope(..scope, mark: ":where(." <> scope.prefix <> ")")
       }
-      block(scope_selectors(prelude, scope.class), inner)
+      block(mark_selectors(prelude, scope.mark), inner)
     }
   }
 }
@@ -379,17 +385,21 @@ pub fn bundle(styles: List(#(String, String))) -> String {
 
 // SELECTORS -------------------------------------------------------------------
 
-/// Scopes each selector in a comma-separated list.
+/// Scopes each selector in a comma-separated list with `class`.
 pub fn scope_selectors(selectors: String, class: String) -> String {
+  mark_selectors(selectors, "." <> class)
+}
+
+fn mark_selectors(selectors: String, mark: String) -> String {
   selectors
   |> text.split_css(",")
   |> list.map(normalize_space)
-  |> list.map(scope_selector(_, class))
+  |> list.map(scope_selector(_, mark))
   |> string.join(", ")
 }
 
-fn scope_selector(selector: String, class: String) -> String {
-  case class == "" || string.contains(selector, ":global(") {
+fn scope_selector(selector: String, mark: String) -> String {
+  case mark == "" || string.contains(selector, ":global(") {
     True -> remove_global(selector)
     False -> {
       let chars = string.to_graphemes(selector)
@@ -402,11 +412,11 @@ fn scope_selector(selector: String, class: String) -> String {
       // In a nested rule, `&` is the outer selector, which has its scope.
       let is_scoped =
         string.starts_with(base, ":host") || has_parent_selector(compound, 0)
-      let scope = case is_scoped {
+      let mark = case is_scoped {
         True -> ""
-        False -> "." <> class
+        False -> mark
       }
-      string.concat(head) <> base <> scope <> string.concat(pseudo)
+      string.concat(head) <> base <> mark <> string.concat(pseudo)
     }
   }
 }

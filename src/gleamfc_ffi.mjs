@@ -8,6 +8,7 @@ export function run_command(executable, args) {
   try {
     const output = execFileSync(executable, args.toArray(), {
       encoding: "utf8",
+      maxBuffer: Infinity,
       stdio: ["ignore", "pipe", "pipe"],
     });
     return Result$Ok(output);
@@ -24,7 +25,9 @@ export function exit(code) {
 // Runs a program in a directory and waits for it. Returns the exit code and
 // the output (stdout, then stderr), also when the exit code is not 0.
 export function run_capture(executable, args, cwd) {
-  const result = spawnSync(executable, args.toArray(), { cwd, encoding: "utf8" });
+  // Node stops a program after 1 MB of output if there is no other limit.
+  const options = { cwd, encoding: "utf8", maxBuffer: Infinity };
+  const result = spawnSync(executable, args.toArray(), options);
   if (result.error) return [127, String(result.error.message ?? result.error)];
   return [result.status ?? 1, `${result.stdout ?? ""}${result.stderr ?? ""}`];
 }

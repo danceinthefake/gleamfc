@@ -130,12 +130,14 @@ pub fn view(model model: Model) {
           [gleamfc_element.text("History")],
         ),
         row: fn(value, step) {
-          gleamfc_element.text(
-            "Step "
-            <> { int.to_string(step) }
-            <> ": the count was "
-            <> { int.to_string(value) },
-          )
+          gleamfc_element.fragment([
+            gleamfc_element.text(
+              "Step "
+              <> { int.to_string(step) }
+              <> ": the count was "
+              <> { int.to_string(value) },
+            ),
+          ])
         },
         children: [
           gleamfc_element.element(

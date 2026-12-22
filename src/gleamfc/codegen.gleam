@@ -355,11 +355,20 @@ fn group(
   scope: Option(String),
 ) -> String {
   use nodes <- with_bindings(nodes)
+  let fragment = fn(nodes) {
+    aliases.element <> ".fragment(" <> node_list(nodes, aliases, scope) <> ")"
+  }
   case merge_text(nodes) {
     [] -> empty
+    [If([], [_] as nodes)] -> fragment(nodes)
+    // Text that is alone gets a fragment too. The markers of the fragment keep
+    // it apart from the text around the block. Without them, an HTML parser
+    // joins the two, and hydration finds a different number of nodes.
+    // `{@render}` can show an element that is only text.
+    [Text(_)] as nodes | [Expression(_)] as nodes | [Render(_)] as nodes ->
+      fragment(nodes)
     [node] -> generate_node(node, aliases, scope)
-    nodes ->
-      aliases.element <> ".fragment(" <> node_list(nodes, aliases, scope) <> ")"
+    nodes -> fragment(nodes)
   }
 }
 
@@ -419,13 +428,55 @@ fn node_list(
   scope: Option(String),
 ) -> String {
   use nodes <- with_bindings(nodes)
-  let items = list.map(merge_text(nodes), generate_node(_, aliases, scope))
+  let nodes = case merge_text(nodes) {
+    // With no node after it, an empty text moves nothing.
+    [If([], [node])] -> [node]
+    nodes -> nodes
+  }
+  let items =
+    nodes
+    |> separate_renders(False, aliases, [])
+    |> list.map(generate_node(_, aliases, scope))
   "[" <> string.join(items, ", ") <> "]"
+}
+
+/// Puts a `{@render}` in a fragment if text or another `{@render}` is next to
+/// it, because its element can be only text. See `group`.
+fn separate_renders(
+  nodes: List(Node),
+  after_text: Bool,
+  aliases: Aliases,
+  out: List(Node),
+) -> List(Node) {
+  let is_text = fn(nodes) {
+    case nodes {
+      [Text(_), ..] | [Expression(_), ..] | [Render(_), ..] -> True
+      _ -> False
+    }
+  }
+  case nodes {
+    [] -> list.reverse(out)
+    [Render(code), ..rest] -> {
+      let is_list = list.contains(aliases.lists, code)
+      let node = case !is_list && { after_text || is_text(rest) } {
+        True ->
+          Render(aliases.element <> ".fragment([" <> argument(code) <> "])")
+        False -> Render(code)
+      }
+      separate_renders(rest, True, aliases, [node, ..out])
+    }
+    [node, ..rest] ->
+      separate_renders(rest, is_text([node]), aliases, [node, ..out])
+  }
 }
 
 /// Joins each run of static text and `{expression}` nodes into one text
 /// node. An HTML parser makes one text node from adjacent text. Thus, one
 /// text node in the view lets hydration match the server HTML exactly.
+///
+/// The server HTML has no node for an empty text. If a text has only
+/// expressions, it can be empty, so it goes into a fragment: an `If` with no
+/// branches. The markers of the fragment keep the place of the text.
 fn merge_text(nodes: List(Node)) -> List(Node) {
   merge_loop(nodes, [], [])
 }
@@ -446,19 +497,31 @@ fn merge_loop(
 fn flush_text(run: List(Node), out: List(Node)) -> List(Node) {
   case list.reverse(run) {
     [] -> out
-    [single] -> [single, ..out]
+    [Text(_) as single] -> [single, ..out]
     parts -> {
+      let several = list.length(parts) > 1
       let code =
         parts
         |> list.map(fn(part) {
           case part {
             Text(content) -> text.gleam_string(content)
-            Expression(code) -> "{ " <> code <> " }"
+            Expression(code) if several -> "{ " <> code <> " }"
+            Expression(code) -> code
             _ -> ""
           }
         })
         |> string.join(" <> ")
-      [Expression(code), ..out]
+      let can_be_empty =
+        list.all(parts, fn(part) {
+          case part {
+            Text(_) -> False
+            _ -> True
+          }
+        })
+      case can_be_empty {
+        True -> [If([], [Expression(code)]), ..out]
+        False -> [Expression(code), ..out]
+      }
     }
   }
 }
@@ -568,6 +631,10 @@ fn element(
     _ -> scope
   }
   let attributes = element_attributes(attributes, aliases, own_scope)
+  let children = case tag {
+    "pre" -> keep_first_line(children)
+    _ -> children
+  }
   let namespace = element_namespace(tag, aliases.namespace)
   let constructor = case namespace {
     "" -> ".element("
@@ -586,6 +653,20 @@ fn element(
   <> "], "
   <> node_list(children, aliases, scope)
   <> ")"
+}
+
+/// An HTML parser ignores a line break directly after `<pre>`. If the text can
+/// start with one, an empty fragment before it keeps the line, because the
+/// server HTML then has a comment between them.
+fn keep_first_line(children: List(Node)) -> List(Node) {
+  case children {
+    [Let(_) as node, ..rest] -> [node, ..keep_first_line(rest)]
+    [Text("\n" <> _), ..] | [Expression(_), ..] | [Render(_), ..] -> [
+      If([], []),
+      ..children
+    ]
+    _ -> children
+  }
 }
 
 /// HTML ignores a `value` attribute of `<textarea>`: the value is its text.

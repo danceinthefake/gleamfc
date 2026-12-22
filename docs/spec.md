@@ -165,7 +165,7 @@ A browser changes some HTML when it reads a page. For example, it adds a `<tbody
 3. A block element, for example `<div>`, `<ul>`, or `<table>`, is an error in a `<p>`.
 4. `<a>` in `<a>`, `<button>` in `<button>`, `<form>` in `<form>`, and a heading directly in a heading are errors. `<li>` in `<li>` needs a list between them.
 5. The compiler looks at one file. It does not know the elements around a component or around the children of a component call. Thus, a component can have a `<tr>` as its root.
-6. The rules do not apply in `<svg>` and `<math>`.
+6. In `<svg>`, an HTML element that closes the `<svg>` in a browser is an error, for example `<div>` or `<p>`. Put it in a `<foreignObject>`. The other rules do not apply in `<svg>` and `<math>`.
 
 <a id="spec-template-raw"></a>
 ### Raw text elements
@@ -261,7 +261,7 @@ The time is a whole number in the markup, not an expression. `on:submit` always 
 | `{@let name = value}` | A name for a value. See [Names for values](#spec-template-let). | `let name = value` |
 | `<!-- note -->` | Comment | (nothing) |
 
-The compiler finds the end of an expression by counting braces. It ignores braces in Gleam strings and in Gleam comments. A comment ends at the end of its line, so put the closing brace on a new line.
+The compiler finds the end of an expression by counting braces. An expression can start with a Gleam comment, as in `{// note`. It ignores braces in Gleam strings and in Gleam comments. A comment ends at the end of its line, so put the closing brace on a new line.
 
 The compiler applies these white space rules to static text:
 
@@ -274,6 +274,12 @@ The compiler applies these white space rules to static text:
 An HTML page also shows a space for a line break between two inline tags. To get the space that rule 3 removes, write `{" "}` between the tags.
 
 The compiler joins each run of static text and `{expr}` into one text node. For example, `Count: {n}` becomes `element.text("Count: " <> { n })`. An HTML parser also makes one text node from adjacent text. Thus, hydration finds the same nodes in the server HTML.
+
+In three cases, the server HTML needs a marker to keep the nodes apart. The compiler then puts an `element.fragment` around the node or before it, because Lustre writes comments for a fragment:
+
+1. A branch or a slot has only text or only one `{@render}`, or a `{@render}` is next to text or next to another `{@render}`.
+2. A text has only expressions, and it has a sibling. If the text is empty, the server HTML has no node for it.
+3. A `<pre>` starts with an empty line, an expression, or a `{@render}`. An HTML parser ignores a line break directly after `<pre>`.
 
 The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character references of HTML 4, for example `&amp;`, `&nbsp;`, and `&copy;`. Another name is an error. To write a literal brace, use `{"{"}` or `{"}"}`.
 
@@ -334,7 +340,7 @@ The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character refe
 
 Rules:
 
-1. A branch with no children gives `element.fragment([])`. A branch with two or more children gives `element.fragment([...])`.
+1. A branch with no children gives `element.fragment([])`. A branch with text or with two or more children gives `element.fragment([...])`.
 2. If an `{#if}` block has no `{:else}` branch, the false branch is `element.fragment([])`.
 
 The compiler does not use `element.none()` for an empty branch. On a server, `none()` renders nothing, but in a browser it is an empty text node. That difference moves the siblings that follow, and hydration then replaces them. An empty fragment renders comment markers that Lustre reads back during hydration.
@@ -343,7 +349,6 @@ The compiler does not use `element.none()` for an empty branch. On a server, `no
 5. A `{:is}` clause can have a guard, for example `{:is Some(n) if n > 0}`.
 6. In a `{#case}` block, only white space is permitted before the first `{:is}` clause.
 7. The `{:else}` branch of an `{#each}` block shows if the list is empty. The compiler reads the list only once.
-8. If a branch starts or ends with a text node that is only one space, the compiler removes that text node.
 
 <a id="spec-template-components"></a>
 ### Component calls
@@ -404,7 +409,7 @@ Rules:
 2. A call must not have two slots with the same name, or a slot and an attribute with the same name.
 3. A slot parameter must be a name, not a pattern.
 4. The markup that is not in a slot becomes the argument `children`. White space around the slots is not a child.
-5. An empty slot gives `element.fragment([])`. A slot with two or more nodes gives `element.fragment([...])`.
+5. An empty slot gives `element.fragment([])`. A slot with text or with two or more nodes gives `element.fragment([...])`.
 6. The elements in a slot get the scope class of the file that contains the slot. Thus, the styles of the caller apply to them.
 7. A slot is an error in a call to a function with the name `element`. A custom element uses the `slot="name"` attribute of HTML.
 
@@ -484,12 +489,13 @@ The style block contains CSS.
 3. To make one selector global, write `:global(selector)`. The compiler removes `:global(...)` and does not scope that selector.
 4. To make all of the block global, write `<style global>`.
 5. The compiler scopes the rules in `@media`, `@supports`, `@container`, `@layer`, `@scope`, and `@starting-style`. It copies other at-rules, for example `@font-face`, without changes.
-6. The compiler also scopes nested rules. A selector with `&` gets no second scope class, because `&` is the outer selector. The rules in a `:global(...)` rule are global.
+6. The compiler also scopes nested rules. It adds the class as `:where(.class)`, which has no priority (specificity). Thus, the class counts one time in a nested rule, as in each other rule, and the same rule wins as in your source. If the last part of a selector has `&`, it gets no second scope class, because `&` is the outer selector. The rules in a `:global(...)` rule are global.
 7. The compiler removes CSS comments.
 8. If a scoped selector matches no element of the file, the compiler shows a warning. For example, a rule for `body` or `:root`, or for a misspelled class, has no effect. The compiler compares the tag, the classes, and the ID of the last part of the selector. If an element can have other classes at run time, as in `class="card {kind}"`, there is no warning for a class.
 9. The compiler also scopes the names of `@keyframes`, because two components can use the same name. In the module `ui/button`, the name `spin` becomes `gleamfc-ui-button-spin`. The `animation` and `animation-name` properties of the same style use the new name. A name that this style does not define stays as it is.
 10. To use keyframes in a different place, for example in another file or in a `style` attribute, write `@keyframes :global(spin)`. The name then stays as it is. If no animation in the style uses scoped keyframes, the compiler shows a warning.
-11. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
+11. The scope class is a class of each element. Thus, `[class]` matches each element, and `[class="card"]` matches no element. Use `.card`.
+12. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
 
 Version 0 does not add the CSS to the generated module. The `gleamfc build` command writes the CSS of all components to one file. The default file is `priv/static/gleamfc.css`. In that file, each `@import` is before all rules, because a browser ignores it in other places. Link that file from your HTML page.
 
@@ -565,8 +571,8 @@ Invariants:
 
 1. The compiler never overwrites a `.gleam` file that does not start with the gleamfc header.
 2. The compiler output is deterministic: the same input gives the same bytes.
-3. Each HTML element of the markup of a component with a scoped style has the scope class.
-4. For the same model, the HTML that the server renders and the first render in the browser have the same DOM nodes. Thus, hydration changes no node. There are three exceptions. The compiler applies the [Nesting rules](#spec-template-nesting) to one file, so it does not find wrong nesting across two components. An expression that gives an empty string has no text node in the server HTML, so hydration adds the node. It then also replaces the siblings that follow. Hydration replaces a [raw text element](#spec-template-raw) with an equal one, because Lustre cannot compare its content.
+3. Each HTML element of the markup of a component with a scoped style has the scope class. The elements `<head>`, `<meta>`, `<link>`, and `<base>` do not have it, because a page does not show them.
+4. For the same model, the HTML that the server renders and the first render in the browser have the same DOM nodes. Thus, hydration changes no node. There are two exceptions. The compiler applies the [Nesting rules](#spec-template-nesting) to one file, so it does not find wrong nesting across two components. Hydration replaces a [raw text element](#spec-template-raw) with an equal one, because Lustre cannot compare its content.
 
 <a id="spec-proof"></a>
 ## Proof plan
@@ -579,7 +585,8 @@ Invariants:
 6. Unit tests of `gleamfc/sourcemap` map a markup position, a view parameter, and a script position. They also rewrite a Gleam error, and keep a location in another module.
 7. The browser test in `examples/fullstack` proves invariant 4. It counts the DOM changes in `#app` from the end of HTML parsing until hydration is done. The count must be 0 for SSR and SSG. It also proves that a component with local state renders in each mode and keeps its server-rendered button. A keyed list of two such components changes order, and each component keeps its element and its state. Without the key, these checks fail.
 8. The nesting rules were compared with the HTML parser of Chromium for 222,495 chains of three elements. The compiler accepted no chain that Chromium changes.
-9. Unit tests play the editor and `gleam lsp` against the language server. A test in `editors/test` starts the real server on both targets and in Neovim, and compares each position.
+9. Random components were compared with plain HTML in Chromium. The server HTML, the client render, and the page after hydration had the same elements, attributes, and text. For random styles, each element had the same computed style as with the original CSS. The only differences came from `[class]`. See rule 11 of [The style block](#spec-style).
+10. Unit tests play the editor and `gleam lsp` against the language server. A test in `editors/test` starts the real server on both targets and in Neovim, and compares each position.
 
 <a id="spec-open"></a>
 ## Open items

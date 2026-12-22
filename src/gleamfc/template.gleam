@@ -248,6 +248,8 @@ fn nodes_loop(
     || cursor.starts_with(cur, "</")
     || cursor.starts_with(cur, "{:")
     || cursor.starts_with(cur, "{/")
+    // An expression can start with a Gleam comment.
+    && !cursor.starts_with(cur, "{//")
     || top
     && is_block_start(cur)
   use <- bool.guard(at_closer, Ok(#(list.reverse(found), cur)))

@@ -18,29 +18,42 @@ pub type Parents =
 
 /// True in an SVG or MathML element.
 pub fn is_foreign(parents: Parents) -> Bool {
-  parents == foreign
+  parents == svg || parents == math
 }
 
 /// The parents of the content of an SVG or MathML element. The rules of HTML
 /// do not apply there.
-const foreign = ["svg"]
+const svg = ["svg"]
+
+const math = ["math"]
 
 /// The parents of the children of `tag`.
 pub fn inside(tag: String, parents: Parents) -> Parents {
   case tag {
     "template" | "foreignObject" -> []
-    "svg" | "math" -> foreign
-    _ if parents == foreign -> foreign
-    _ -> [tag, ..parents]
+    "svg" -> svg
+    "math" -> math
+    _ ->
+      case is_foreign(parents) {
+        True -> parents
+        False -> [tag, ..parents]
+      }
   }
 }
 
 /// Makes sure that a browser keeps the element `tag` at this place. The error
 /// is a message for the user.
 pub fn check(tag: String, parents: Parents) -> Result(Nil, String) {
-  let is_free = list.contains(["script", "style", "template"], tag)
+  let is_free =
+    is_foreign(parents) || list.contains(["script", "style", "template"], tag)
   case parents {
-    [parent, ..] if parents != foreign && !is_free -> {
+    _ if parents == svg ->
+      case list.contains(html_in_svg, tag) {
+        True ->
+          Error(closes(tag, "svg") <> " Put HTML in a <foreignObject> element.")
+        False -> Ok(Nil)
+      }
+    [parent, ..] if !is_free -> {
       use Nil <- result.try(check_parent(tag, parent))
       list.try_each(closing_rules(tag), check_rule(tag, parents, _))
     }
@@ -173,6 +186,14 @@ const blocks = [
   "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr",
   "li", "main", "menu", "nav", "ol", "p", "pre", "search", "section", "summary",
   "table", "ul",
+]
+
+/// The HTML elements that close an open `<svg>`.
+const html_in_svg = [
+  "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl",
+  "dt", "em", "embed", "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i",
+  "img", "li", "menu", "meta", "ol", "p", "pre", "ruby", "s", "small", "span",
+  "strong", "sub", "sup", "table", "u", "ul", "var",
 ]
 
 /// The elements that a start tag does not close across.
