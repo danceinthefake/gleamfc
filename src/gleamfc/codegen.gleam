@@ -562,7 +562,12 @@ fn element(
   aliases: Aliases,
   scope: Option(String),
 ) -> String {
-  let attributes = element_attributes(attributes, aliases, scope)
+  let own_scope = case tag {
+    // The page never shows these, so they need no class for the styles.
+    "head" | "meta" | "link" | "base" -> None
+    _ -> scope
+  }
+  let attributes = element_attributes(attributes, aliases, own_scope)
   let namespace = element_namespace(tag, aliases.namespace)
   let constructor = case namespace {
     "" -> ".element("

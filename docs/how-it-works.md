@@ -20,7 +20,7 @@ View function
 : The function `view` in the generated module. gleamfc makes it from the markup. It returns a Lustre `Element`.
 
 Scope class
-: A class such as `gleamfc-components-button`. gleamfc adds it to each element of a component and to each CSS selector of that component. Thus, the styles of one component do not change other components.
+: A class such as `gleamfc-components-button`. gleamfc adds it to each element of a component that a page can show, and to each CSS selector of that component. Thus, the styles of one component do not change other components.
 
 <a id="how-mechanism"></a>
 ## Mechanism
@@ -165,7 +165,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 130 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 132 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd editors/test && npm test` | The editors highlight the syntax, and the language server gives correct positions on both targets and in Neovim. |
 | `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the three example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
@@ -173,4 +173,5 @@ These commands show that the pipeline works. Run them from the repository root.
 | `cd examples/counter && gleam run -m gleamfc -- check` | The committed modules are current. |
 | `cd examples/fullstack && node e2e.mjs` | CSR, SSR, and SSG work in Chromium. See [Proof](rendering-modes.md#modes-proof). |
 | `cd examples/counter && node browser_test.mjs` | In Chromium, the buttons, the input, the slots, and the scoped styles work. Start `python3 -m http.server 8000` first. |
+| `cd examples/chat && gleam test && node e2e.mjs` | Two windows use one chat. The state is on the server, and a page of another web site cannot connect. |
 | `cd examples/tracker && gleam test && node browser_test.mjs` | A larger app works: page links, loaded data, search, sort, forms, a dialog, and a chart. Start the server first. |

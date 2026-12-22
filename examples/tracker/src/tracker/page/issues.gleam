@@ -54,7 +54,7 @@ pub fn view(
           "label",
           [gleamfc_attribute.class("gleamfc-tracker-page-issues")],
           [
-            gleamfc_element.text("Search"),
+            gleamfc_element.text("Search "),
             gleamfc_element.element(
               "input",
               [
@@ -71,7 +71,7 @@ pub fn view(
           "label",
           [gleamfc_attribute.class("gleamfc-tracker-page-issues")],
           [
-            gleamfc_element.text("Status"),
+            gleamfc_element.text("Status "),
             gleamfc_element.element(
               "select",
               [

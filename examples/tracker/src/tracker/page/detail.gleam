@@ -120,7 +120,7 @@ pub fn view(issue issue: Issue, comment comment: String) {
                       ],
                       [],
                     ),
-                    gleamfc_element.text(issue.status_name(status)),
+                    gleamfc_element.text(" " <> { issue.status_name(status) }),
                   ],
                 )
               }),

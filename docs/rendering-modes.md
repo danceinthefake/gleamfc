@@ -176,7 +176,16 @@ sequenceDiagram
    <lustre-server-component route="/live/own" start="3"></lustre-server-component>
    ```
 
-The example has two such components on one page. For `/live/own`, the server starts a component for each connection and stops it when the connection closes. For `/live/shared`, all connections use one component. Thus, a click in one window changes all windows.
+The `component()` function takes no start value. If a component needs one, for example a database connection, use an ordinary view and make the Lustre app in a `.gleam` file:
+
+```gleam
+lustre.application(session.init, session.update, window.view)
+|> lustre.start_server_component(room)
+```
+
+`examples/chat` does this. Each visitor has a component, and all components receive the changes of one room.
+
+The full-stack example has two such components on one page. For `/live/own`, the server starts a component for each connection and stops it when the connection closes. For `/live/shared`, all connections use one component. Thus, a click in one window changes all windows.
 
 To show the component before the browser connects, render it with `component.prerender`, as in `page.gleam`. Do this only if the first view is the same for each visitor.
 
@@ -185,7 +194,8 @@ Apply these rules:
 1. Compare the `Origin` header with the `Host` header before you open the WebSocket. A browser permits a page of another web site to connect to your server. The example does this check.
 2. Do not use effects that need the browser, for example local storage. They run on the server.
 3. If an event handler has its own decoder, add the fields that it reads, for example `{event.on("click", decoder) |> server_component.include(["target.id"])}`. The browser sends only these fields.
-4. Each event goes through the network. For a text input, use a modifier such as `on:input.debounce(300)`.
+4. Do not give `value` to a text input. Lustre sends `value` to the browser after each event, and this answer is late. Thus, it removes the letters that the person types in the meantime. Use an input without `value`, and read the text from the form with `on:submit`. See `examples/chat/src/chat/ui/window.gleamfc`.
+5. Each event goes through the network. If a text input has `on:input`, use a modifier such as `on:input.debounce(300)` to send fewer events. A modifier does not correct the problem of rule 4.
 
 <a id="modes-css"></a>
 ### Styles

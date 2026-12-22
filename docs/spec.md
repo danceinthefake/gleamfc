@@ -266,11 +266,12 @@ The compiler finds the end of an expression by counting braces. It ignores brace
 The compiler applies these white space rules to static text:
 
 1. In `<pre>` and `<textarea>`, the text stays as it is, also in control blocks. A line break directly after the opening tag is removed, as in HTML.
-2. If a white space run at the start or the end of a text contains a line break, the compiler removes it.
-3. The compiler changes each other white space run to one space.
-4. If no text remains, the compiler removes the text node.
+2. The compiler removes a white space run with a line break at the start or the end of an element or a control block branch.
+3. The compiler removes a white space run with a line break between two nodes that are not text. A tag, a control block, and `{@render}` are not text.
+4. The compiler changes each other white space run to one space. Thus, a line break between text and a tag is a space, as in HTML. A space in the same line stays, also at the start of a branch, for example in `{#if n > 0} {n}{/if}`.
+5. A comment adds no space and removes no space.
 
-To keep a space that rule 2 removes, write `{" "}`.
+An HTML page also shows a space for a line break between two inline tags. To get the space that rule 3 removes, write `{" "}` between the tags.
 
 The compiler joins each run of static text and `{expr}` into one text node. For example, `Count: {n}` becomes `element.text("Count: " <> { n })`. An HTML parser also makes one text node from adjacent text. Thus, hydration finds the same nodes in the server HTML.
 
@@ -316,8 +317,8 @@ The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character refe
 {/each}
 
 {#case model.user}
-  {:is Some(user)} <p>Hello, {user.name}</p>
-  {:is None} <p>Sign in</p>
+  {:is Some(user)}<p>Hello, {user.name}</p>
+  {:is None}<p>Sign in</p>
 {/case}
 ```
 

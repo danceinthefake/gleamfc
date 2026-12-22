@@ -164,6 +164,38 @@ pub fn text_whitespace_rules_test() {
     ]
 }
 
+pub fn a_line_break_next_to_text_is_a_space_test() {
+  let b = Element("b", [], [Text("x")])
+  let cases = [
+    #("Read the\n  <b>x</b>\n  first.", [Text("Read the "), b, Text(" first.")]),
+    #("{a}\n<b>x</b>", [Expression("a"), Text(" "), b]),
+    #("{a}\n{b}", [Expression("a"), Text(" "), Expression("b")]),
+    #("a\n{#if c}<b>x</b>{/if}", [Text("a "), If([#("c", [b])], [])]),
+    // Two tags, and the edges of the content.
+    #("<b>x</b>\n<b>x</b>", [b, b]),
+    #("\n  a\n", [Text("a")]),
+    #("{@let a = b}\n\n{a}\n", [Let("a = b"), Expression("a")]),
+    // A comment adds no space and removes no space.
+    #("a\n<!-- n -->\nb", [Text("a b")]),
+    #("\n<!-- n -->\na", [Text("a")]),
+    #("a <!-- n --> b", [Text("a b")]),
+    #("a<!-- n -->b", [Text("ab")]),
+    #("<b>x</b>\n<!-- n -->\n<b>x</b>", [b, b]),
+  ]
+  list.each(cases, fn(pair) {
+    let #(source, expected) = pair
+    assert #(source, parse("<p>" <> source <> "</p>"))
+      == #(source, Ok([Element("p", [], expected)]))
+  })
+}
+
+pub fn a_block_keeps_a_space_at_its_edge_test() {
+  let assert Ok([If(branches, [])]) = parse("{#if n > 0} {n}{/if}")
+  assert branches == [#("n > 0", [Text(" "), Expression("n")])]
+  let assert Ok([If(branches, [])]) = parse("{#if n > 0}\n  {n}\n{/if}")
+  assert branches == [#("n > 0", [Expression("n")])]
+}
+
 pub fn pre_keeps_whitespace_test() {
   let assert Ok([Element("pre", [], [Text(content)])]) =
     parse("<pre>\n  a\n    b</pre>")
@@ -191,7 +223,7 @@ pub fn if_chain_test() {
 
 pub fn each_with_index_test() {
   let assert Ok([Each(items, pattern, index, None, body, [])]) =
-    parse("{#each list.take(xs, 3) as x, i} <li>{x}</li> {/each}")
+    parse("{#each list.take(xs, 3) as x, i}<li>{x}</li>{/each}")
   assert items == "list.take(xs, 3)"
   assert pattern == "x"
   assert index == Some("i")
@@ -243,7 +275,7 @@ pub fn keyed_each_generates_a_keyed_fragment_test() {
 pub fn case_block_test() {
   let assert Ok([Case(subject, clauses)]) =
     parse(
-      "{#case user}\n  {:is Some(u) if u.admin} <b>A</b>\n  {:is _} {@render none}\n{/case}",
+      "{#case user}\n  {:is Some(u) if u.admin}<b>A</b>\n  {:is _}\n    {@render none}\n{/case}",
     )
   assert subject == "user"
   assert clauses

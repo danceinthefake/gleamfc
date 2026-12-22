@@ -148,6 +148,7 @@ The [spec](docs/spec.md) gives the full rules.
 | [docs/plan.md](docs/plan.md) | The phases, the decisions, and the open questions. |
 | [examples/counter](examples/counter) | A Lustre app with three components (CSR). |
 | [examples/tracker](examples/tracker) | An issue tracker: a larger app with pages, loaded data, forms, a dialog, and a chart (CSR). |
+| [examples/chat](examples/chat) | A chat for more than one person: a Lustre server component on Erlang, with no compiled JavaScript. |
 | [examples/fullstack](examples/fullstack) | One component in CSR, SSR, and SSG, and server components, with a server on the BEAM. |
 
 <a id="readme-development"></a>

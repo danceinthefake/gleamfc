@@ -1,0 +1,21 @@
+<!-- The HTML page. The chat connects to /chat. -->
+<script></script>
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>gleamfc chat</title>
+    <link rel="stylesheet" href="/gleamfc.css" />
+    <script type="module" src="/lustre-server-component.mjs"></script>
+  </head>
+  <body>
+    <main>
+      <lustre-server-component route="/chat"></lustre-server-component>
+    </main>
+  </body>
+</html>
+
+<style>
+body { margin: 0; padding: 24px 16px; background: #e3e8ef; color: #1b2330; font: 16px/1.5 system-ui, sans-serif; }
+</style>

@@ -1,0 +1,63 @@
+<!-- One chat message. -->
+<script args="message: Message, name: String">
+import chat/room.{type Message}
+import chat/session.{DeletePressed, LikePressed}
+import gleam/int
+import gleam/list
+import gleam/string
+</script>
+
+{@let is_own = message.author == name}
+{@let likes = list.length(message.likes)}
+<li class="entry" class:own={is_own}>
+  <strong>{message.author}</strong>
+  <p>{message.text}</p>
+  <div class="actions">
+    <button
+      aria-pressed={case list.contains(message.likes, name) { True -> "true" False -> "false" }}
+      title={string.join(message.likes, ", ")}
+      on:click={LikePressed(message.id)}
+    >
+      👍{#if likes > 0} {int.to_string(likes)}{/if}
+    </button>
+    {#if is_own}
+      <button class="delete" aria-label="Delete the message: {message.text}" on:click={DeletePressed(message.id)}>Delete</button>
+    {/if}
+  </div>
+</li>
+
+<style>
+@keyframes appear { from { opacity: 0; translate: 0 8px; } }
+
+.entry {
+  max-width: 80%;
+  align-self: start;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #eef1f6;
+  animation: appear 200ms ease-out;
+
+  &.own { align-self: end; background: #dfe9fb; }
+  p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+}
+
+.actions { display: flex; gap: 4px; }
+
+button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #1f4fa3;
+  font: inherit;
+  cursor: pointer;
+
+  &:hover { background: rgb(31 79 163 / 12%); }
+  &[aria-pressed="true"] { font-weight: 700; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entry { animation: none; }
+}
+</style>

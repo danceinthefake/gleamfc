@@ -128,6 +128,7 @@ pub fn segment(
 ) -> Result(#(List(Node), Cursor), Diagnostic) {
   let context = Context(..root, continues: has_content(after))
   use #(nodes, rest) <- result.try(nodes_loop(cur, context, True, []))
+  let nodes = settle_space(nodes)
   use Nil <- result.map(case is_block_start(rest) {
     True -> Ok(Nil)
     False -> check_end(rest)
@@ -177,7 +178,61 @@ fn nodes(
   cur: Cursor,
   context: Context,
 ) -> Result(#(List(Node), Cursor), Diagnostic) {
-  nodes_loop(cur, context, False, [])
+  use #(nodes, rest) <- result.map(nodes_loop(cur, context, False, []))
+  case context.preserve {
+    True -> #(nodes, rest)
+    False -> #(settle_space(nodes), rest)
+  }
+}
+
+/// Decides which line breaks between the nodes are a space. `static_text`
+/// gives each one as the node `Text("\n")`. A line break next to text is one
+/// space, as in HTML. A line break between two tags, or at an edge of the
+/// list, is only layout.
+fn settle_space(nodes: List(Node)) -> List(Node) {
+  settle_loop(nodes, [])
+}
+
+fn settle_loop(nodes: List(Node), out: List(Node)) -> List(Node) {
+  case nodes, out {
+    [], _ -> list.reverse(out)
+    // A comment was between the two line breaks.
+    [Text("\n"), Text("\n"), ..rest], _ ->
+      settle_loop([Text("\n"), ..rest], out)
+    [Text("\n"), ..rest], _ ->
+      case is_edge(out) || is_edge(rest) {
+        False ->
+          case starts_with_text(out) || starts_with_text(rest) {
+            True -> settle_loop([Text(" "), ..rest], out)
+            False -> settle_loop(rest, out)
+          }
+        True -> settle_loop(rest, out)
+      }
+    [Text(next), ..rest], [Text(before), ..out] -> {
+      let next = case string.ends_with(before, " "), next {
+        True, " " <> next -> next
+        _, _ -> next
+      }
+      settle_loop(rest, [Text(before <> next), ..out])
+    }
+    [node, ..rest], _ -> settle_loop(rest, [node, ..out])
+  }
+}
+
+/// True if the content of the element or block starts or ends here. A `{@let}`
+/// and a `{#slot}` are not a part of the content around them.
+fn is_edge(nodes: List(Node)) -> Bool {
+  case nodes {
+    [] | [Let(_), ..] | [Slot(..), ..] -> True
+    _ -> False
+  }
+}
+
+fn starts_with_text(nodes: List(Node)) -> Bool {
+  case nodes {
+    [Text(_), ..] | [Expression(_), ..] -> True
+    _ -> False
+  }
 }
 
 /// `top` is True only at the top level of a component file. There, a
@@ -199,38 +254,29 @@ fn nodes_loop(
   let parsed = case cursor.peek(cur) {
     Ok("<") ->
       case cursor.starts_with(cur, "<!--") {
-        True -> comment(cur) |> result.map(fn(rest) { #(None, rest) })
-        False -> element(cur, context) |> result.map(some_node)
+        True -> comment(cur) |> result.map(fn(rest) { #([], rest) })
+        False -> element(cur, context) |> result.map(one_node)
       }
     Ok("{") ->
       case tag_word(cur, "{@") {
-        "let" -> let_tag(cur, context, found) |> result.map(some_node)
-        _ -> brace(cur, context) |> result.map(some_node)
+        "let" -> let_tag(cur, context, found) |> result.map(one_node)
+        _ -> brace(cur, context) |> result.map(one_node)
       }
     _ -> static_text(cur, context)
   }
-  use #(node, rest) <- result.try(parsed)
-  case node {
-    Some(node) -> nodes_loop(rest, context, top, [node, ..found])
-    None -> nodes_loop(rest, context, top, found)
-  }
+  use #(nodes, rest) <- result.try(parsed)
+  nodes_loop(rest, context, top, list.append(list.reverse(nodes), found))
 }
 
-/// Parses the children of a control block branch. A text node that is only
-/// one space at the start or the end of the branch is removed, unless the
-/// context keeps the white space.
+/// Parses the children of a control block branch.
 fn branch(
   cur: Cursor,
   context: Context,
 ) -> Result(#(List(Node), Cursor), Diagnostic) {
-  let context = Context(..context, in_call: False)
-  use #(children, rest) <- result.map(nodes(cur, context))
-  case context.preserve {
-    True -> #(children, rest)
-    False -> #(trim_space_nodes(children), rest)
-  }
+  nodes(cur, Context(..context, in_call: False))
 }
 
+/// Removes the text nodes of one space at the start and the end.
 fn trim_space_nodes(children: List(Node)) -> List(Node) {
   let is_space_node = fn(node) { node == Text(" ") }
   children
@@ -259,8 +305,8 @@ fn is_let(node: Node) -> Bool {
   }
 }
 
-fn some_node(pair: #(Node, Cursor)) -> #(Option(Node), Cursor) {
-  #(Some(pair.0), pair.1)
+fn one_node(pair: #(Node, Cursor)) -> #(List(Node), Cursor) {
+  #([pair.0], pair.1)
 }
 
 fn comment(cur: Cursor) -> Result(Cursor, Diagnostic) {
@@ -273,23 +319,22 @@ fn comment(cur: Cursor) -> Result(Cursor, Diagnostic) {
 fn static_text(
   cur: Cursor,
   context: Context,
-) -> Result(#(Option(Node), Cursor), Diagnostic) {
+) -> Result(#(List(Node), Cursor), Diagnostic) {
   let #(raw, rest) = cursor.take_while(cur, fn(c) { c != "<" && c != "{" })
-  let cleaned = case context.preserve {
-    True -> raw
+  let #(before, content, after) = case context.preserve {
+    True -> #([], raw, [])
     False -> clean_space(raw)
   }
-  case cleaned {
-    "" -> Ok(#(None, rest))
-    _ -> {
-      use Nil <- result.try(case string.trim(cleaned) {
-        "" -> Ok(Nil)
-        _ -> check_text(cursor.skip_space(cur), context)
-      })
-      use content <- result.map(decode_entities(cur, cleaned))
-      #(Some(Text(content)), rest)
-    }
+  use Nil <- result.try(case string.trim(content) {
+    "" -> Ok(Nil)
+    _ -> check_text(cursor.skip_space(cur), context)
+  })
+  use content <- result.map(decode_entities(cur, content))
+  let content = case content {
+    "" -> []
+    _ -> [Text(content)]
   }
+  #(list.flatten([before, content, after]), rest)
 }
 
 /// Makes sure that a browser keeps text at this place.
@@ -313,23 +358,25 @@ fn decode_entities(cur: Cursor, content: String) -> Result(String, Diagnostic) {
   )
 }
 
-/// Applies the white space rules of the spec to one text node.
-pub fn clean_space(raw: String) -> String {
+/// Changes each white space run of a text to one space. A run with a line
+/// break at the start or the end becomes its own node, `Text("\n")`, because
+/// its meaning depends on the node next to it.
+fn clean_space(raw: String) -> #(List(Node), String, List(Node)) {
   let chars = string.to_graphemes(raw)
   let #(lead, chars) = list.split_while(chars, cursor.is_space)
   let #(trail, middle) =
     chars |> list.reverse |> list.split_while(cursor.is_space)
   let edge = fn(space: List(String)) {
-    case space == [] || list.contains(space, "\n") {
-      True -> ""
-      False -> " "
+    case space, list.any(space, string.contains(_, "\n")) {
+      [], _ -> #([], "")
+      _, True -> #([Text("\n")], "")
+      _, False -> #([], " ")
     }
   }
+  let #(before, start) = edge(lead)
+  let #(after, end) = edge(trail)
   let middle = collapse(list.reverse(middle), False, [])
-  case middle {
-    "" -> edge(list.append(lead, trail))
-    _ -> edge(lead) <> middle <> edge(list.reverse(trail))
-  }
+  #(before, start <> middle <> end, after)
 }
 
 fn collapse(chars: List(String), in_space: Bool, out: List(String)) -> String {

@@ -33,7 +33,7 @@ pub fn brace() -> String {
     <li>{item.name}</li>
   {/each}
   {#case model.user}
-    {:is Some(user) if user.admin} {@render badge(user)}
+    {:is Some(user) if user.admin}{@render badge(user)}
   {/case}
   <style>
     .nested { color: red; }

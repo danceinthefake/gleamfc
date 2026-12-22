@@ -73,7 +73,7 @@ pub fn view(model model: Model) {
               ),
             ],
           ),
-          gleamfc_element.text("gleamfc counter"),
+          gleamfc_element.text(" gleamfc counter"),
         ],
       ),
       gleamfc_element.element(
@@ -164,7 +164,7 @@ pub fn view(model model: Model) {
             "label",
             [attribute.class("gleamfc-components-counter")],
             [
-              gleamfc_element.text("Text"),
+              gleamfc_element.text("Text "),
               gleamfc_element.element(
                 "input",
                 [
