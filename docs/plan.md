@@ -31,7 +31,8 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8. Editor support | Syntax highlighting and error lists for VS Code, Vim, and Neovim. See [Concepts](editors.md#editors-concepts) in the editor guide. | Done |
 | 8c. Short syntax | Event modifiers, for example `on:input.debounce(300)`, `{:else}` for an empty `{#each}`, and `{@let name = value}`. See [Names for values](spec.md#spec-template-let). | Done |
 | 8d. Server components | `examples/fullstack` runs a component file on the server, with one component for each visitor and one for all visitors. The compiler needed no change. See [Server components](rendering-modes.md#modes-live). | Done |
-| 8a. Language server | Completion, hover, and errors while you type. | Open |
+| 8a. Language server | Errors, hover, go to definition, and completion while you type, with a setup for Neovim. See [Language server](editors.md#editors-lsp). | Done |
+| 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |
 
@@ -61,6 +62,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | Event modifiers | The names of the Lustre functions, for example `prevent_default`. | The Lustre documentation then explains each modifier. |
 | Place of `{@let}` | Only before all other content of its element or block. | The name is then valid in all of the content, and the tag adds no node. |
 | Editor grammars | Define only the markup. Embed the Gleam, CSS, and JavaScript grammars of the editor. | The colors of Gleam code are the same as in a `.gleam` file, and there is no second Gleam grammar to maintain. |
+| Language server | A program between the editor and `gleam lsp`. It changes only the positions. | The types and the errors come from the Gleam compiler, and gleamfc needs no type checker. |
 | Boolean attributes | An expression for `disabled`, `hidden`, and similar attributes is a `Bool`. | In HTML, `disabled="false"` still disables the element. A type error is better than this trap. |
 | Unknown character references | An error, not text. | Before, `&copy;` was in the page as text, with no warning. |
 | Modules without a component file | A warning for `build` and an error for `check`. gleamfc deletes no file. | A user can keep a generated module on purpose. |

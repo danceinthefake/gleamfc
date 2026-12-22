@@ -1,0 +1,96 @@
+// Tests the language server in the counter example: with a small client on
+// both targets, and with Neovim.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { test } from "node:test";
+import { Client, textOf } from "./lsp_client.mjs";
+
+const root = join(import.meta.dirname, "../../examples/counter");
+const file = "src/components/counter.gleamfc";
+const source = readFileSync(join(root, file), "utf8");
+const count = "Count: {int.to_string(model.count)}";
+const edit = (text) => {
+  assert.ok(source.includes(count));
+  return source.replace(count, text);
+};
+
+for (const target of ["javascript", "erlang"]) {
+  test(`the language server on ${target}`, async () => {
+    const client = new Client(root, ["--target", target]);
+    try {
+      const { capabilities } = await client.start();
+      assert.equal(capabilities.hoverProvider, true);
+
+      // An error of Gleam, with characters that are not ASCII before it.
+      const wrong = edit("é😀 {model.count}");
+      client.open(file, wrong);
+      const [error] = await client.waitFor(file, (items) => items.length > 0);
+      assert.match(error.message, /Type mismatch/);
+      assert.equal(textOf(wrong, error.range), "model.count");
+
+      // An error of gleamfc, and then the correct file.
+      const nested = edit("<div></div>");
+      client.change(file, nested);
+      const [found] = await client.waitFor(file, (items) => items[0]?.source === "gleamfc");
+      assert.match(found.message, /<div> is not permitted in <p>/);
+      client.change(file, source);
+      await client.waitFor(file, (items) => items.length === 0);
+
+      const hover = await client.at("hover", file, source, "to_string(model.co|unt)}");
+      assert.match(hover.contents, /Int/);
+      assert.equal(textOf(source, hover.range), "count");
+      assert.equal(await client.at("hover", file, source, "<sec|tion"), null);
+
+      // The definition is in the script, in another component, or in a package.
+      const message = await client.at("definition", file, source, "{Decre|ment}");
+      assert.equal(textOf(source, message.range), "Decrement");
+      const panel = await client.at("definition", file, source, "<panel.vi|ew");
+      assert.equal(basename(panel.uri), "panel.gleamfc");
+      const int = await client.at("definition", file, source, "int.to_str|ing(step)");
+      assert.equal(basename(int.uri), "int.gleam");
+
+      // Completion after a dot, and a name that needs an import.
+      const half = edit("{model.}");
+      client.change(file, half);
+      const fields = await client.at("completion", file, half, "{model.|}");
+      assert.deepEqual(
+        (fields.items ?? fields).map((item) => item.label).sort(),
+        ["count", "draft", "history", "note"],
+      );
+      const name = edit("{se}");
+      client.change(file, name);
+      const names = await client.at("completion", file, name, "{se|}");
+      const item = (names.items ?? names).find((item) => item.label === "set.new");
+      assert.equal(textOf(name, item.textEdit.range), "se");
+      const [added] = item.additionalTextEdits;
+      assert.equal(added.newText, "import gleam/set\n");
+      assert.match(name.split("\n")[added.range.start.line], /^import /);
+      assert.ok(!(names.items ?? names).some((item) => item.label.startsWith("gleamfc_")));
+
+      assert.equal(await client.stop(), 0);
+    } finally {
+      client.server.kill();
+    }
+  });
+}
+
+const has_neovim = spawnSync("nvim", ["--version"]).status === 0;
+
+test("Neovim uses the language server", { skip: !has_neovim }, async () => {
+  const vim = join(import.meta.dirname, "../vim");
+  const script = join(import.meta.dirname, "nvim_lsp.lua");
+  const args = ["--headless", "-u", "NONE", "-n", "--cmd", `set rtp^=${vim}`];
+  args.push("--cmd", "filetype plugin on", "-S", script);
+  const neovim = spawn("nvim", args, { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
+  let output = "";
+  neovim.stdout.on("data", (chunk) => (output += chunk));
+  await new Promise((resolve) => neovim.on("exit", resolve));
+  const result = JSON.parse(output);
+  assert.equal(result.failed, undefined);
+  assert.equal(result.error.text, "model.count");
+  assert.match(result.error.message, /Type mismatch/);
+  assert.match(JSON.stringify(result.hover), /Int/);
+  assert.equal(result.definition, "panel.gleamfc");
+});

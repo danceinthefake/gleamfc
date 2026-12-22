@@ -1,6 +1,6 @@
 // Side effects that the Gleam standard library does not give on JavaScript.
 // src/gleamfc_ffi.erl has the same functions for Erlang.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { Result$Ok, Result$Error } from "./gleam.mjs";
 
 // Runs a program and waits for it. Returns Ok(output) if the exit code is 0.
@@ -33,4 +33,59 @@ export function run_capture(executable, args, cwd) {
 // the Gleam code can call it in a plain loop.
 export function sleep(milliseconds) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+// LANGUAGE SERVER -------------------------------------------------------------
+
+// Starts a language server program and connects it to the editor. Each
+// function gets the program, the state, and one message, and it returns the
+// new state. The process stops when the editor or the program stops.
+export function run_server(executable, args, state, from_editor, from_program) {
+  const program = spawn(executable, args.toArray(), {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const stop = (code) => {
+    program.kill();
+    process.exit(code);
+  };
+  program.on("error", (error) => {
+    console.error(`gleamfc: cannot start ${executable}: ${error.message}`);
+    process.exit(1);
+  });
+  program.on("exit", (code) => process.exit(code ?? 1));
+  program.stdin.on("error", () => {});
+  read_messages(process.stdin, (text) => (state = from_editor(program, state, text)));
+  read_messages(program.stdout, (text) => (state = from_program(program, state, text)));
+  process.stdin.on("end", () => stop(0));
+}
+
+export function send_editor(text) {
+  process.stdout.write(frame(text));
+}
+
+export function send_program(program, text) {
+  program.stdin.write(frame(text));
+}
+
+function frame(text) {
+  return `Content-Length: ${Buffer.byteLength(text)}\r\n\r\n${text}`;
+}
+
+// Calls `handle` with the text of each message in a stream.
+function read_messages(stream, handle) {
+  let data = Buffer.alloc(0);
+  stream.on("data", (chunk) => {
+    data = Buffer.concat([data, chunk]);
+    for (;;) {
+      const end = data.indexOf("\r\n\r\n");
+      if (end < 0) return;
+      const length = /content-length: *(\d+)/i.exec(data.toString("latin1", 0, end));
+      const from = end + 4;
+      const to = from + Number(length?.[1] ?? 0);
+      if (data.length < to) return;
+      const text = data.toString("utf8", from, to);
+      data = data.subarray(to);
+      if (text) handle(text);
+    }
+  });
 }

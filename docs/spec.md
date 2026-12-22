@@ -454,6 +454,7 @@ If a component file has an error, the compiler keeps the previous CSS file. If a
 | `gleam run -m gleamfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
 | `gleam run -m gleamfc -- compile [root]` | Do `build`, then run `gleam build`. Show each error and warning in a generated module at its place in the component file. Exit with the code of `gleam build`. |
 | `gleam run -m gleamfc -- watch [root]` | Do `compile`, then do it again each time a file in `root/src` changes. |
+| `gleam run -m gleamfc -- lsp` | Start the language server. An editor runs this command. See [Language server](editors.md#editors-lsp). |
 | `gleam run -m gleamfc -- help` | Show the usage. |
 
 The commands work on the JavaScript target and on the Erlang target. The compiler formats each module with `gleam format` through a scratch file in `build/gleamfc`.
@@ -511,8 +512,9 @@ Invariants:
 6. Unit tests of `gleamfc/sourcemap` map a markup position, a view parameter, and a script position. They also rewrite a Gleam error, and keep a location in another module.
 7. The browser test in `examples/fullstack` proves invariant 4. It counts the DOM changes in `#app` from the end of HTML parsing until hydration is done. The count must be 0 for SSR and SSG. It also proves that a component with local state renders in each mode and keeps its server-rendered button. A keyed list of two such components changes order, and each component keeps its element and its state. Without the key, these checks fail.
 8. The nesting rules were compared with the HTML parser of Chromium for 222,495 chains of three elements. The compiler accepted no chain that Chromium changes.
+9. Unit tests play the editor and `gleam lsp` against the language server. A test in `editors/test` starts the real server on both targets and in Neovim, and compares each position.
 
 <a id="spec-open"></a>
 ## Open items
 
-1. A language server: completion, hover, and errors while you type. Today, an editor shows the errors of the `compile` and `watch` commands. See [Concepts](editors.md#editors-concepts) in the editor guide.
+1. The VS Code extension does not start the language server. See [Language server](editors.md#editors-lsp).

@@ -164,7 +164,7 @@ Then open <http://localhost:8000/>.
 <a id="readme-status"></a>
 ## Status
 
-Version 0 is a draft. The markup syntax and the component model are not locked. Syntax highlighting is available for VS Code, Vim, and Neovim. A language server is a later step.
+Version 0 is a draft. The markup syntax and the component model are not locked. Syntax highlighting is available for VS Code, Vim, and Neovim. A language server shows errors, types, and completion while you type. Its setup is ready for Neovim. See [Language server](docs/editors.md#editors-lsp).
 
 <a id="readme-license"></a>
 ## License

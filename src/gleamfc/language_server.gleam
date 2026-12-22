@@ -1,0 +1,742 @@
+//// The language server for `.gleamfc` files.
+////
+//// It is between the editor and the language server of Gleam. It gives the
+//// generated module of each open component file to `gleam lsp`, in memory.
+//// It writes a module only if the file does not exist, because `gleam lsp`
+//// does not find a new module in memory. It changes the positions in each
+//// message, so the editor sees only the component file. It also reports the
+//// errors that gleamfc finds.
+////
+//// The functions in this module have no side effects. They take a message and
+//// return the messages to send. `serve` connects them to the two programs.
+
+import gleam/bool
+import gleam/dict.{type Dict}
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/string
+import gleam/uri
+import gleamfc/codegen
+import gleamfc/compiler
+import gleamfc/diagnostic.{type Diagnostic}
+import gleamfc/language_server/json_value.{
+  type JsonValue, Array, Bool, Int, Null, Object, String,
+}
+import gleamfc/language_server/positions.{
+  type Position, type Positions, type Range, Position, Range,
+}
+import simplifile
+
+/// A thing to do after a message.
+pub type Action {
+  WriteModule(path: String, text: String)
+  ToEditor(JsonValue)
+  ToGleam(JsonValue)
+}
+
+pub opaque type State {
+  State(
+    documents: Dict(String, Document),
+    /// The method and the component file of each request that has no answer.
+    pending: Dict(String, #(String, String)),
+    /// Reads a file on disk.
+    read: fn(String) -> Result(String, Nil),
+  )
+}
+
+type Document {
+  Document(
+    source: String,
+    /// The generated module that `gleam lsp` has. It is `None` if the text
+    /// has an error that gleamfc reports.
+    positions: Option(Positions),
+    error: Option(Diagnostic),
+    /// The number of versions that `gleam lsp` got. 0 means that the module
+    /// is not open there.
+    version: Int,
+    /// The diagnostics of `gleam lsp`, with positions in the module.
+    gleam_diagnostics: List(JsonValue),
+  )
+}
+
+pub fn new(read: fn(String) -> Result(String, Nil)) -> State {
+  State(documents: dict.new(), pending: dict.new(), read:)
+}
+
+/// Starts `gleam lsp` and passes the messages on until the editor stops the
+/// server.
+pub fn serve() -> Nil {
+  let read = fn(path) { simplifile.read(path) |> result.replace_error(Nil) }
+  let step = fn(handle) {
+    fn(gleam, state, text) {
+      case json_value.parse(text) {
+        Error(Nil) -> state
+        Ok(message) -> {
+          let #(state, actions) = handle(state, message)
+          list.each(actions, fn(action) {
+            case action {
+              WriteModule(path:, text:) -> {
+                let _ = simplifile.write(path, text)
+                Nil
+              }
+              ToEditor(message) -> send_editor(json_value.to_string(message))
+              ToGleam(message) ->
+                send_gleam(gleam, json_value.to_string(message))
+            }
+          })
+          state
+        }
+      }
+    }
+  }
+  run_server("gleam", ["lsp"], new(read), step(from_editor), step(from_gleam))
+}
+
+/// The running `gleam lsp` program.
+type Gleam
+
+@external(erlang, "gleamfc_ffi", "run_server")
+@external(javascript, "../gleamfc_ffi.mjs", "run_server")
+fn run_server(
+  executable: String,
+  arguments: List(String),
+  state: State,
+  from_editor: fn(Gleam, State, String) -> State,
+  from_gleam: fn(Gleam, State, String) -> State,
+) -> Nil
+
+@external(erlang, "gleamfc_ffi", "send_editor")
+@external(javascript, "../gleamfc_ffi.mjs", "send_editor")
+fn send_editor(text: String) -> Nil
+
+@external(erlang, "gleamfc_ffi", "send_program")
+@external(javascript, "../gleamfc_ffi.mjs", "send_program")
+fn send_gleam(gleam: Gleam, text: String) -> Nil
+
+// FROM THE EDITOR -------------------------------------------------------------
+
+/// The requests that `gleam lsp` answers for a position in a file.
+const position_requests = [
+  #("textDocument/hover", "hoverProvider"),
+  #("textDocument/definition", "definitionProvider"),
+  #("textDocument/typeDefinition", "typeDefinitionProvider"),
+  #("textDocument/signatureHelp", "signatureHelpProvider"),
+  #("textDocument/completion", "completionProvider"),
+]
+
+/// Handles one message from the editor.
+pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
+  let id = json_value.get(message, ["id"])
+  let file =
+    json_value.get_string(message, ["params", "textDocument", "uri"])
+    |> result.unwrap("")
+  case json_value.get_string(message, ["method"]), id {
+    // An answer to a request of `gleam lsp`.
+    Error(Nil), _ -> #(state, [ToGleam(message)])
+    Ok("initialize" as method), Ok(id) -> #(expect(state, id, method, ""), [
+      ToGleam(message),
+    ])
+    Ok("shutdown"), _ -> #(state, [ToGleam(message)])
+    Ok("textDocument/didOpen"), _ -> {
+      let text =
+        json_value.get_string(message, ["params", "textDocument", "text"])
+      change(state, file, result.unwrap(text, ""))
+    }
+    Ok("textDocument/didChange"), _ ->
+      case json_value.get(message, ["params", "contentChanges"]) {
+        Ok(Array(changes)) ->
+          case
+            list.last(changes) |> result.try(json_value.get_string(_, ["text"]))
+          {
+            Ok(text) -> change(state, file, text)
+            Error(Nil) -> #(state, [])
+          }
+        _ -> #(state, [])
+      }
+    Ok("textDocument/didClose"), _ -> close(state, file)
+    Ok(method), Ok(id) ->
+      case list.key_find(position_requests, method) {
+        Ok(_) -> ask(state, message, id, method, file)
+        Error(Nil) -> #(state, [ToEditor(not_supported(id, method))])
+      }
+    Ok("textDocument/" <> _), _ -> #(state, [])
+    // Other notifications, for example `initialized` and `exit`.
+    Ok(_), _ -> #(state, [ToGleam(message)])
+  }
+}
+
+fn expect(state: State, id: JsonValue, method: String, file: String) -> State {
+  let pending =
+    dict.insert(state.pending, json_value.to_string(id), #(method, file))
+  State(..state, pending:)
+}
+
+fn answer(id: JsonValue, result: JsonValue) -> JsonValue {
+  Object([#("jsonrpc", String("2.0")), #("id", id), #("result", result)])
+}
+
+fn notification(method: String, params: JsonValue) -> JsonValue {
+  Object([
+    #("jsonrpc", String("2.0")),
+    #("method", String(method)),
+    #("params", params),
+  ])
+}
+
+fn not_supported(id: JsonValue, method: String) -> JsonValue {
+  let error =
+    Object([
+      #("code", Int(-32_601)),
+      #("message", String("gleamfc does not support " <> method <> ".")),
+    ])
+  Object([#("jsonrpc", String("2.0")), #("id", id), #("error", error)])
+}
+
+/// Compiles the new text of a component file. If gleamfc finds an error,
+/// `gleam lsp` keeps the previous module.
+fn change(
+  state: State,
+  file: String,
+  source: String,
+) -> #(State, List(Action)) {
+  let previous =
+    dict.get(state.documents, file)
+    |> result.unwrap(
+      Document(
+        source: "",
+        positions: None,
+        error: None,
+        version: 0,
+        gleam_diagnostics: [],
+      ),
+    )
+  let #(document, actions) = case compile(source, file) {
+    Error(error) -> #(
+      Document(..previous, source:, positions: None, error: Some(error)),
+      [],
+    )
+    Ok(output) -> {
+      let positions = positions.new(source:, generated: output.module, output:)
+      let version = previous.version + 1
+      #(
+        Document(
+          ..previous,
+          source:,
+          positions: Some(positions),
+          error: None,
+          version:,
+        ),
+        list.append(new_module(state, file, version, output.module), [
+          ToGleam(module_text(module_uri(file), version, output.module)),
+        ]),
+      )
+    }
+  }
+  let state =
+    State(..state, documents: dict.insert(state.documents, file, document))
+  // After a gleamfc error, `gleam lsp` sends its diagnostics again only if
+  // they change. Thus, show the previous ones.
+  let show = document.error != None || previous.error != None
+  case show {
+    True -> #(state, list.append(actions, [ToEditor(report(file, document))]))
+    False -> #(state, actions)
+  }
+}
+
+/// Writes the first version of a module that does not exist on disk.
+fn new_module(
+  state: State,
+  file: String,
+  version: Int,
+  text: String,
+) -> List(Action) {
+  let is_component =
+    string.contains(file, "/src/") && string.ends_with(file, ".gleamfc")
+  case to_path(module_uri(file)) {
+    Ok(path) if version == 1 && is_component ->
+      case state.read(path) {
+        Ok(_) -> []
+        Error(Nil) -> [WriteModule(path:, text:)]
+      }
+    _ -> []
+  }
+}
+
+fn compile(
+  source: String,
+  file: String,
+) -> Result(compiler.Output, Diagnostic) {
+  let path = case list.reverse(string.split(file, "/src/")) {
+    [path, _, ..] -> path
+    _ -> "component.gleamfc"
+  }
+  compiler.compile(
+    source:,
+    path: "src/" <> path,
+    module_name: string.drop_end(path, string.length(".gleamfc")),
+  )
+}
+
+/// The address of the generated module of a component file.
+fn module_uri(file: String) -> String {
+  string.drop_end(file, 2)
+}
+
+fn module_text(module: String, version: Int, text: String) -> JsonValue {
+  case version {
+    1 ->
+      notification(
+        "textDocument/didOpen",
+        Object([
+          #(
+            "textDocument",
+            Object([
+              #("uri", String(module)),
+              #("languageId", String("gleam")),
+              #("version", Int(version)),
+              #("text", String(text)),
+            ]),
+          ),
+        ]),
+      )
+    _ ->
+      notification(
+        "textDocument/didChange",
+        Object([
+          #(
+            "textDocument",
+            Object([#("uri", String(module)), #("version", Int(version))]),
+          ),
+          #("contentChanges", Array([Object([#("text", String(text))])])),
+        ]),
+      )
+  }
+}
+
+fn close(state: State, file: String) -> #(State, List(Action)) {
+  let actions = case dict.get(state.documents, file) {
+    Ok(Document(version:, ..)) if version > 0 -> [
+      ToGleam(notification(
+        "textDocument/didClose",
+        Object([
+          #("textDocument", Object([#("uri", String(module_uri(file)))])),
+        ]),
+      )),
+    ]
+    _ -> []
+  }
+  let state = State(..state, documents: dict.delete(state.documents, file))
+  #(state, list.append(actions, [ToEditor(diagnostics(file, []))]))
+}
+
+/// Sends a request with a position to `gleam lsp`. If the position is not in
+/// Gleam code, the answer is null.
+fn ask(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  method: String,
+  file: String,
+) -> #(State, List(Action)) {
+  let request = {
+    use document <- result.try(dict.get(state.documents, file))
+    use positions <- result.try(option.to_result(document.positions, Nil))
+    use params <- result.try(json_value.get(message, ["params"]))
+    use at <- result.try(
+      json_value.get(params, ["position"]) |> result.try(to_position),
+    )
+    use at <- result.map(positions.generated(positions, at))
+    let document = Object([#("uri", String(module_uri(file)))])
+    json_value.set(
+      message,
+      "params",
+      params
+        |> json_value.set("textDocument", document)
+        |> json_value.set("position", from_position(at)),
+    )
+  }
+  case request {
+    Ok(request) -> #(expect(state, id, method, file), [ToGleam(request)])
+    Error(Nil) -> #(state, [ToEditor(answer(id, Null))])
+  }
+}
+
+// FROM GLEAM ------------------------------------------------------------------
+
+/// Handles one message from `gleam lsp`.
+pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
+  let id = json_value.get(message, ["id"])
+  case json_value.get_string(message, ["method"]), id {
+    Ok("textDocument/publishDiagnostics"), _ -> diagnosed(state, message)
+    Error(Nil), Ok(id) -> {
+      let key = json_value.to_string(id)
+      let pending = dict.delete(state.pending, key)
+      let message = case
+        dict.get(state.pending, key),
+        json_value.get(message, ["result"])
+      {
+        Ok(#(method, file)), Ok(result) ->
+          json_value.set(
+            message,
+            "result",
+            answered(state, method, file, result),
+          )
+        _, _ -> message
+      }
+      #(State(..state, pending:), [ToEditor(message)])
+    }
+    // Requests and other notifications, for example the progress.
+    _, _ -> #(state, [ToEditor(message)])
+  }
+}
+
+/// Changes the result of a request.
+fn answered(
+  state: State,
+  method: String,
+  file: String,
+  result: JsonValue,
+) -> JsonValue {
+  let positions = {
+    use document <- result.try(dict.get(state.documents, file))
+    option.to_result(document.positions, Nil)
+  }
+  case method, positions {
+    "initialize", _ -> capabilities(result)
+    "textDocument/definition", _ | "textDocument/typeDefinition", _ ->
+      locations(state, result)
+    "textDocument/hover", Ok(positions) -> hover(positions, result)
+    "textDocument/completion", Ok(positions) -> completion(positions, result)
+    "textDocument/signatureHelp", _ -> result
+    _, _ -> Null
+  }
+}
+
+/// The server can do only the things that it can change the positions for.
+fn capabilities(result: JsonValue) -> JsonValue {
+  let provided =
+    list.filter_map(position_requests, fn(request) {
+      json_value.get(result, ["capabilities", request.1])
+      |> result.map(fn(value) { #(request.1, value) })
+    })
+  let sync = Object([#("openClose", Bool(True)), #("change", Int(1))])
+  Object([
+    #("capabilities", Object([#("textDocumentSync", sync), ..provided])),
+    #("serverInfo", Object([#("name", String("gleamfc"))])),
+  ])
+}
+
+fn hover(positions: Positions, result: JsonValue) -> JsonValue {
+  let range = {
+    use range <- result.try(json_value.get(result, ["range"]))
+    use range <- result.try(to_range(range))
+    positions.source_range(positions, range)
+  }
+  case range {
+    Ok(range) -> json_value.set(result, "range", from_range(range))
+    Error(Nil) -> json_value.delete(result, "range")
+  }
+}
+
+/// Changes the locations in generated modules to the component files.
+fn locations(state: State, result: JsonValue) -> JsonValue {
+  case result {
+    Array(items) -> Array(list.map(items, locations(state, _)))
+    Object(_) -> {
+      // A `Location` has `uri` and `range`. A `LocationLink` has other names.
+      result
+      |> location(state, _, "uri", ["range"])
+      |> location(state, _, "targetUri", ["targetRange", "targetSelectionRange"])
+      |> json_value.delete("originSelectionRange")
+    }
+    _ -> result
+  }
+}
+
+fn location(
+  state: State,
+  value: JsonValue,
+  uri_field: String,
+  range_fields: List(String),
+) -> JsonValue {
+  let found = {
+    use module <- result.try(json_value.get_string(value, [uri_field]))
+    use #(file, positions) <- result.map(component_of(state, module))
+    use value, field <- list.fold(
+      range_fields,
+      json_value.set(value, uri_field, String(file)),
+    )
+    let range = {
+      use range <- result.try(json_value.get(value, [field]))
+      use range <- result.try(to_range(range))
+      positions.source_range(positions, range)
+    }
+    // Generated code, for example the head of `view`, is not in the
+    // component file. Go to the start of the file.
+    let start = Position(0, 0)
+    let range = result.unwrap(range, Range(start, start))
+    json_value.set(value, field, from_range(range))
+  }
+  result.unwrap(found, value)
+}
+
+/// The component file of a generated module, with its positions. If the
+/// editor does not have the file open, the text comes from the disk.
+fn component_of(
+  state: State,
+  module: String,
+) -> Result(#(String, Positions), Nil) {
+  let file = module <> "fc"
+  case dict.get(state.documents, file) {
+    Ok(Document(positions: Some(positions), ..)) -> Ok(#(file, positions))
+    Ok(_) -> Error(Nil)
+    Error(Nil) -> {
+      use source <- result.try(to_path(file) |> result.try(state.read))
+      use generated <- result.try(to_path(module) |> result.try(state.read))
+      let is_generated = string.starts_with(generated, codegen.header_prefix)
+      use output <- result.try(
+        compile(source, file) |> result.replace_error(Nil),
+      )
+      case is_generated {
+        True -> Ok(#(file, positions.new(source:, generated:, output:)))
+        False -> Error(Nil)
+      }
+    }
+  }
+}
+
+fn to_path(file: String) -> Result(String, Nil) {
+  case file {
+    "file://" <> path -> uri.percent_decode(path)
+    _ -> Error(Nil)
+  }
+}
+
+fn completion(positions: Positions, result: JsonValue) -> JsonValue {
+  case result, json_value.get(result, ["items"]) {
+    Array(items), _ -> Array(completion_items(positions, items))
+    _, Ok(Array(items)) ->
+      json_value.set(result, "items", Array(completion_items(positions, items)))
+    _, _ -> result
+  }
+}
+
+/// Changes the ranges of the items. A list can have thousands of items, and
+/// most of them have the same range. Thus, `ranges` keeps each new range.
+fn completion_items(
+  positions: Positions,
+  items: List(JsonValue),
+) -> List(JsonValue) {
+  let #(_, found) =
+    list.fold(items, #(dict.new(), []), fn(state, item) {
+      let #(ranges, found) = state
+      let edits =
+        list.append(
+          json_value.get(item, ["textEdit"])
+            |> result.map(list.wrap)
+            |> result.unwrap([]),
+          case json_value.get(item, ["additionalTextEdits"]) {
+            Ok(Array(edits)) -> edits
+            _ -> []
+          },
+        )
+      let ranges =
+        list.fold(edits, ranges, fn(ranges, edit) {
+          add_range(positions, ranges, edit)
+        })
+      case completion_item(positions, ranges, item) {
+        Ok(item) -> #(ranges, [item, ..found])
+        Error(Nil) -> #(ranges, found)
+      }
+    })
+  list.reverse(found)
+}
+
+/// The new range of an edit for each range in the generated module.
+type Ranges =
+  Dict(JsonValue, Result(JsonValue, Nil))
+
+fn add_range(positions: Positions, ranges: Ranges, edit: JsonValue) -> Ranges {
+  case json_value.get(edit, ["range"]) {
+    Ok(range) ->
+      case dict.has_key(ranges, range) {
+        True -> ranges
+        False -> dict.insert(ranges, range, edit_range(positions, range))
+      }
+    Error(Nil) -> ranges
+  }
+}
+
+fn edit_range(
+  positions: Positions,
+  range: JsonValue,
+) -> Result(JsonValue, Nil) {
+  use range <- result.try(to_range(range))
+  use start <- result.try(positions.source(positions, range.start))
+  use end <- result.map(positions.source(positions, range.end))
+  from_range(Range(start, end))
+}
+
+fn completion_item(
+  positions: Positions,
+  ranges: Ranges,
+  item: JsonValue,
+) -> Result(JsonValue, Nil) {
+  let change = fn(edit) {
+    use range <- result.try(json_value.get(edit, ["range"]))
+    use range <- result.map(dict.get(ranges, range) |> result.flatten)
+    json_value.set(edit, "range", range)
+  }
+  // The names that only the generated code uses start with `gleamfc_`.
+  let label = json_value.get_string(item, ["label"]) |> result.unwrap("")
+  use <- bool.guard(string.starts_with(label, "gleamfc_"), Error(Nil))
+  use item <- result.try(case json_value.get(item, ["textEdit"]) {
+    Ok(edit) -> change(edit) |> result.map(json_value.set(item, "textEdit", _))
+    Error(Nil) -> Ok(item)
+  })
+  case json_value.get(item, ["additionalTextEdits"]) {
+    Ok(Array(edits)) ->
+      list.try_map(edits, fn(edit) {
+        result.lazy_or(change(edit), fn() { import_edit(positions, edit) })
+      })
+      |> result.map(fn(edits) {
+        json_value.set(item, "additionalTextEdits", Array(edits))
+      })
+    _ -> Ok(item)
+  }
+}
+
+/// An edit that adds an import. The generated module can have its own imports
+/// before the script, so the place can be there. The new import then goes to
+/// the start of the script.
+fn import_edit(
+  positions: Positions,
+  edit: JsonValue,
+) -> Result(JsonValue, Nil) {
+  use start <- result.map(positions.script_start(positions))
+  json_value.set(edit, "range", from_range(Range(start, start)))
+}
+
+// DIAGNOSTICS -----------------------------------------------------------------
+
+/// Keeps the diagnostics of a generated module and shows them in its
+/// component file. The Gleam server of the editor shows the others.
+fn diagnosed(state: State, message: JsonValue) -> #(State, List(Action)) {
+  let found = {
+    use module <- result.try(json_value.get_string(message, ["params", "uri"]))
+    use items <- result.map(json_value.get(message, ["params", "diagnostics"]))
+    case items {
+      Array(items) -> #(module, items)
+      _ -> #(module, [])
+    }
+  }
+  case found {
+    Error(Nil) -> #(state, [])
+    Ok(#(module, items)) -> {
+      let file = module <> "fc"
+      case dict.get(state.documents, file) {
+        Ok(document) -> {
+          let document = Document(..document, gleam_diagnostics: items)
+          let documents = dict.insert(state.documents, file, document)
+          #(State(..state, documents:), [ToEditor(report(file, document))])
+        }
+        Error(Nil) ->
+          case component_of(state, module) {
+            Ok(#(file, positions)) -> {
+              let items = list.map(items, gleam_diagnostic(positions, _))
+              #(state, [ToEditor(diagnostics(file, items))])
+            }
+            Error(Nil) -> #(state, [])
+          }
+      }
+    }
+  }
+}
+
+fn diagnostics(file: String, items: List(JsonValue)) -> JsonValue {
+  notification(
+    "textDocument/publishDiagnostics",
+    Object([#("uri", String(file)), #("diagnostics", Array(items))]),
+  )
+}
+
+/// The diagnostics of an open component file.
+fn report(file: String, document: Document) -> JsonValue {
+  let items = case document.error, document.positions {
+    Some(error), _ -> [gleamfc_diagnostic(document.source, error)]
+    None, Some(positions) ->
+      list.map(document.gleam_diagnostics, gleam_diagnostic(positions, _))
+    None, None -> []
+  }
+  diagnostics(file, items)
+}
+
+fn gleamfc_diagnostic(source: String, error: Diagnostic) -> JsonValue {
+  let text =
+    string.split(source, "\n")
+    |> list.drop(error.line - 1)
+    |> list.first
+    |> result.unwrap("")
+  let start = positions.from_column(text, error.line, error.column)
+  let end = positions.from_column(text, error.line, error.column + 1)
+  Object([
+    #("range", from_range(Range(start, end))),
+    #("severity", Int(1)),
+    #("source", String("gleamfc")),
+    #("message", String(error.message)),
+  ])
+}
+
+fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {
+  let range = {
+    use range <- result.try(json_value.get(item, ["range"]))
+    use range <- result.try(to_range(range))
+    positions.source_range(positions, range)
+  }
+  let item = json_value.delete(item, "relatedInformation")
+  case range {
+    Ok(range) -> json_value.set(item, "range", from_range(range))
+    Error(Nil) -> {
+      let start = Position(0, 0)
+      let message =
+        json_value.get_string(item, ["message"]) |> result.unwrap("")
+      item
+      |> json_value.set("range", from_range(Range(start, start)))
+      |> json_value.set(
+        "message",
+        String("In the code that gleamfc generates: " <> message),
+      )
+    }
+  }
+}
+
+// POSITIONS -------------------------------------------------------------------
+
+fn to_position(value: JsonValue) -> Result(Position, Nil) {
+  use line <- result.try(json_value.get_int(value, ["line"]))
+  use character <- result.map(json_value.get_int(value, ["character"]))
+  Position(line, character)
+}
+
+fn from_position(position: Position) -> JsonValue {
+  Object([
+    #("line", Int(position.line)),
+    #("character", Int(position.character)),
+  ])
+}
+
+fn to_range(value: JsonValue) -> Result(Range, Nil) {
+  use start <- result.try(json_value.get(value, ["start"]))
+  use start <- result.try(to_position(start))
+  use end <- result.try(json_value.get(value, ["end"]))
+  use end <- result.map(to_position(end))
+  Range(start, end)
+}
+
+fn from_range(range: Range) -> JsonValue {
+  Object([
+    #("start", from_position(range.start)),
+    #("end", from_position(range.end)),
+  ])
+}

@@ -127,7 +127,7 @@ sequenceDiagram
 
 | File | Job |
 | --- | --- |
-| `src/gleamfc.gleam` | The command line interface: `build`, `check`, `compile`, `watch`, and `help`. |
+| `src/gleamfc.gleam` | The command line interface: `build`, `check`, `compile`, `watch`, `lsp`, and `help`. |
 | `src/gleamfc/compiler.gleam` | The pipeline for one file. It has no side effects. |
 | `src/gleamfc/sfc.gleam` | The file parser. It takes out the blocks. |
 | `src/gleamfc/template.gleam` | The markup parser and the node tree. |
@@ -139,9 +139,12 @@ sequenceDiagram
 | `src/gleamfc/entities.gleam` | HTML character references, for example `&copy;`. |
 | `src/gleamfc/diagnostic.gleam` | Error messages with a line and a column. |
 | `src/gleamfc/sourcemap.gleam` | Maps a Gleam error in a generated module back to the component file. See [Error mapping](spec.md#spec-errors). |
+| `src/gleamfc/language_server.gleam` | The language server. It is between the editor and `gleam lsp`. See [Language server](editors.md#editors-lsp). |
+| `src/gleamfc/language_server/positions.gleam` | Changes a position of the editor to a position in the generated module, and back. |
+| `src/gleamfc/language_server/json_value.gleam` | JSON messages as values, with each unknown field kept. |
 | `src/gleamfc/hydration.gleam` | The model handoff for SSR and SSG: `json_script` and `read_json_script`. |
 | `src/gleamfc/component.gleam` | `render`: draws a component with local state, with a declarative shadow root outside the browser. |
-| `src/gleamfc_ffi.mjs`, `src/gleamfc_ffi.erl` | Run a program (`gleam format`, `gleam build`), wait, and set the exit code, on JavaScript and on Erlang. |
+| `src/gleamfc_ffi.mjs`, `src/gleamfc_ffi.erl` | Run a program (`gleam format`, `gleam build`, `gleam lsp`), wait, and set the exit code, on JavaScript and on Erlang. |
 | `src/gleamfc_runtime_ffi.mjs` | Browser side of the runtime helpers. |
 
 <a id="how-decisions"></a>
@@ -160,7 +163,8 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 102 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 109 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `cd editors/test && npm test` | The editors highlight the syntax, and the language server gives correct positions on both targets and in Neovim. |
 | `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the three example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
 | `cd examples/counter && gleam test` | The views render to the expected HTML. |

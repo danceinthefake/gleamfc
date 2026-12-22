@@ -1,0 +1,52 @@
+-- Runs in Neovim. It opens the counter example with the language server and
+-- prints one JSON line with the results.
+local function wait(name, condition)
+  if not vim.wait(40000, condition, 50) then
+    error('timeout: ' .. name)
+  end
+end
+
+local function result()
+  vim.lsp.enable('gleamfc')
+  vim.cmd.edit('src/components/counter.gleamfc')
+  local buffer = vim.api.nvim_get_current_buf()
+  wait('attach', function()
+    return #vim.lsp.get_clients({ bufnr = buffer, name = 'gleamfc' }) == 1
+  end)
+  local client = vim.lsp.get_clients({ bufnr = buffer })[1]
+  wait('initialize', function() return client.initialized end)
+
+  local function at(text, offset)
+    local line = vim.fn.search('\\V' .. text, 'cw')
+    vim.api.nvim_win_set_cursor(0, { line, vim.fn.col('.') - 1 + offset })
+    return vim.lsp.util.make_position_params(0, client.offset_encoding)
+  end
+  local function ask(method, params)
+    local answer = client:request_sync(method, params, 40000, buffer)
+    return answer and answer.result
+  end
+
+  -- An edit that is not saved.
+  local start = vim.fn.search('\\VCount: {int.to_string(model.count)}', 'cw')
+  local line = vim.fn.getline(start)
+  vim.fn.setline(start, '    Count: {model.count}')
+  wait('error', function() return #vim.diagnostic.get(buffer) > 0 end)
+  local found = vim.diagnostic.get(buffer)[1]
+  local text = vim.api.nvim_buf_get_text(
+    buffer, found.lnum, found.col, found.end_lnum, found.end_col, {})[1]
+  vim.fn.setline(start, line)
+  wait('no error', function() return #vim.diagnostic.get(buffer) == 0 end)
+
+  local hover = ask('textDocument/hover', at('to_string(model.count)', 17))
+  local place = ask('textDocument/definition', at('panel.view', 7))
+  client:stop()
+  return {
+    error = { text = text, message = found.message },
+    hover = hover and hover.contents,
+    definition = place and vim.fs.basename(place.uri),
+  }
+end
+
+local ok, value = pcall(result)
+io.stdout:write(vim.json.encode(ok and value or { failed = value }) .. '\n')
+vim.cmd('qall!')

@@ -95,6 +95,12 @@ pub fn lookup(
   }
 }
 
+/// Each character of the markup code: its place in the generated module and
+/// its place in the component file.
+pub fn markup_positions(map: SourceMap) -> Dict(#(Int, Int), #(Int, Int)) {
+  map.markup
+}
+
 /// Maps a script line by its text. If the same text is on more than one
 /// line, the same occurrence number is used in both files.
 fn lookup_script(

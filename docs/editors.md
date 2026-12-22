@@ -14,6 +14,9 @@ Grammar
 Embedded language
 : A language in a part of a file. The gleamfc grammars define only the markup. For Gleam, CSS, and JavaScript, they use the grammars that the editor already has.
 
+Language server
+: A program that gives an editor errors, types, and completion while you type. The editor starts it and sends each change to it. Gleam has its own language server, `gleam lsp`, but it reads only `.gleam` files.
+
 | Editor | Folder | Gleam grammar |
 | --- | --- | --- |
 | VS Code | `editors/vscode` | The official Gleam extension. VS Code installs it with the gleamfc extension. |
@@ -68,11 +71,57 @@ ln -s "$PWD/editors/vim" ~/.vim/pack/gleamfc/start/gleamfc
 
 In a component file, `:make` runs `gleam run -m gleamfc -- compile`. The cursor goes to the first error in the `.gleamfc` file, and `:copen` shows all of them.
 
+<a id="editors-lsp"></a>
+## Language server
+
+The command `gleam run -m gleamfc -- lsp` starts the language server of gleamfc. It gives these functions in a component file:
+
+- errors of gleamfc and Gleam while you type, before you save the file
+- the type and the documentation of the name below the cursor
+- go to definition, also from a tag such as `<panel.view>` to its component file
+- completion, with the import that a name needs
+- the parameters of the function that you call
+
+The server compiles the text of the editor in memory. It gives the generated module to `gleam lsp` and changes each position in the answers. Thus, all types and errors come from the Gleam compiler.
+
+```mermaid
+flowchart LR
+  A["Editor"] -- "panel.gleamfc" --> B["gleamfc lsp"]
+  B -- "panel.gleam, in memory" --> C["gleam lsp"]
+  C -- "position in panel.gleam" --> B
+  B -- "position in panel.gleamfc" --> A
+```
+
+<a id="editors-lsp-neovim"></a>
+### Setup in Neovim
+
+The setup needs Neovim 0.11 or later and the package from [Vim and Neovim](#editors-vim). Do these steps:
+
+1. Make sure that gleamfc is a dependency of your project.
+2. Run `gleam build` one time in your project.
+3. Add this line to your `init.lua`:
+
+```lua
+vim.lsp.enable('gleamfc')
+```
+
+4. Open a component file.
+
+<a id="editors-lsp-other"></a>
+### Setup in other editors
+
+An editor that can start a language server can use gleamfc. Use the command `gleam run --no-print-progress -m gleamfc -- lsp`. Start it in the folder that has the `gleam.toml` file.
+
+The VS Code extension does not start the server yet. Use the task in [VS Code](#editors-vscode) to see the errors.
+
 <a id="editors-limits"></a>
 ## Limits
 
 1. A grammar reads patterns and does not know the full structure of the file. A `<script>` tag is Gleam if it starts at column 1 and has no `src` or `type` attribute. It is also Gleam if it has the attribute `args`, `component`, or `lang="gleam"`. Each other `<script>` tag is JavaScript. The compiler does not use this rule. See [File structure](spec.md#spec-file).
-2. There is no language server. Thus, completion, hover, and errors while you type are not available. See [Open items](spec.md#spec-open).
+2. The language server does not write the CSS file, and it does not update a generated module that exists. Use `watch` or `compile` for that. If a new component has no module, the server writes the module one time, because `gleam lsp` cannot find it in memory.
+3. If the text has an error that gleamfc reports, hover and completion give no answer until you correct it.
+4. The server shows only the errors of component files. The Gleam language server of your editor shows the errors of `.gleam` files.
+5. The server has no rename, no code actions, and no formatting.
 
 <a id="editors-proof"></a>
 ## Proof
@@ -83,4 +132,4 @@ npm install
 npm test
 ```
 
-One table of cases, `cases.mjs`, tests all editors. Each case names a piece of text in `fixture.gleamfc` and the type that it must have. The VS Code test uses the same grammar engine as VS Code. The Vim test starts Vim and Neovim, and it skips an editor that is not installed. The tests also make sure that each example component ends in plain markup, and that the editors can read the errors of gleamfc and Gleam.
+One table of cases, `cases.mjs`, tests all editors. Each case names a piece of text in `fixture.gleamfc` and the type that it must have. The VS Code test uses the same grammar engine as VS Code. The Vim test starts Vim and Neovim, and it skips an editor that is not installed. The language server test, `lsp.test.mjs`, starts the server in `examples/counter` on JavaScript and on Erlang. It makes errors, asks for types, definitions, and completion, and compares each position. It then does the same in Neovim with the setup above. Run `gleam build` in the example first. The tests also make sure that each example component ends in plain markup, and that the editors can read the errors of gleamfc and Gleam.

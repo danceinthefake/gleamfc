@@ -12,6 +12,7 @@ import gleam/string
 import gleamfc/codegen
 import gleamfc/compiler
 import gleamfc/diagnostic
+import gleamfc/language_server
 import gleamfc/sourcemap
 import gleamfc/text
 import simplifile
@@ -24,6 +25,7 @@ Usage:
   gleam run -m gleamfc -- check [root] [--css=PATH]
   gleam run -m gleamfc -- compile [root] [--css=PATH]
   gleam run -m gleamfc -- watch [root] [--css=PATH]
+  gleam run -m gleamfc -- lsp
   gleam run -m gleamfc -- help
 
 Commands:
@@ -35,6 +37,7 @@ Commands:
           module at its line and column in the .gleamfc file.
   watch   Do compile, then do it again each time a file in root/src
           changes. Press Ctrl+C to stop.
+  lsp     Start the language server. An editor runs this command.
 
 Options:
   root          The project directory. The default is the current directory.
@@ -59,6 +62,10 @@ pub fn execute(arguments: List(String)) -> Bool {
       watch(root, css)
       True
     }
+    Ok(LanguageServer) -> {
+      language_server.serve()
+      True
+    }
     Ok(Help) -> {
       io.println(usage)
       True
@@ -81,6 +88,7 @@ type Mode {
 type Command {
   Run(mode: Mode, root: String, css: String)
   Watch(root: String, css: String)
+  LanguageServer
   Help
 }
 
@@ -98,6 +106,7 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
     ["check", root] -> Ok(Run(Check, root, css))
     ["compile"] -> Ok(Run(Compile, ".", css))
     ["compile", root] -> Ok(Run(Compile, root, css))
+    ["lsp"] -> Ok(LanguageServer)
     ["watch"] -> Ok(Watch(".", css))
     ["watch", root] -> Ok(Watch(root, css))
     [command, ..] -> Error("Unknown command or extra argument: " <> command)
