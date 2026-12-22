@@ -11,8 +11,8 @@
   "surroundingPairs": [["{", "}"], ["(", ")"], ["[", "]"], ["\"", "\""], ["<", ">"]],
   "folding": {
     "markers": {
-      "start": "^\\s*(?:<(?:script|style)\\b(?!.*</)|\\{#(?:if|each|case)\\b(?!.*\\{/)).*$",
-      "end": "^\\s*(?:</(?:script|style)>|\\{/(?:if|each|case)\\})"
+      "start": "^\\s*(?:<(?:script|style)\\b(?!.*</)|\\{#(?:if|each|case|slot)\\b(?!.*\\{/)).*$",
+      "end": "^\\s*(?:</(?:script|style)>|\\{/(?:if|each|case|slot)\\})"
     }
   }
 }

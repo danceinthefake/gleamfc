@@ -11,6 +11,9 @@ pub fn brace() -> String {
   Text &amp; more: {int.to_string({ model.count + 41 })} after
   <button on:click={Clicked("}")} {attribute.value(draft)}>Go</button>
   <button.view label="Add" on_press={Increment} />
+  <panel.view>
+    {#slot row as entry, position}<em>{entry.name}</em>{/slot}
+  </panel.view>
   <p class:active={is_on} title={#("a", 41).0}>tuple</p>
   <Wrong />
   {case draft { "" -> "none" _ -> draft } |> show} rest

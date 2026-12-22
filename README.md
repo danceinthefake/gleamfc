@@ -125,6 +125,7 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `{#case value}{:is Some(x)}...{:is None}...{/case}` | Gleam pattern matching. |
 | `{@render element}` | Insert an `Element`. |
 | `<button.view label="Add" />` | Call another component. |
+| `<panel.view>{#slot title}...{/slot}</panel.view>` | Give a component more than one piece of markup. |
 | `<clicker.element start="3" />` | Use a component with local state. |
 | `<script component="my-clicker">` | Make a component with local state: a Lustre component that works with CSR, SSR, and SSG. |
 
@@ -140,7 +141,7 @@ The [spec](docs/spec.md) gives the full rules.
 | [docs/rendering-modes.md](docs/rendering-modes.md) | CSR, SSR, and SSG with one component. |
 | [docs/editors.md](docs/editors.md) | Set up VS Code, Vim, or Neovim. |
 | [docs/plan.md](docs/plan.md) | The phases, the decisions, and the open questions. |
-| [examples/counter](examples/counter) | A Lustre app with two components (CSR). |
+| [examples/counter](examples/counter) | A Lustre app with three components (CSR). |
 | [examples/fullstack](examples/fullstack) | One component in CSR, SSR, and SSG, with a server on the BEAM. |
 
 <a id="readme-development"></a>

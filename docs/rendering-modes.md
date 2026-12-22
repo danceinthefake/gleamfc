@@ -128,6 +128,7 @@ Lustre matches the server HTML to the first client render node by node, in order
 
 1. An empty control block branch is `element.fragment([])`. On a server, `element.none()` renders nothing, but in a browser it is an empty text node, and the siblings that follow then move.
 2. Adjacent text and expressions become one text node, as in the HTML that the browser parses.
+3. Markup that a browser changes is an error, for example a `<tr>` directly in a `<table>`. See [Nesting rules](spec.md#spec-template-nesting).
 
 If you use `{@render ...}` in an SSR page, follow the same rules in your own code: use `element.fragment([])`, not `element.none()`, for an empty part.
 

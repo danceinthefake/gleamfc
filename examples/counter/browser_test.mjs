@@ -42,6 +42,7 @@ for (let i = 0; i < 10; i++) await plus.click();
 check(await shows(count, "Count: 10"), "ten clicks give 10");
 check(await shows(page.locator(".badge"), "Double digits!"), "the badge shows at 10");
 check((await page.locator("li").count()) === 5, "the history shows 5 steps");
+check(await shows(page.locator("li").first(), "Step 1: the count was 9"), "the slot shows the first step");
 
 await page.getByRole("button", { name: "Reset" }).click();
 await page.getByRole("button", { name: "-1" }).click();
@@ -63,6 +64,11 @@ const background = await page
   .locator(".counter")
   .evaluate((node) => getComputedStyle(node).backgroundColor);
 check(background === "rgb(244, 246, 251)", "the scoped style applies");
+
+const border = await page
+  .locator(".panel > header")
+  .evaluate((node) => getComputedStyle(node).borderBottomWidth);
+check(border === "1px", "the nested style of the panel applies");
 
 const buttonClass = await plus.getAttribute("class");
 check(buttonClass === "button gleamfc-components-button", "the button has its scope class");

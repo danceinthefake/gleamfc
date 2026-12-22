@@ -23,8 +23,8 @@ syntax region gleamfcComment start=/<!--/ end=/-->/ contains=@Spell
 
 " Gleam in braces. The braces of the expression itself are balanced.
 syntax region gleamfcExpression matchgroup=gleamfcBrace start=/{\%(#\%((\)\@!\|[:\/@]\)\@!/ end=/}/ contains=gleamfcNestedBraces,@gleamfcGleam
-syntax region gleamfcBlock matchgroup=gleamfcKeyword start=/{\%(#\%(if\|each\|case\)\|:else if\|:else\|:is\|@render\)\>/ end=/}/ contains=gleamfcNestedBraces,@gleamfcGleam
-syntax match gleamfcKeyword /{\/\%(if\|each\|case\)\s*}/
+syntax region gleamfcBlock matchgroup=gleamfcKeyword start=/{\%(#\%(if\|each\|case\|slot\)\|:else if\|:else\|:is\|@render\)\>/ end=/}/ contains=gleamfcNestedBraces,@gleamfcGleam
+syntax match gleamfcKeyword /{\/\%(if\|each\|case\|slot\)\s*}/
 syntax region gleamfcNestedBraces start=/{/ end=/}/ contained transparent contains=gleamfcNestedBraces,@gleamfcGleam
 
 " Tags

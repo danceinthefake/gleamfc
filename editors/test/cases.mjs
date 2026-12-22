@@ -56,6 +56,9 @@ export const cases = [
   ["{#case", "#case", "keyword.control.block.gleamfc", "gleamfcKeyword"],
   ["{:is Some", "Some", "entity.name.type.gleam", "gleamIdentifier"],
   ["{:is Some", "if", "keyword.control.gleam", "gleamConditional"],
+  ["{#slot", "#slot", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{#slot", "as", "keyword.control.gleam", "gleamKeyword"],
+  ["{#slot", "/slot", "keyword.control.block.gleamfc", "gleamfcKeyword"],
   ["{@render", "@render", "keyword.control.render.gleamfc", "gleamfcKeyword"],
 
   // Nested raw text elements: CSS and JavaScript, not Gleam.

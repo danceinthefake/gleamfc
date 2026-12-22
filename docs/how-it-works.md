@@ -131,6 +131,7 @@ sequenceDiagram
 | `src/gleamfc/compiler.gleam` | The pipeline for one file. It has no side effects. |
 | `src/gleamfc/sfc.gleam` | The file parser. It takes out the blocks. |
 | `src/gleamfc/template.gleam` | The markup parser and the node tree. |
+| `src/gleamfc/nesting.gleam` | The nesting rules of the HTML parser in a browser. See [Nesting rules](spec.md#spec-template-nesting). |
 | `src/gleamfc/codegen.gleam` | The code generator. |
 | `src/gleamfc/css.gleam` | The CSS scoper. |
 | `src/gleamfc/cursor.gleam` | The read position that the parsers share. |
@@ -159,10 +160,10 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 83 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the runtime helpers, and the command line. |
-| `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the two example components. |
+| `gleam test` and `gleam test --target erlang` | 95 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the runtime helpers, and the command line. |
+| `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the three example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
 | `cd examples/counter && gleam test` | The views render to the expected HTML. |
 | `cd examples/counter && gleam run -m gleamfc -- check` | The committed modules are current. |
 | `cd examples/fullstack && node e2e.mjs` | CSR, SSR, and SSG work in Chromium. See [Proof](rendering-modes.md#modes-proof). |
-| `cd examples/counter && node browser_test.mjs` | In Chromium, the buttons, the input, and the scoped styles work. Start `python3 -m http.server 8000` first. |
+| `cd examples/counter && node browser_test.mjs` | In Chromium, the buttons, the input, the slots, and the scoped styles work. Start `python3 -m http.server 8000` first. |

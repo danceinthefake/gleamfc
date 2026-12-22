@@ -16,7 +16,8 @@ import gleam/string
 import gleamfc/codegen
 import gleamfc/template.{
   type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Each, Element,
-  Event, Expression, Flag, If, Literal, RawText, Render, Spread, Text, Value,
+  Event, Expression, Flag, If, Literal, RawText, Render, Slot, Spread, Text,
+  Value,
 }
 import gleamfc/text
 
@@ -140,6 +141,9 @@ fn nth(items: List(a), index: Int) -> Result(a, Nil) {
 /// directly before the code and `after` comes directly after it.
 type Fragment {
   Fragment(before: String, code: String, after: String)
+  /// The name of an argument in a component call. In the generated code, a
+  /// colon comes directly after it.
+  Label(before: String, code: String)
 }
 
 /// The parameters of a view and the code of its nodes, in the order that the
@@ -162,12 +166,28 @@ fn node_fragments(node: Node) -> List(Fragment) {
         list.flat_map(attributes, attribute_fragments),
         list.flat_map(children, node_fragments),
       )
-    Call(function:, attributes:, children:) ->
+    Call(function:, attributes:, children:) -> {
+      // The generated code has the slots before the children.
+      let #(slots, children) = codegen.split_slots(children)
       list.flatten([
         [Fragment("<", function, "")],
-        list.flat_map(attributes, attribute_fragments),
+        list.flat_map(attributes, fn(attribute) {
+          let fragments = attribute_fragments(attribute)
+          case attribute, string.ends_with(function, ".element") {
+            Value(name:, ..), False | Flag(name:), False -> [
+              Label("", name),
+              ..fragments
+            ]
+            _, _ -> fragments
+          }
+        }),
+        list.flat_map(slots, fn(slot) {
+          [Label("{#slot", slot.0), ..slot_fragments(slot.1, slot.2)]
+        }),
         list.flat_map(children, node_fragments),
       ])
+    }
+    Slot(parameters:, body:, ..) -> slot_fragments(parameters, body)
     If(branches:, otherwise:) ->
       branches
       |> list.index_map(fn(branch, index) {
@@ -212,6 +232,20 @@ fn node_fragments(node: Node) -> List(Fragment) {
   }
 }
 
+fn slot_fragments(
+  parameters: List(String),
+  body: List(Node),
+) -> List(Fragment) {
+  parameters
+  |> list.index_map(fn(parameter, index) {
+    case index {
+      0 -> Fragment("as", parameter, "")
+      _ -> Fragment(",", parameter, "")
+    }
+  })
+  |> list.append(list.flat_map(body, node_fragments))
+}
+
 fn attribute_fragments(attribute: Attribute) -> List(Fragment) {
   case attribute {
     Value(parts:, ..) -> list.filter_map(parts, part_fragment)
@@ -251,12 +285,17 @@ fn locate(
 ) -> Dict(#(Int, Int), #(Int, Int)) {
   case fragments {
     [] -> found
-    [Fragment(before:, code:, after:), ..rest] -> {
-      let code = squeeze(code)
-      let before = squeeze(before)
-      let after = squeeze(after)
-      let in_generated = fn(marks) { find_generated(marks, code) }
-      let in_source = fn(marks) { find_source(marks, before, code, after) }
+    [fragment, ..rest] -> {
+      let #(after, is_label) = case fragment {
+        Fragment(after:, ..) -> #(squeeze(after), False)
+        Label(..) -> #([], True)
+      }
+      let code = squeeze(fragment.code)
+      let before = squeeze(fragment.before)
+      let in_generated = fn(marks) { find_generated(marks, code, is_label) }
+      let in_source = fn(marks) {
+        find_source(marks, before, code, after, is_label)
+      }
       let places = {
         use generated <- result.try(
           in_generated(generated)
@@ -284,11 +323,12 @@ fn locate(
 }
 
 /// Finds code in the generated module. Returns its marks and the marks after
-/// it. A name that has a colon after it is an argument label of the
-/// generator, not code from the component file.
+/// it. A name that has a colon after it is an argument label, and only a
+/// `Label` fragment can match it.
 fn find_generated(
   marks: List(Mark),
   code: List(String),
+  is_label: Bool,
 ) -> Result(#(List(Mark), List(Mark)), Nil) {
   case marks {
     [] -> Error(Nil)
@@ -296,11 +336,13 @@ fn find_generated(
       case first.inside, take(marks, code, []) {
         False, Ok(#(taken, rest)) ->
           case rest {
+            [Mark(char: ":", ..), ..] if is_label -> Ok(#(taken, rest))
             [Mark(char: ":", ..), ..] | [Mark(inside: True, ..), ..] ->
-              find_generated(next, code)
+              find_generated(next, code, is_label)
+            _ if is_label -> find_generated(next, code, is_label)
             _ -> Ok(#(taken, rest))
           }
-        _, _ -> find_generated(next, code)
+        _, _ -> find_generated(next, code, is_label)
       }
   }
 }
@@ -312,6 +354,7 @@ fn find_source(
   before: List(String),
   code: List(String),
   after: List(String),
+  is_label: Bool,
 ) -> Result(#(List(Mark), List(Mark)), Nil) {
   case marks {
     [] -> Error(Nil)
@@ -319,12 +362,17 @@ fn find_source(
       let match = {
         use #(_, at_code) <- result.try(take(marks, before, []))
         use #(taken, rest) <- result.try(take(at_code, code, []))
-        use _ <- result.map(take(rest, after, []))
-        #(taken, rest)
+        use _ <- result.try(take(rest, after, []))
+        // An argument name must be a complete name in the source.
+        case is_label, taken, rest {
+          True, [Mark(inside: True, ..), ..], _ -> Error(Nil)
+          True, _, [Mark(inside: True, ..), ..] -> Error(Nil)
+          _, _, _ -> Ok(#(taken, rest))
+        }
       }
       case match {
         Ok(match) -> Ok(match)
-        Error(Nil) -> find_source(next, before, code, after)
+        Error(Nil) -> find_source(next, before, code, after, is_label)
       }
     }
   }

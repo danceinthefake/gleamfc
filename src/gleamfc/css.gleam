@@ -10,7 +10,7 @@ pub fn scope(css: String, class: String) -> String {
   css
   |> remove_comments
   |> string.to_graphemes
-  |> rules(class, [])
+  |> items(class, "", [])
   |> string.join("\n")
 }
 
@@ -23,9 +23,13 @@ const scoped_at_rules = [
   "@media", "@supports", "@container", "@layer", "@scope", "@starting-style",
 ]
 
-fn rules(
+/// Reads the rules and the declarations of a style block or of a rule body.
+/// CSS permits rules in rules, so both have the same items. `margin` is the
+/// white space before each item. An empty `class` adds no scope.
+fn items(
   chars: List(String),
   class: String,
+  margin: String,
   out: List(String),
 ) -> List(String) {
   let chars = list.drop_while(chars, is_space)
@@ -34,30 +38,55 @@ fn rules(
     _ -> {
       let #(prelude, stop, rest) = read_prelude(chars, 0, [])
       let prelude = string.trim(prelude)
-      case stop {
-        ";" -> rules(rest, class, [prelude <> ";", ..out])
+      let is_property = string.starts_with(prelude, "--")
+      let #(item, rest) = case stop {
         "{" -> {
           let #(body, rest) = read_block(rest, 0, [])
-          rules(rest, class, [rule(prelude, body, class), ..out])
+          case is_property {
+            // A custom property can have braces in its value.
+            True -> {
+              let #(tail, _, rest) = read_prelude(rest, 0, [])
+              #(prelude <> " {" <> body <> "}" <> tail <> ";", rest)
+            }
+            False -> #(rule(prelude, body, class, margin), rest)
+          }
         }
-        _ -> list.reverse([prelude, ..out])
+        _ if prelude == "" -> #("", rest)
+        _ -> #(prelude <> ";", rest)
+      }
+      case item {
+        "" -> items(rest, class, margin, out)
+        _ -> items(rest, class, margin, [margin <> item, ..out])
       }
     }
   }
 }
 
-fn rule(prelude: String, body: String, class: String) -> String {
-  case string.starts_with(prelude, "@") {
-    True ->
-      case list.contains(scoped_at_rules, at_keyword(prelude)) {
-        True -> {
-          let inner = rules(string.to_graphemes(body), class, [])
-          prelude <> " {\n" <> indent(string.join(inner, "\n")) <> "\n}"
-        }
-        False -> prelude <> " {" <> body <> "}"
+fn rule(
+  prelude: String,
+  body: String,
+  class: String,
+  margin: String,
+) -> String {
+  let block = fn(prelude, class) {
+    let inner = items(string.to_graphemes(body), class, margin <> "  ", [])
+    string.join([prelude <> " {", ..inner], "\n") <> "\n" <> margin <> "}"
+  }
+  let is_at_rule = string.starts_with(prelude, "@")
+  case is_at_rule, list.contains(scoped_at_rules, at_keyword(prelude)) {
+    True, True -> block(prelude, class)
+    True, False -> prelude <> " {" <> body <> "}"
+    False, _ -> {
+      // The rules in a global rule are global too, as in `:global(.a) .b`.
+      let is_global =
+        text.split_css(prelude, ",")
+        |> list.all(string.contains(_, ":global("))
+      let inner_class = case is_global {
+        True -> ""
+        False -> class
       }
-    False ->
-      scope_selectors(prelude, class) <> " {" <> declarations(body) <> "}"
+      block(scope_selectors(prelude, class), inner_class)
+    }
   }
 }
 
@@ -68,29 +97,6 @@ fn at_keyword(prelude: String) -> String {
   |> list.take_while(fn(c) { !is_space(c) && c != "(" })
   |> string.concat
   |> string.lowercase
-}
-
-/// Puts each declaration on its own line. A body with nested rules stays
-/// as it is.
-fn declarations(body: String) -> String {
-  case string.contains(body, "{") {
-    True -> body
-    False ->
-      body
-      |> text.split_css(";")
-      |> list.map(string.trim)
-      |> list.filter(fn(declaration) { declaration != "" })
-      |> list.map(fn(declaration) { "\n  " <> declaration <> ";" })
-      |> string.concat
-      |> string.append("\n")
-  }
-}
-
-fn indent(text: String) -> String {
-  text
-  |> string.split("\n")
-  |> list.map(fn(line) { "  " <> line })
-  |> string.join("\n")
 }
 
 /// Reads up to the first `{` or `;` that is not in parentheses or a string.
@@ -177,7 +183,7 @@ pub fn scope_selectors(selectors: String, class: String) -> String {
 }
 
 fn scope_selector(selector: String, class: String) -> String {
-  case string.contains(selector, ":global(") {
+  case class == "" || string.contains(selector, ":global(") {
     True -> remove_global(selector)
     False -> {
       let chars = string.to_graphemes(selector)
@@ -187,12 +193,29 @@ fn scope_selector(selector: String, class: String) -> String {
         list.split(compound, pseudo_element_index(compound, 0, 0))
       let base = string.concat(base)
       // The host element is outside the markup, so it has no scope class.
-      let scope = case string.starts_with(base, ":host") {
+      // In a nested rule, `&` is the outer selector, which has its scope.
+      let is_scoped =
+        string.starts_with(base, ":host") || has_parent_selector(compound, 0)
+      let scope = case is_scoped {
         True -> ""
         False -> "." <> class
       }
       string.concat(head) <> base <> scope <> string.concat(pseudo)
     }
+  }
+}
+
+/// True if a compound selector has `&` outside parentheses and brackets.
+fn has_parent_selector(chars: List(String), depth: Int) -> Bool {
+  case chars {
+    [] -> False
+    ["\\", _, ..rest] -> has_parent_selector(rest, depth)
+    ["\"" as quote, ..rest] | ["'" as quote, ..rest] ->
+      has_parent_selector(text.take_string(rest, quote, []).1, depth)
+    ["&", ..] if depth == 0 -> True
+    ["(", ..rest] | ["[", ..rest] -> has_parent_selector(rest, depth + 1)
+    [")", ..rest] | ["]", ..rest] -> has_parent_selector(rest, depth - 1)
+    [_, ..rest] -> has_parent_selector(rest, depth)
   }
 }
 

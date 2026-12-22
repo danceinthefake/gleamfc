@@ -5,8 +5,8 @@ import lustre/element as gleamfc_element
 import lustre/event as gleamfc_event
 
 import components/button
+import components/panel
 import gleam/int
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import lustre/attribute
 
@@ -122,13 +122,22 @@ pub fn view(model model: Model) {
             False -> gleamfc_element.fragment([])
           }
       },
-      gleamfc_element.element(
-        "h2",
-        [attribute.class("gleamfc-components-counter")],
-        [gleamfc_element.text("History")],
-      ),
-      case model.history == [] {
-        True ->
+      panel.view(
+        items: model.history,
+        title: gleamfc_element.element(
+          "h2",
+          [attribute.class("gleamfc-components-counter")],
+          [gleamfc_element.text("History")],
+        ),
+        row: fn(value, step) {
+          gleamfc_element.text(
+            "Step "
+            <> { int.to_string(step) }
+            <> ": the count was "
+            <> { int.to_string(value) },
+          )
+        },
+        children: [
           gleamfc_element.element(
             "p",
             [
@@ -136,31 +145,9 @@ pub fn view(model model: Model) {
               attribute.class("gleamfc-components-counter"),
             ],
             [gleamfc_element.text("No clicks yet.")],
-          )
-        False ->
-          gleamfc_element.element(
-            "ol",
-            [attribute.class("gleamfc-components-counter")],
-            [
-              gleamfc_element.fragment(
-                list.index_map(list.take(model.history, 5), fn(value, index) {
-                  gleamfc_element.element(
-                    "li",
-                    [attribute.class("gleamfc-components-counter")],
-                    [
-                      gleamfc_element.text(
-                        "Step "
-                        <> { int.to_string(index + 1) }
-                        <> ": the count was "
-                        <> { int.to_string(value) },
-                      ),
-                    ],
-                  )
-                }),
-              ),
-            ],
-          )
-      },
+          ),
+        ],
+      ),
       gleamfc_element.element(
         "h2",
         [attribute.class("gleamfc-components-counter")],

@@ -6,7 +6,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleamfc/template.{
   type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Each, Element,
-  Event, Expression, Flag, If, Literal, RawText, Render, Spread, Text, Value,
+  Event, Expression, Flag, If, Literal, RawText, Render, Slot, Spread, Text,
+  Value,
 }
 import gleamfc/text
 
@@ -404,6 +405,8 @@ fn generate_node(
         })
       "case " <> subject <> " {\n" <> string.join(clauses, "\n") <> "\n}"
     }
+    // The parser permits a slot only in a call, and `labeled_call` takes it.
+    Slot(body:, ..) -> branch_group(body, aliases, scope)
   }
 }
 
@@ -453,7 +456,8 @@ fn argument(code: String) -> String {
 }
 
 /// A call such as `<button.view label="Add" />`: each attribute is a labeled
-/// argument.
+/// argument. Each `{#slot}` is a labeled argument too: an `Element`, or a
+/// function that returns an `Element` if the slot has parameters.
 fn labeled_call(
   function: String,
   attributes: List(Attribute),
@@ -461,7 +465,24 @@ fn labeled_call(
   aliases: Aliases,
   scope: Option(String),
 ) -> String {
-  let arguments = list.filter_map(attributes, call_argument)
+  let #(slots, children) = split_slots(children)
+  let slots =
+    list.map(slots, fn(slot) {
+      let #(name, parameters, body) = slot
+      let body = branch_group(body, aliases, scope)
+      case parameters {
+        [] -> name <> ": " <> body
+        _ ->
+          name
+          <> ": fn("
+          <> string.join(parameters, ", ")
+          <> ") {\n"
+          <> body
+          <> "\n}"
+      }
+    })
+  let arguments =
+    list.filter_map(attributes, call_argument) |> list.append(slots)
   let arguments = case children {
     [] -> arguments
     _ ->
@@ -470,6 +491,24 @@ fn labeled_call(
       ])
   }
   function <> "(" <> string.join(arguments, ", ") <> ")"
+}
+
+/// Splits the children of a component call into the slots and the others.
+/// A slot is its name, its parameters, and its body.
+pub fn split_slots(
+  children: List(Node),
+) -> #(List(#(String, List(String), List(Node))), List(Node)) {
+  let #(slots, others) =
+    list.fold(children, #([], []), fn(found, node) {
+      case node {
+        Slot(name:, parameters:, body:) -> #(
+          [#(name, parameters, body), ..found.0],
+          found.1,
+        )
+        _ -> #(found.0, [node, ..found.1])
+      }
+    })
+  #(list.reverse(slots), list.reverse(others))
 }
 
 /// A call such as `<clicker.element start="3" />`: the attributes and the

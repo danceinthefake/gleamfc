@@ -30,6 +30,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 7. Developer comfort | `compile` shows Gleam errors at their place in the `.gleamfc` file. `watch` compiles again on each change. `{#each items as item (key)}` makes a keyed list. See [Error mapping](spec.md#spec-errors). | Done |
 | 8. Editor support | Syntax highlighting and error lists for VS Code, Vim, and Neovim. See [Concepts](editors.md#editors-concepts) in the editor guide. | Done |
 | 8a. Language server | Completion, hover, and errors while you type. | Open |
+| 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |
 
 <a id="plan-decisions"></a>
@@ -53,6 +54,8 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | Watch mode | Compare the files by content, each 300 milliseconds. | The standard library has no file events. A content check also finds two saves in the same second. |
 | Keyed lists | A key in parentheses at the end of the `{#each}` header, as in Svelte. It generates `keyed.fragment`. | A component with local state must keep its state when a list changes order. |
 | License | MIT. | Lustre and Svelte use MIT. It is short, and Hex accepts it. |
+| Slots | Each slot is a labeled argument. A slot with parameters is a function. | A component stays an ordinary Gleam function, and the Gleam compiler makes sure that the slots are complete. |
+| Markup that a browser changes | An error, not a warning. | Without it, hydration replaces all rows of a table that has no `<tbody>`. |
 | Editor grammars | Define only the markup. Embed the Gleam, CSS, and JavaScript grammars of the editor. | The colors of Gleam code are the same as in a `.gleam` file, and there is no second Gleam grammar to maintain. |
 | Boolean attributes | An expression for `disabled`, `hidden`, and similar attributes is a `Bool`. | In HTML, `disabled="false"` still disables the element. A type error is better than this trap. |
 | Unknown character references | An error, not text. | Before, `&copy;` was in the page as text, with no warning. |

@@ -30,6 +30,9 @@ Generated module
 View function
 : The public Gleam function that gleamfc makes from the markup. Its name is `view`. It returns a Lustre `Element`.
 
+Slot
+: A piece of markup that a component call gives to one argument of the component.
+
 Scope class
 : A CSS class that gleamfc adds to each HTML element of the markup when the component has a scoped style. The name is `gleamfc-` and then the module name with `/` changed to `-`. The module `ui/button` has the scope class `gleamfc-ui-button`.
 
@@ -117,6 +120,18 @@ An element is an HTML tag, for example `<div class="card">...</div>`. The compil
 4. A `<script>` or `<style>` element at the top level is a block. In other places, it is a [raw text element](#spec-template-raw).
 5. `<svg>`, `<math>`, and the elements in them get their XML namespace (the name that tells a browser which language an element belongs to). The compiler then calls `element.namespaced`. An element that only SVG has, for example `<path>`, always gets the SVG namespace. Thus, a component can be a part of an icon.
 6. A doctype is an error, because `element.to_document_string` adds it.
+
+<a id="spec-template-nesting"></a>
+### Nesting rules
+
+A browser changes some HTML when it reads a page. For example, it adds a `<tbody>` to a `<table>` that has a `<tr>`, and it closes a `<p>` before a `<div>`. The page from a server then has other elements than the view, and hydration replaces them. Thus, the compiler reports such markup as an error.
+
+1. `<table>`, `<thead>`, `<tbody>`, `<tfoot>`, `<tr>`, `<colgroup>`, `<html>`, and `<head>` can have only the children that a browser keeps there. For example, put each `<tr>` in a `<thead>`, `<tbody>`, or `<tfoot>`.
+2. Text is an error in an element of rule 1.
+3. A block element, for example `<div>`, `<ul>`, or `<table>`, is an error in a `<p>`.
+4. `<a>` in `<a>`, `<button>` in `<button>`, `<form>` in `<form>`, and a heading directly in a heading are errors. `<li>` in `<li>` needs a list between them.
+5. The compiler looks at one file. It does not know the elements around a component or around the children of a component call. Thus, a component can have a `<tr>` as its root.
+6. The rules do not apply in `<svg>` and `<math>`.
 
 <a id="spec-template-raw"></a>
 ### Raw text elements
@@ -252,6 +267,49 @@ button.view(label: "Add", on_press: Increment)
 
 The view function of a component file has labeled parameters. Thus, a component call works for each component file.
 
+<a id="spec-template-slots"></a>
+### Slots
+
+A slot gives markup to an argument of the component. Write `{#slot name}` directly in the component call.
+
+```html
+<panel.view items={model.names}>
+  {#slot title}<h2>Names</h2>{/slot}
+  {#slot row as name, index}<b>{int.to_string(index)}</b> {name}{/slot}
+  <p>No names yet.</p>
+</panel.view>
+```
+
+| Slot | Generated argument | Type of the argument |
+| --- | --- | --- |
+| `{#slot title}A{/slot}` | `title: A` | `Element(msg)` |
+| `{#slot row as x, i}A{/slot}` | `row: fn(x, i) { A }` | `fn(a, b) -> Element(msg)` |
+
+The component gets a slot as an ordinary argument. It shows the slot with `{@render}`:
+
+```html
+<script args="title: Element(msg), items: List(item), row: fn(item, Int) -> Element(msg), children: List(Element(msg))">
+import lustre/element.{type Element}
+</script>
+
+<header>{@render title}</header>
+{#each items as item, index}<div>{@render row(item, index)}</div>{/each}
+{@render element.fragment(children)}
+```
+
+Rules:
+
+1. A slot name must be a valid Gleam argument name. The name `children` is an error. Write the children directly in the call.
+2. A call must not have two slots with the same name, or a slot and an attribute with the same name.
+3. A slot parameter must be a name, not a pattern.
+4. The markup that is not in a slot becomes the argument `children`. White space around the slots is not a child.
+5. An empty slot gives `element.fragment([])`. A slot with two or more nodes gives `element.fragment([...])`.
+6. The elements in a slot get the scope class of the file that contains the slot. Thus, the styles of the caller apply to them.
+7. A slot is an error in a call to a function with the name `element`. A custom element uses the `slot="name"` attribute of HTML.
+
+<a id="spec-template-element-calls"></a>
+### Calls to element functions
+
 If the function name is `element`, the call uses HTML-style arguments: a list of attributes and a list of children. Event and spread attributes are permitted. Use it for one of the [Components with local state](#spec-stateful):
 
 ```html
@@ -323,8 +381,9 @@ The style block contains CSS.
 3. To make one selector global, write `:global(selector)`. The compiler removes `:global(...)` and does not scope that selector.
 4. To make all of the block global, write `<style global>`.
 5. The compiler scopes the rules in `@media`, `@supports`, `@container`, `@layer`, `@scope`, and `@starting-style`. It copies other at-rules, for example `@keyframes` and `@font-face`, without changes.
-6. The compiler removes CSS comments.
-7. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
+6. The compiler also scopes nested rules. A selector with `&` gets no second scope class, because `&` is the outer selector. The rules in a `:global(...)` rule are global.
+7. The compiler removes CSS comments.
+8. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
 
 Version 0 does not add the CSS to the generated module. The `gleamfc build` command writes the CSS of all components to one file. The default file is `priv/static/gleamfc.css`. Link that file from your HTML page.
 
@@ -375,6 +434,8 @@ A source map (a table from positions in one file to positions in another) does t
 1. Markup code. The compiler copies each Gleam expression of the markup into the module without changes. Only `gleam format` changes the white space and the trailing commas. Thus, the map finds each expression in both files, in the order of the code generator, with these ignored. It then maps a position character by character.
 2. Script code. gleamfc copies the script without changes. The map finds the generated line by its text, with white space at the start and at the end ignored. If the same text is on more than one line, the map uses the same occurrence in both files.
 
+The map also has the positions of the argument names of a component call. Thus, an error for a wrong attribute or slot name shows that name.
+
 Gleam sometimes marks a range that starts in generated code. The location then goes to the first code in that range that comes from the component file. If the range has no such code, the map has no source position. The output then keeps the generated location and adds the path of the component file.
 
 <a id="spec-contracts"></a>
@@ -397,7 +458,7 @@ Invariants:
 1. The compiler never overwrites a `.gleam` file that does not start with the gleamfc header.
 2. The compiler output is deterministic: the same input gives the same bytes.
 3. Each HTML element of the markup of a component with a scoped style has the scope class.
-4. For the same model, the HTML that the server renders and the first render in the browser have the same DOM nodes. Thus, hydration changes no node. There are two exceptions. An expression that gives an empty string has no text node in the server HTML, so hydration adds the node. It then also replaces the siblings that follow. Hydration replaces a [raw text element](#spec-template-raw) with an equal one, because Lustre cannot compare its content.
+4. For the same model, the HTML that the server renders and the first render in the browser have the same DOM nodes. Thus, hydration changes no node. There are three exceptions. The compiler applies the [Nesting rules](#spec-template-nesting) to one file, so it does not find wrong nesting across two components. An expression that gives an empty string has no text node in the server HTML, so hydration adds the node. It then also replaces the siblings that follow. Hydration replaces a [raw text element](#spec-template-raw) with an equal one, because Lustre cannot compare its content.
 
 <a id="spec-proof"></a>
 ## Proof plan
@@ -409,6 +470,7 @@ Invariants:
 5. A browser test opens the example page, clicks the buttons, and makes sure that the count changes.
 6. Unit tests of `gleamfc/sourcemap` map a markup position, a view parameter, and a script position. They also rewrite a Gleam error, and keep a location in another module.
 7. The browser test in `examples/fullstack` proves invariant 4. It counts the DOM changes in `#app` from the end of HTML parsing until hydration is done. The count must be 0 for SSR and SSG. It also proves that a component with local state renders in each mode and keeps its server-rendered button. A keyed list of two such components changes order, and each component keeps its element and its state. Without the key, these checks fail.
+8. The nesting rules were compared with the HTML parser of Chromium for 222,495 chains of three elements. The compiler accepted no chain that Chromium changes.
 
 <a id="spec-open"></a>
 ## Open items

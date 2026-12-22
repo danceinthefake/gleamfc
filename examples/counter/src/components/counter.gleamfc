@@ -1,7 +1,7 @@
 <script args="model: Model">
 import components/button
+import components/panel
 import gleam/int
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import lustre/attribute
 
@@ -59,16 +59,13 @@ fn step(model: Model, count: Int) -> Model {
     <p class="badge warn">Below zero</p>
   {/if}
 
-  <h2>History</h2>
-  {#if model.history == []}
+  <panel.view items={model.history}>
+    {#slot title}<h2>History</h2>{/slot}
+    {#slot row as value, step}
+      Step {int.to_string(step)}: the count was {int.to_string(value)}
+    {/slot}
     <p class="empty">No clicks yet.</p>
-  {:else}
-    <ol>
-      {#each list.take(model.history, 5) as value, index}
-        <li>Step {int.to_string(index + 1)}: the count was {int.to_string(value)}</li>
-      {/each}
-    </ol>
-  {/if}
+  </panel.view>
 
   <h2>Note</h2>
   <div class="row">

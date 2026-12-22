@@ -68,3 +68,14 @@ input.gleamfc-components-counter {
   border-radius: 8px;
   font: inherit;
 }
+/* src/components/panel.gleamfc */
+.panel.gleamfc-components-panel {
+  margin: 16px 0;
+  & > header.gleamfc-components-panel {
+    padding-bottom: 4px;
+    border-bottom: 1px solid #3b4a6b;
+  }
+  li.gleamfc-components-panel {
+    padding: 4px 0;
+  }
+}

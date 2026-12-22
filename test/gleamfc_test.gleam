@@ -10,7 +10,7 @@ import gleamfc/sfc
 import gleamfc/sourcemap
 import gleamfc/template.{
   Call, Case, Code, Each, Element, Event, Expression, Flag, If, Literal, RawText,
-  Render, Spread, Text, Value,
+  Render, Slot, Spread, Text, Value,
 }
 import gleamfc/text
 import gleeunit
@@ -866,4 +866,169 @@ pub fn statements_in_braces_are_a_block_test() {
     module_of("<p>{let a = b\n a}</p>"),
     ".text({ let a = b\n a })",
   )
+}
+
+// NESTED CSS ------------------------------------------------------------------
+
+pub fn nested_css_rules_are_scoped_test() {
+  assert css.scope(
+      ".a { top: 0; .b { left: 0 } &:hover, .c & { left: 1px } > p { left: 2px } }",
+      "x",
+    )
+    == ".a.x {
+  top: 0;
+  .b.x {
+    left: 0;
+  }
+  &:hover, .c & {
+    left: 1px;
+  }
+  > p.x {
+    left: 2px;
+  }
+}"
+}
+
+pub fn nested_css_at_rules_are_scoped_test() {
+  assert css.scope(
+      ".a { @media (width > 1px) { top: 0; i { top: 1px } } }",
+      "x",
+    )
+    == ".a.x {\n  @media (width > 1px) {\n    top: 0;\n    i.x {\n      top: 1px;\n    }\n  }\n}"
+}
+
+pub fn css_rules_in_a_global_rule_are_global_test() {
+  assert css.scope(":global(.a) { .b { top: 0 } }", "x")
+    == ".a {\n  .b {\n    top: 0;\n  }\n}"
+  assert css.scope(".a { :global(.b) { top: 0 } }", "x")
+    == ".a.x {\n  .b {\n    top: 0;\n  }\n}"
+}
+
+pub fn css_custom_property_with_braces_is_a_declaration_test() {
+  assert css.scope(".a { --x: { b: c }; top: 0 }", "x")
+    == ".a.x {\n  --x: { b: c };\n  top: 0;\n}"
+}
+
+pub fn css_line_break_in_a_string_stays_test() {
+  assert css.scope("@media print { .a { content: 'b\\\nc' } }", "x")
+    == "@media print {\n  .a.x {\n    content: 'b\\\nc';\n  }\n}"
+}
+
+// NESTING ---------------------------------------------------------------------
+
+/// The message of the error for the markup, or an empty string.
+fn message_of(markup: String) -> String {
+  case template.parse(markup, 1, 1) {
+    Ok(_) -> ""
+    Error(diagnostic) -> diagnostic.message
+  }
+}
+
+pub fn markup_that_a_browser_changes_is_an_error_test() {
+  let bad = fn(markup, start) {
+    assert string.starts_with(message_of(markup), start)
+  }
+  bad("<table><tr></tr></table>", "<tr> is not permitted directly in <table>")
+  bad("<div><td>a</td></div>", "<td> is not permitted directly in <div>")
+  bad("<table>{name}</table>", "Text is not permitted directly in <table>")
+  bad("<p>a<div>b</div></p>", "<div> is not permitted in <p>")
+  bad("<p><b><ul></ul></b></p>", "<ul> is not permitted in <p>")
+  bad("<a><b><a>x</a></b></a>", "<a> is not permitted in <a>")
+  bad("<li><div><li></li></div></li>", "<li> is not permitted in <li>")
+  bad("<h1><h2>a</h2></h1>", "<h2> is not permitted in <h1>")
+  // A control block does not change the parent.
+  bad("<table>{#if a}<tr></tr>{/if}</table>", "<tr> is not permitted")
+  let assert Error(Diagnostic(line: 2, column: 3, ..)) =
+    template.parse("<p>\n  <div></div>\n</p>", 1, 1)
+}
+
+pub fn markup_that_a_browser_keeps_is_valid_test() {
+  let good = fn(markup) {
+    assert message_of(markup) == ""
+  }
+  good("<table> <tbody> <tr> <td><p>a</p></td> </tr> </tbody> </table>")
+  good("<ul><li>a<ul><li>b</li></ul></li></ul>")
+  good("<button><p>a</p></button>")
+  good(
+    "<svg><a><title>a</title></a><foreignObject><p>b</p></foreignObject></svg>",
+  )
+  good(
+    "<table><tbody>{#each rows as r}<tr><td>{r}</td></tr>{/each}</tbody></table>",
+  )
+  // The parent is unknown at the root of a component and in a call.
+  good("<tr><td>a</td></tr>")
+  good("<table><row.view><tr><td>a</td></tr></row.view></table>")
+}
+
+// SLOTS -----------------------------------------------------------------------
+
+pub fn slots_become_labeled_arguments_test() {
+  let markup =
+    "<panel.view kind=\"a\"> {#slot title}<b>T</b>{/slot} {#slot row as item, i}<i>{item}</i>{/slot} </panel.view>"
+  assert template.parse(markup, 1, 1)
+    == Ok([
+      Call("panel.view", [Value("kind", [Literal("a")])], [
+        Slot("title", [], [Element("b", [], [Text("T")])]),
+        Slot("row", ["item", "i"], [Element("i", [], [Expression("item")])]),
+      ]),
+    ])
+  let module = module_of(markup)
+  assert string.contains(module, "title: gleamfc_element.element(\"b\"")
+  assert string.contains(module, "row: fn(item, i) {")
+  assert !string.contains(module, "children:")
+}
+
+pub fn slots_and_children_test() {
+  let module =
+    module_of("<panel.view>{#slot title}{/slot}<p>a</p>{name}</panel.view>")
+  assert string.contains(module, "title: gleamfc_element.fragment([])")
+  assert string.contains(module, "children: [gleamfc_element.element(\"p\"")
+}
+
+pub fn wrong_slots_are_errors_test() {
+  let bad = fn(markup, part) {
+    assert string.contains(message_of(markup), part)
+  }
+  bad("<p>{#slot a}{/slot}</p>", "directly in a component call")
+  bad(
+    "<a.view>{#if b}{#slot a}{/slot}{/if}</a.view>",
+    "directly in a component",
+  )
+  bad("<a.view>{#slot b}{#slot a}{/slot}{/slot}</a.view>", "directly in a")
+  bad("<a.view>{#slot}{/slot}</a.view>", "Expected {#slot name}")
+  bad("<a.view>{#slot B}{/slot}</a.view>", "Expected {#slot name}")
+  bad("<a.view>{#slot b as #(c, d)}{/slot}</a.view>", "Expected {#slot name}")
+  bad("<a.view>{#slot children}{/slot}</a.view>", "Write the children directly")
+  bad("<a.view>{#slot b}{/slot}{#slot b}{/slot}</a.view>", "two values")
+  bad("<a.view b=\"c\">{#slot b}{/slot}</a.view>", "two values")
+  bad("<a.element>{#slot b}{/slot}</a.element>", "slot=\"name\"")
+  bad("<a.view>{#slot b}<p>a</p></a.view>", "{/slot}")
+}
+
+pub fn source_map_finds_argument_names_test() {
+  let source =
+    "<p>titel</p>\n<a.view labl=\"x\">\n{#slot titel as n}{n}{/slot}\n</a.view>"
+  let assert Ok(output) =
+    compiler.compile(source:, path: "src/b.gleamfc", module_name: "b")
+  let map =
+    sourcemap.new(
+      generated: output.module,
+      source:,
+      script: output.script,
+      view: output.view,
+    )
+  let place = fn(text) {
+    let assert Ok(#(before, _)) = string.split_once(output.module, text)
+    let lines = string.split(before, "\n")
+    let assert Ok(last) = list.last(lines)
+    sourcemap.lookup(map, list.length(lines), string.length(last) + 1)
+  }
+  assert place("labl:") == Ok(#(2, 9))
+  assert place("titel:") == Ok(#(3, 8))
+  assert place("n) {") == Ok(#(3, 17))
+}
+
+pub fn attribute_expression_can_start_with_a_comment_test() {
+  assert message_of("<p title={// note\n a}></p>") == ""
+  assert string.contains(message_of("<p title={/slot}></p>"), "control block")
 }
