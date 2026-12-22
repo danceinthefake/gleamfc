@@ -1,0 +1,13 @@
+{
+  "name": "gleamfc-tracker-example",
+  "private": true,
+  "type": "module",
+  "description": "Browser test for the gleamfc issue tracker.",
+  "scripts": {
+    "serve": "python3 -m http.server 8000",
+    "test:browser": "node browser_test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.0"
+  }
+}

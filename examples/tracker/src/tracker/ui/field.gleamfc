@@ -1,0 +1,20 @@
+<!-- A label, a control, and an optional error. -->
+<script args="id: String, label: String, error: Option(String), children: List(Element(msg))">
+import gleam/option.{type Option, None, Some}
+import lustre/element.{type Element}
+</script>
+
+<div class="field">
+  <label for={id}>{label}</label>
+  {@render children}
+  {#case error}
+    {:is Some(message)}<p id="{id}-error" class="error" role="alert">{message}</p>
+    {:is None}
+  {/case}
+</div>
+
+<style>
+.field { margin-bottom: 16px; }
+label { display: block; margin-bottom: 4px; font-weight: 600; }
+.error { margin: 4px 0 0; color: #9b1c14; }
+</style>

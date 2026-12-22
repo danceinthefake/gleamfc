@@ -92,4 +92,6 @@ test("the problem matchers read the output of gleamfc", () => {
   );
   const own = new RegExp(pattern("gleamfc").regexp).exec("src/a.gleamfc:3:5: error: Expected a tag name.");
   assert.deepEqual(own.slice(1), ["src/a.gleamfc", "3", "5", "error", "Expected a tag name."]);
+  const warning = new RegExp(pattern("gleamfc").regexp).exec("src/a.gleamfc:3:5: warning: No element.");
+  assert.deepEqual(warning.slice(1), ["src/a.gleamfc", "3", "5", "warning", "No element."]);
 });

@@ -6,11 +6,12 @@ import filepath
 import gleam/bool
 import gleam/io
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option
 import gleam/result
 import gleam/string
 import gleamfc/codegen
 import gleamfc/compiler
+import gleamfc/css
 import gleamfc/diagnostic
 import gleamfc/language_server
 import gleamfc/sourcemap
@@ -251,10 +252,14 @@ fn compile_file(
         Ok(output) -> {
           let module =
             format(output.module, scratch) |> result.unwrap(output.module)
-          let css = case output.css {
-            Some(css) -> "/* " <> display <> " */\n" <> css <> "\n"
-            None -> ""
-          }
+          list.each(output.warnings, fn(warning) {
+            io.println_error(diagnostic.warning_to_string(
+              warning,
+              display,
+              source,
+            ))
+          })
+          let css = option.unwrap(output.css, "")
           let target = filepath.join(source_dir, module_name <> ".gleam")
           let generated_path = "src/" <> module_name <> ".gleam"
           let map = fn() {
@@ -320,7 +325,7 @@ fn emit_css(
   css_path: String,
   compiled: List(Compiled),
 ) -> Bool {
-  let css = compiled |> list.map(fn(c) { c.css }) |> string.concat
+  let css = compiled |> list.map(fn(c) { #(c.source, c.css) }) |> css.bundle
   let target = case root {
     "." -> css_path
     _ -> filepath.join(root, css_path)

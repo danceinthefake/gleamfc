@@ -15,8 +15,9 @@ const plugin = join(here, "../vim");
 const fixture = join(here, "fixture.gleamfc");
 const quote = (text) => `'${text.replaceAll("'", "''")}'`;
 
-// Two errors as `gleamfc compile` prints them: one from gleamfc and one from Gleam.
+// Errors and a warning as `gleamfc compile` prints them: one from gleamfc and one from Gleam.
 const compilerOutput = `src/a.gleamfc:3:5: error: Expected a tag name.
+src/a.gleamfc:9:1: warning: No element.
 error: Unknown record field
    ┌─ src/components/counter.gleamfc:42:33
    │
@@ -70,6 +71,7 @@ for (const [editor, flags] of Object.entries(editors)) {
       await t.test("the quickfix list has both kinds of errors", () => {
         assert.deepEqual(result.errors, [
           ["src/a.gleamfc", 3, 5, "e", "Expected a tag name."],
+          ["src/a.gleamfc", 9, 1, "w", "No element."],
           ["src/components/counter.gleamfc", 42, 33, "E", "Unknown record field"],
         ]);
       });

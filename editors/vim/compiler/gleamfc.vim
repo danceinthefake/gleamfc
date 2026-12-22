@@ -8,8 +8,8 @@ let current_compiler = 'gleamfc'
 
 CompilerSet makeprg=gleam\ run\ -m\ gleamfc\ --\ compile
 
-" The first pattern is an error from gleamfc. The others are errors from Gleam:
+" The first two patterns are an error and a warning from gleamfc. The others are errors from Gleam:
 "
 " error: Unknown record field
 "    ┌─ src/components/counter.gleamfc:42:33
-CompilerSet errorformat=%f:%l:%c:\ %trror:\ %m,%Eerror:\ %m,%Wwarning:\ %m,%C\ %#┌─%#\ %f:%l:%c\ %#,%-G%.%#
+CompilerSet errorformat=%f:%l:%c:\ %trror:\ %m,%f:%l:%c:\ %tarning:\ %m,%Eerror:\ %m,%Wwarning:\ %m,%C\ %#┌─%#\ %f:%l:%c\ %#,%-G%.%#

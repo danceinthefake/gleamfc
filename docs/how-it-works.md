@@ -134,6 +134,7 @@ sequenceDiagram
 | `src/gleamfc/nesting.gleam` | The nesting rules of the HTML parser in a browser. See [Nesting rules](spec.md#spec-template-nesting). |
 | `src/gleamfc/codegen.gleam` | The code generator. |
 | `src/gleamfc/css.gleam` | The CSS scoper. |
+| `src/gleamfc/unused.gleam` | The warnings for style selectors that match no element. |
 | `src/gleamfc/cursor.gleam` | The read position that the parsers share. |
 | `src/gleamfc/text.gleam` | Text helpers: splitting, names, and escaping. |
 | `src/gleamfc/entities.gleam` | HTML character references, for example `&copy;`. |
@@ -144,6 +145,7 @@ sequenceDiagram
 | `src/gleamfc/language_server/json_value.gleam` | JSON messages as values, with each unknown field kept. |
 | `src/gleamfc/hydration.gleam` | The model handoff for SSR and SSG: `json_script` and `read_json_script`. |
 | `src/gleamfc/component.gleam` | `render`: draws a component with local state, with a declarative shadow root outside the browser. |
+| `src/gleamfc/event.gleam` | `only`: an event with modifiers and no handler. |
 | `src/gleamfc_ffi.mjs`, `src/gleamfc_ffi.erl` | Run a program (`gleam format`, `gleam build`, `gleam lsp`), wait, and set the exit code, on JavaScript and on Erlang. |
 | `src/gleamfc_runtime_ffi.mjs` | Browser side of the runtime helpers. |
 
@@ -163,7 +165,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 109 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 121 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd editors/test && npm test` | The editors highlight the syntax, and the language server gives correct positions on both targets and in Neovim. |
 | `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the three example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
@@ -171,3 +173,4 @@ These commands show that the pipeline works. Run them from the repository root.
 | `cd examples/counter && gleam run -m gleamfc -- check` | The committed modules are current. |
 | `cd examples/fullstack && node e2e.mjs` | CSR, SSR, and SSG work in Chromium. See [Proof](rendering-modes.md#modes-proof). |
 | `cd examples/counter && node browser_test.mjs` | In Chromium, the buttons, the input, the slots, and the scoped styles work. Start `python3 -m http.server 8000` first. |
+| `cd examples/tracker && gleam test && node browser_test.mjs` | A larger app works: page links, loaded data, search, sort, forms, a dialog, and a chart. Start the server first. |

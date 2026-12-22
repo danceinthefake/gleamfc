@@ -55,8 +55,11 @@ pub type Attribute {
   Value(name: String, parts: List(Part))
   /// A boolean attribute with no value, for example `disabled`.
   Flag(name: String)
-  /// `on:name={handler}` or `on:name.modifier={handler}`.
-  Event(name: String, modifiers: List(Modifier), handler: String)
+  /// `on:name={handler}` or `on:name.modifier={handler}`. With no handler,
+  /// the event has only its modifiers, as in `on:submit.prevent_default`.
+  Event(name: String, modifiers: List(Modifier), handler: Option(String))
+  /// `style:name={value}` or `style:name="text {code}"`: one CSS property.
+  StyleOf(name: String, parts: List(Part))
   /// `class:name={condition}`: the class is present if the condition is True.
   ClassIf(name: String, condition: String)
   /// `{expression}` in a tag: one Lustre `Attribute`.
@@ -87,11 +90,20 @@ type Context {
     in_call: Bool,
     /// True for top-level markup that comes after other markup and a block.
     continues: Bool,
+    /// The element around the nodes if an HTML parser reads only text there:
+    /// `textarea` or `title`. If not, it is empty.
+    text_only: String,
   )
 }
 
 const root =
-  Context(preserve: False, parents: [], in_call: False, continues: False)
+  Context(
+    preserve: False,
+    parents: [],
+    in_call: False,
+    continues: False,
+    text_only: "",
+  )
 
 /// Parses template text that has no top-level blocks. `line` and `column`
 /// give the position of the text in the component file.
@@ -351,6 +363,7 @@ fn element(
   })
   let #(tag, after_tag) = cursor.take_while(cursor.advance(start), is_tag_char)
   use Nil <- result.try(check_tag(start, tag))
+  use Nil <- result.try(check_text_only(start, context))
   let is_call = string.contains(tag, ".")
   use Nil <- result.try(case is_call {
     True -> Ok(Nil)
@@ -358,14 +371,18 @@ fn element(
       nesting.check(tag, context.parents)
       |> result.map_error(cursor.error(start, _))
   })
-  use #(attributes, self_closing, rest) <- result.try(attributes(after_tag, []))
+  // The arguments of a component call can have each Gleam name.
+  let is_html = !is_call || string.ends_with(tag, ".element")
+  use #(attributes, self_closing, rest) <- result.try(
+    attributes(after_tag, is_html, []),
+  )
   use <- bool.lazy_guard(
     { tag == "script" || tag == "style" } && !self_closing,
     fn() { raw_text(start, tag, attributes, rest) },
   )
   use Nil <- result.try(case is_call {
     True -> check_call(start, tag, attributes)
-    False -> Ok(Nil)
+    False -> check_value(start, tag, attributes)
   })
   let no_children =
     self_closing || { !is_call && list.contains(void_elements, tag) }
@@ -384,8 +401,19 @@ fn element(
         False -> nesting.inside(tag, context.parents)
       }
       let preserve = context.preserve || is_pre
+      let is_text = tag == "textarea" || tag == "title"
+      let text_only = case is_text && !nesting.is_foreign(context.parents) {
+        True -> tag
+        False -> ""
+      }
       let context =
-        Context(preserve:, parents:, in_call: is_call, continues: False)
+        Context(
+          preserve:,
+          parents:,
+          in_call: is_call,
+          continues: False,
+          text_only:,
+        )
       children(start, tag, rest, context)
     }
   })
@@ -394,7 +422,67 @@ fn element(
       use children <- result.map(call_children(start, tag, attributes, children))
       #(Call(tag, attributes, children), rest)
     }
-    False -> Ok(#(Element(tag, attributes, children), rest))
+    False -> {
+      let has_value = tag == "textarea" && value_of(attributes) != Error(Nil)
+      case has_value && children != [] {
+        True ->
+          Error(cursor.error(
+            start,
+            "This <textarea> has two values. Use the value attribute or the text in the element, not both.",
+          ))
+        False -> Ok(#(Element(tag, attributes, children), rest))
+      }
+    }
+  }
+}
+
+/// Splits the attributes of an element at its `value` attribute. The result
+/// has the attributes before it, its parts, and the attributes after it.
+pub fn value_of(
+  attributes: List(Attribute),
+) -> Result(#(List(Attribute), List(Part), List(Attribute)), Nil) {
+  let #(before, after) =
+    list.split_while(attributes, fn(attribute) {
+      case attribute {
+        Value(name: "value", ..) -> False
+        _ -> True
+      }
+    })
+  case after {
+    [Value(parts:, ..), ..after] -> Ok(#(before, parts, after))
+    _ -> Error(Nil)
+  }
+}
+
+/// HTML has no `value` attribute for `<select>`. A browser ignores it, so the
+/// first option is selected.
+fn check_value(
+  start: Cursor,
+  tag: String,
+  attributes: List(Attribute),
+) -> Result(Nil, Diagnostic) {
+  case tag == "select" && value_of(attributes) != Error(Nil) {
+    True ->
+      Error(cursor.error(
+        start,
+        "<select> has no value attribute in HTML. Give each <option> the attribute selected, for example selected={option == model.choice}.",
+      ))
+    False -> Ok(Nil)
+  }
+}
+
+/// A browser shows markup in a `<textarea>` or a `<title>` as text. This also
+/// applies to the comments that Lustre writes for a control block.
+fn check_text_only(cur: Cursor, context: Context) -> Result(Nil, Diagnostic) {
+  case context.text_only {
+    "" -> Ok(Nil)
+    tag ->
+      Error(cursor.error(
+        cur,
+        "<"
+          <> tag
+          <> "> can have only text and {expressions}. For a condition, use a case expression.",
+      ))
   }
 }
 
@@ -534,9 +622,9 @@ fn check_call(
   let bad =
     list.find_map(attributes, fn(attribute) {
       case attribute {
-        Event(..) | Spread(..) | ClassIf(..) ->
+        Event(..) | Spread(..) | ClassIf(..) | StyleOf(..) ->
           Ok(
-            "Event, class, and spread attributes are not permitted on a component call. Pass the value as an argument.",
+            "Event, class, style, and spread attributes are not permitted on a component call. Pass the value as an argument.",
           )
         Value(name:, ..) | Flag(name:) ->
           case text.is_label(name) {
@@ -565,6 +653,7 @@ fn check_call(
 
 fn attributes(
   cur: Cursor,
+  is_html: Bool,
   found: List(Attribute),
 ) -> Result(#(List(Attribute), Bool, Cursor), Diagnostic) {
   let cur = cursor.skip_space(cur)
@@ -578,16 +667,19 @@ fn attributes(
       }
     Ok("{") -> {
       use #(code, rest) <- result.try(attribute_expression(cur))
-      attributes(rest, [Spread(code), ..found])
+      attributes(rest, is_html, [Spread(code), ..found])
     }
     Ok(_) -> {
-      use #(attribute, rest) <- result.try(attribute(cur))
-      attributes(rest, [attribute, ..found])
+      use #(attribute, rest) <- result.try(attribute(cur, is_html))
+      attributes(rest, is_html, [attribute, ..found])
     }
   }
 }
 
-fn attribute(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
+fn attribute(
+  cur: Cursor,
+  is_html: Bool,
+) -> Result(#(Attribute, Cursor), Diagnostic) {
   let #(name, rest) = cursor.take_while(cur, is_attribute_char)
   use <- bool.guard(
     name == "",
@@ -600,13 +692,22 @@ fn attribute(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
     }
     _ -> Ok(#(None, rest))
   })
+  use Nil <- result.try(case is_html {
+    True ->
+      foreign_syntax(name, parts) |> result.map_error(cursor.error(cur, _))
+    False -> Ok(Nil)
+  })
   use attribute <- result.map(case name, parts {
     "on:" <> event, Some([Code(handler)]) if event != "" ->
-      event_attribute(cur, event, handler)
-    "on:" <> _, _ ->
+      event_attribute(cur, event, Some(handler))
+    "on:" <> event, None if event != "" -> event_attribute(cur, event, None)
+    "on:" <> _, _ -> Error(no_handler(cur))
+    "style:" <> property, Some(parts) if property != "" ->
+      Ok(StyleOf(property, parts))
+    "style:" <> _, _ ->
       Error(cursor.error(
         cur,
-        "An event handler needs a Gleam expression in braces, for example on:click={Clicked}.",
+        "A style property needs a value, for example style:width=\"{percent}%\".",
       ))
     "class:" <> class, Some([Code(condition)]) if class != "" ->
       Ok(ClassIf(class, condition))
@@ -621,17 +722,72 @@ fn attribute(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
   #(attribute, rest)
 }
 
+fn no_handler(cur: Cursor) -> Diagnostic {
+  cursor.error(
+    cur,
+    "An event handler needs a Gleam expression in braces, for example on:click={Clicked}.",
+  )
+}
+
+/// The usual events of a browser. An attribute such as `onclick={...}` has a
+/// Gleam expression where HTML needs JavaScript code.
+const dom_events = [
+  "blur", "change", "click", "close", "contextmenu", "dblclick", "drag",
+  "dragend", "dragenter", "dragleave", "dragover", "dragstart", "drop", "error",
+  "focus", "focusin", "focusout", "input", "invalid", "keydown", "keypress",
+  "keyup", "load", "mousedown", "mouseenter", "mouseleave", "mousemove",
+  "mouseout", "mouseover", "mouseup", "paste", "pointercancel", "pointerdown",
+  "pointerenter", "pointerleave", "pointermove", "pointerup", "reset", "scroll",
+  "select", "submit", "toggle", "touchend", "touchmove", "touchstart", "wheel",
+]
+
+/// Finds an attribute of Svelte or React that has no effect in HTML. The
+/// error tells the gleamfc syntax.
+fn foreign_syntax(
+  name: String,
+  parts: Option(List(Part)),
+) -> Result(Nil, String) {
+  let prefix = case string.split_once(name, ":") {
+    Ok(#(prefix, _)) -> prefix
+    Error(Nil) -> ""
+  }
+  case name, prefix, parts {
+    "className", _, _ -> Error("Use class, not className.")
+    "htmlFor", _, _ -> Error("Use for, not htmlFor.")
+    _, "bind", _ ->
+      Error(
+        "gleamfc has no "
+        <> name
+        <> ". Give the value and the event, for example value={model.name} on:input={NameChanged}.",
+      )
+    _, "use", _
+    | _, "transition", _
+    | _, "in", _
+    | _, "out", _
+    | _, "animate", _
+    -> Error("gleamfc has no " <> prefix <> ": attributes.")
+    "on" <> event, "", Some([Code(_)]) -> {
+      let event = string.lowercase(event)
+      case list.contains(dom_events, event) {
+        True -> Error("For an event handler, use on:" <> event <> "={...}.")
+        False -> Ok(Nil)
+      }
+    }
+    _, _, _ -> Ok(Nil)
+  }
+}
+
 /// Splits the modifiers from an event name, as in `input.debounce(300)`.
 fn event_attribute(
   cur: Cursor,
   name: String,
-  handler: String,
+  handler: Option(String),
 ) -> Result(Attribute, Diagnostic) {
   let #(name, words) = case string.split(name, ".") {
     [name, ..words] -> #(name, words)
     [] -> #(name, [])
   }
-  use modifiers <- result.map(
+  use modifiers <- result.try(
     list.try_map(words, fn(word) {
       result.replace_error(
         modifier(word),
@@ -644,7 +800,16 @@ fn event_attribute(
       )
     }),
   )
-  Event(name, modifiers, handler)
+  // Without a handler, there is no message to delay.
+  let is_complete =
+    modifiers != []
+    && list.all(modifiers, fn(modifier) {
+      modifier == PreventDefault || modifier == StopPropagation
+    })
+  case handler, is_complete {
+    None, False -> Error(no_handler(cur))
+    _, _ -> Ok(Event(name, modifiers, handler))
+  }
 }
 
 fn modifier(word: String) -> Result(Modifier, Nil) {
@@ -774,6 +939,10 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     && !cursor.starts_with(cur, "{#(")
   let word = tag_word(cur, "{#")
   let at_word = tag_word(cur, "{@")
+  use Nil <- result.try(case is_tag {
+    True -> check_text_only(cur, context)
+    False -> Ok(Nil)
+  })
   case is_tag, cursor.starts_with(cur, "{#"), word {
     True, True, "if" -> if_block(cur, context)
     True, True, "each" -> each_block(cur, context)

@@ -120,6 +120,7 @@ An element is an HTML tag, for example `<div class="card">...</div>`. The compil
 4. A `<script>` or `<style>` element at the top level is a block. In other places, it is a [raw text element](#spec-template-raw).
 5. `<svg>`, `<math>`, and the elements in them get their XML namespace (the name that tells a browser which language an element belongs to). The compiler then calls `element.namespaced`. An element that only SVG has, for example `<path>`, always gets the SVG namespace. Thus, a component can be a part of an icon.
 6. A doctype is an error, because `element.to_document_string` adds it.
+7. `<textarea>` and `<title>` can have only text and `{expressions}`. A browser shows markup there as text. For a condition, use a `case` expression.
 
 <a id="spec-template-nesting"></a>
 ### Nesting rules
@@ -155,12 +156,30 @@ A `<script>` or `<style>` element in an element or in a control block is a raw t
 | `disabled` | Boolean attribute that is always on | `attribute.attribute("disabled", "")` |
 | `disabled={busy}` | Boolean attribute with an expression of type `Bool` | `attribute.disabled(busy)` |
 | `class:active={on}` | Class that is present if the `Bool` is `True` | `attribute.classes([#("active", on)])` |
+| `style:width="{size}px"` | One CSS property, also a custom property such as `style:--size` | `attribute.style("width", { size } <> "px")` |
 | `on:click={Clicked}` | Event handler | `event.on_click(Clicked)` |
 | `{attribute.value(text)}` | Spread one `Attribute` expression | `attribute.value(text)` |
 
 Use double or single quotes around a static value. An unquoted value is an error. A control block in a tag is also an error.
 
 These attributes take a `Bool`: `autofocus`, `autoplay`, `checked`, `controls`, `disabled`, `formnovalidate`, `hidden`, `inert`, `ismap`, `itemscope`, `loop`, `multiple`, `muted`, `novalidate`, `open`, `playsinline`, `readonly`, `required`, and `selected`. In HTML, `disabled="false"` still disables an element. Thus, a `String` is not permitted there.
+
+These attributes of Svelte and React have no effect in HTML, so they are errors: `className`, `htmlFor`, `onclick={...}` and the other event names without a colon, and names that start with `bind:`, `use:`, `transition:`, `in:`, `out:`, or `animate:`. The message tells the gleamfc syntax.
+
+<a id="spec-template-forms"></a>
+#### Values of form controls
+
+| Markup | Meaning |
+| --- | --- |
+| `<input value={text} on:input={Typed} />` | The field always shows the value of the model. |
+| `<input type="checkbox" checked={on} on:check={Toggled} />` | The same for a checkbox. |
+| `<textarea value={text} on:input={Typed}></textarea>` | The same for a text area. `<textarea>{text}</textarea>` has the same meaning. |
+| `<option value={id} selected={id == choice}>` | The option of the model is selected. |
+
+HTML has no `value` attribute for `<textarea>`: the value is the text in the element. Thus, the compiler calls `html.textarea`, and a page from a server shows the text. HTML has no `value` attribute for `<select>` too. There, the compiler reports an error, because a browser selects the first option.
+
+<a id="spec-template-events"></a>
+#### Events
 
 The compiler changes these event names to the related function of the `lustre/event` module:
 
@@ -186,6 +205,15 @@ An event name can have modifiers. Each modifier starts with a dot:
 | `.debounce(300)` | The app gets the last event of a burst, 300 milliseconds after it. | `event.debounce(..., 300)` |
 | `.throttle(300)` | The app gets a maximum of one event in 300 milliseconds. | `event.throttle(..., 300)` |
 
+An event can have `.prevent_default` and `.stop_propagation` with no handler. The app then gets no message:
+
+```html
+<form on:submit.prevent_default>
+<div class="dialog" on:click.stop_propagation>
+```
+
+The generated code then calls a small helper, `gleamfc/event.only`. Thus, `gleamfc` must be a regular dependency of the package, not a dev dependency.
+
 The time is a whole number in the markup, not an expression. `on:submit` always prevents the default action. If the name of a custom event has a dot, or if the time is an expression, write the event as a spread, for example `{event.on("a.b", decoder)}`.
 
 <a id="spec-template-text"></a>
@@ -196,6 +224,7 @@ The time is a whole number in the markup, not an expression. `on:submit` always 
 | `Hello` | Static text | `element.text("Hello")` |
 | `{name}` | Gleam expression of type `String` | `element.text(name)` |
 | `{@render child}` | Gleam expression of type `Element(msg)` | `child` |
+| `{@render children}` | View parameter with a `List(...)` type in `args` | `element.fragment(children)` |
 | `{@let name = value}` | A name for a value. See [Names for values](#spec-template-let). | `let name = value` |
 | `<!-- note -->` | Comment | (nothing) |
 
@@ -299,7 +328,7 @@ button.view(label: "Add", on_press: Increment)
 
 1. Each attribute becomes a labeled argument. A static or interpolated value is a `String`. A boolean attribute is `True`.
 2. If the tag has children, the compiler adds the argument `children: [...]`. The function must accept a `children: List(Element(msg))` argument.
-3. Event attributes, conditional classes, and spread attributes are not permitted on a component call.
+3. Event attributes, conditional classes, style properties, and spread attributes are not permitted on a component call.
 4. The script must import the module of the function.
 5. Each attribute name must be a valid Gleam argument name. Thus, `data-id` and `type` are errors.
 
@@ -332,7 +361,7 @@ import lustre/element.{type Element}
 
 <header>{@render title}</header>
 {#each items as item, index}<div>{@render row(item, index)}</div>{/each}
-{@render element.fragment(children)}
+{@render children}
 ```
 
 Rules:
@@ -423,9 +452,10 @@ The style block contains CSS.
 5. The compiler scopes the rules in `@media`, `@supports`, `@container`, `@layer`, `@scope`, and `@starting-style`. It copies other at-rules, for example `@keyframes` and `@font-face`, without changes.
 6. The compiler also scopes nested rules. A selector with `&` gets no second scope class, because `&` is the outer selector. The rules in a `:global(...)` rule are global.
 7. The compiler removes CSS comments.
-8. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
+8. If a scoped selector matches no element of the file, the compiler shows a warning. For example, a rule for `body` or `:root`, or for a misspelled class, has no effect. The compiler compares the tag, the classes, and the ID of the last part of the selector. If an element can have other classes at run time, as in `class="card {kind}"`, there is no warning for a class.
+9. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
 
-Version 0 does not add the CSS to the generated module. The `gleamfc build` command writes the CSS of all components to one file. The default file is `priv/static/gleamfc.css`. Link that file from your HTML page.
+Version 0 does not add the CSS to the generated module. The `gleamfc build` command writes the CSS of all components to one file. The default file is `priv/static/gleamfc.css`. In that file, each `@import` is before all rules, because a browser ignores it in other places. Link that file from your HTML page.
 
 <a id="spec-output"></a>
 ## The generated module
@@ -461,7 +491,7 @@ The commands work on the JavaScript target and on the Erlang target. The compile
 
 The default `root` is the current directory. The option `--css=PATH` sets the CSS file. The path is relative to `root`.
 
-An error message has the format `path:line:column: error: message`, and then the source line and a caret.
+An error message has the format `path:line:column: error: message`, or `warning` in place of `error`, and then the source line and a caret.
 
 The watch mode compares the files by their content each 300 milliseconds. It takes its snapshot (the list of files and their content) after each run. Thus, the files that gleamfc writes do not start one more run. After each run, it prints `gleamfc: waiting for changes.`, so that an editor knows that the run is done.
 

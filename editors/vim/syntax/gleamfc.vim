@@ -31,7 +31,7 @@ syntax region gleamfcNestedBraces start=/{/ end=/}/ contained transparent contai
 syntax region gleamfcTag matchgroup=gleamfcTagDelimiter start=/<\/\?\ze\a/ end=/\/\?>/ contains=@gleamfcTagContent
 syntax cluster gleamfcTagContent contains=gleamfcTagName,gleamfcComponent,gleamfcTagError,gleamfcAttribute,gleamfcEvent,gleamfcValue,gleamfcExpression
 syntax match gleamfcAttribute /[^[:space:]"'<>\/={}]\+/ contained
-syntax match gleamfcEvent /\<\%(on\|class\):[A-Za-z][A-Za-z0-9_-]*\%(\.[a-z_]\+\%((\d*)\)\?\)*/ contained
+syntax match gleamfcEvent /\<\%(on\|class\|style\):[A-Za-z-][A-Za-z0-9_-]*\%(\.[a-z_]\+\%((\d*)\)\?\)*/ contained
 syntax match gleamfcTagName /\%(<\/\?\)\@2<=\l[A-Za-z0-9_:-]*/ contained
 syntax match gleamfcComponent /\%(<\/\?\)\@2<=\l[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]\+/ contained
 syntax match gleamfcTagError /\%(<\/\?\)\@2<=\u[A-Za-z0-9_.:-]*/ contained

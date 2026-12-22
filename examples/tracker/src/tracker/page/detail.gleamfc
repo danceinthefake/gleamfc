@@ -1,0 +1,75 @@
+<script args="issue: Issue, comment: String">
+import gleam/int
+import gleam/list
+import gleam/string
+import tracker/issue.{type Issue}
+import tracker/route
+import tracker/state.{CommentSent, CommentTyped, DeletePressed, StatusPicked}
+import tracker/ui/badge
+import tracker/ui/button
+</script>
+
+<p><a class="back" href={route.href(route.Issues)}>&larr; All issues</a></p>
+
+<article>
+  <h1>{issue.title} <small>#{int.to_string(issue.id)}</small></h1>
+  <p>
+    <badge.view kind={issue.priority_id(issue.priority)}>{issue.priority_id(issue.priority)} priority</badge.view>
+    {#each issue.labels as label}<badge.view kind="label">{label}</badge.view>{/each}
+  </p>
+
+  {#if issue.body == ""}
+    <p class="empty">No description.</p>
+  {:else}
+    {#each string.split(issue.body, "\n\n") as paragraph}
+      <p>{paragraph}</p>
+    {/each}
+  {/if}
+
+  <fieldset>
+    <legend>Status</legend>
+    {#each issue.statuses as status}
+      <label>
+        <input
+          type="radio"
+          name="status"
+          value={issue.status_id(status)}
+          checked={issue.status == status}
+          on:change={fn(_) { StatusPicked(issue.id, status) }}
+        />
+        {issue.status_name(status)}
+      </label>
+    {/each}
+  </fieldset>
+
+  <button.view label="Delete the issue" kind="danger" on_press={DeletePressed(issue)} />
+</article>
+
+<section>
+  <h2>Comments ({int.to_string(list.length(issue.comments))})</h2>
+  <ul>
+    {#each issue.comments as entry}
+      <li><strong>{entry.author}</strong>: {entry.text}</li>
+    {:else}
+      <li class="empty">No comments yet.</li>
+    {/each}
+  </ul>
+  <form on:submit={fn(_) { CommentSent(issue.id) }}>
+    <label for="comment">Add a comment</label>
+    <textarea id="comment" rows="3" value={comment} on:input={CommentTyped}></textarea>
+    <button type="submit" disabled={string.trim(comment) == ""}>Send</button>
+  </form>
+</section>
+
+<style>
+article, section { margin-bottom: 24px; padding: 24px; border-radius: 12px; background: #fff; }
+h1 { margin-top: 0; }
+p :global(.badge) { margin-right: 4px; }
+small { color: #4b5a70; font-weight: 400; }
+.back { display: inline-block; min-height: 44px; line-height: 44px; color: #1f4fa3; }
+.empty { color: #4b5a70; }
+fieldset { margin: 16px 0; border: 1px solid #b5bfcd; border-radius: 8px; }
+fieldset label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-right: 16px; }
+textarea { display: block; box-sizing: border-box; width: 100%; margin: 4px 0 8px; padding: 8px; font: inherit; }
+form button { min-height: 44px; padding: 0 16px; font: inherit; }
+</style>

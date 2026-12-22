@@ -52,6 +52,8 @@ type Document {
     /// has an error that gleamfc reports.
     positions: Option(Positions),
     error: Option(Diagnostic),
+    /// The warnings of gleamfc for the text.
+    warnings: List(Diagnostic),
     /// The number of versions that `gleam lsp` got. 0 means that the module
     /// is not open there.
     version: Int,
@@ -207,13 +209,20 @@ fn change(
         source: "",
         positions: None,
         error: None,
+        warnings: [],
         version: 0,
         gleam_diagnostics: [],
       ),
     )
   let #(document, actions) = case compile(source, file) {
     Error(error) -> #(
-      Document(..previous, source:, positions: None, error: Some(error)),
+      Document(
+        ..previous,
+        source:,
+        positions: None,
+        error: Some(error),
+        warnings: [],
+      ),
       [],
     )
     Ok(output) -> {
@@ -225,6 +234,7 @@ fn change(
           source:,
           positions: Some(positions),
           error: None,
+          warnings: output.warnings,
           version:,
         ),
         list.append(new_module(state, file, version, output.module), [
@@ -235,9 +245,12 @@ fn change(
   }
   let state =
     State(..state, documents: dict.insert(state.documents, file, document))
-  // After a gleamfc error, `gleam lsp` sends its diagnostics again only if
-  // they change. Thus, show the previous ones.
-  let show = document.error != None || previous.error != None
+  // `gleam lsp` sends its diagnostics again only if they change. Thus, after
+  // a change of the gleamfc diagnostics, show the previous ones.
+  let show =
+    document.error != None
+    || previous.error != None
+    || document.warnings != previous.warnings
   case show {
     True -> #(state, list.append(actions, [ToEditor(report(file, document))]))
     False -> #(state, actions)
@@ -664,15 +677,23 @@ fn diagnostics(file: String, items: List(JsonValue)) -> JsonValue {
 /// The diagnostics of an open component file.
 fn report(file: String, document: Document) -> JsonValue {
   let items = case document.error, document.positions {
-    Some(error), _ -> [gleamfc_diagnostic(document.source, error)]
+    Some(error), _ -> [gleamfc_diagnostic(document.source, error, 1)]
     None, Some(positions) ->
       list.map(document.gleam_diagnostics, gleam_diagnostic(positions, _))
+      |> list.append(
+        list.map(document.warnings, gleamfc_diagnostic(document.source, _, 2)),
+      )
     None, None -> []
   }
   diagnostics(file, items)
 }
 
-fn gleamfc_diagnostic(source: String, error: Diagnostic) -> JsonValue {
+/// The severity is 1 for an error and 2 for a warning.
+fn gleamfc_diagnostic(
+  source: String,
+  error: Diagnostic,
+  severity: Int,
+) -> JsonValue {
   let text =
     string.split(source, "\n")
     |> list.drop(error.line - 1)
@@ -682,7 +703,7 @@ fn gleamfc_diagnostic(source: String, error: Diagnostic) -> JsonValue {
   let end = positions.from_column(text, error.line, error.column + 1)
   Object([
     #("range", from_range(Range(start, end))),
-    #("severity", Int(1)),
+    #("severity", Int(severity)),
     #("source", String("gleamfc")),
     #("message", String(error.message)),
   ])

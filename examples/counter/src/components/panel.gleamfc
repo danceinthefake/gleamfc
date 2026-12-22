@@ -11,7 +11,7 @@ import lustre/element.{type Element}
 <section class="panel">
   <header>{@render title}</header>
   {#if shown == []}
-    {@render element.fragment(children)}
+    {@render children}
   {:else}
     <ol>
       {#each shown as item, index}

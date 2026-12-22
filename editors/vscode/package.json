@@ -42,7 +42,7 @@
       },
       {
         "name": "gleamfc",
-        "regexp": "^(\\S.*\\.gleamfc):(\\d+):(\\d+): (error): (.+)$",
+        "regexp": "^(\\S.*\\.gleamfc):(\\d+):(\\d+): (error|warning): (.+)$",
         "file": 1,
         "line": 2,
         "column": 3,

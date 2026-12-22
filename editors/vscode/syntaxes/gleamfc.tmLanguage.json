@@ -181,7 +181,7 @@
       "patterns": [
         { "include": "#expression" },
         {
-          "match": "\\b(on|class)(:)([A-Za-z][A-Za-z0-9_-]*)((?:\\.[a-z_]+(?:\\([0-9]*\\))?)*)",
+          "match": "\\b(on|class|style)(:)([A-Za-z-][A-Za-z0-9_-]*)((?:\\.[a-z_]+(?:\\([0-9]*\\))?)*)",
           "captures": {
             "1": { "name": "keyword.control.directive.gleamfc" },
             "2": { "name": "punctuation.separator.directive.gleamfc" },

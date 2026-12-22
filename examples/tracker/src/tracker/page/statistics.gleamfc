@@ -1,0 +1,45 @@
+<script args="issues: List(Issue)">
+import gleam/int
+import gleam/list
+import tracker/issue.{type Issue}
+
+const width = 480
+
+fn length(issues: List(Issue), status: issue.Status) -> Int {
+  issue.count(issues, status) * width / int.max(1, list.length(issues))
+}
+
+fn percent_done(issues: List(Issue)) -> String {
+  int.to_string(issue.count(issues, issue.Done) * 100 / int.max(1, list.length(issues)))
+}
+</script>
+
+<h1>Statistics</h1>
+
+<p>{percent_done(issues)}% of the issues are done.</p>
+<div class="track"><div class="bar" style:width="{percent_done(issues)}%"></div></div>
+
+<figure>
+  <svg viewBox="0 0 640 144" role="img" aria-label="Number of issues for each status">
+    {#each issue.statuses as status, index}
+      {@let y = index * 48}
+      <g class="{issue.status_id(status)}" transform="translate(0 {int.to_string(y)})">
+        <text x="0" y="26">{issue.status_name(status)}</text>
+        <rect x="112" y="8" width={int.to_string(length(issues, status))} height="28" rx="4" />
+        <text x={int.to_string(120 + length(issues, status))} y="26">{int.to_string(issue.count(issues, status))}</text>
+      </g>
+    {/each}
+  </svg>
+  <figcaption>{int.to_string(list.length(issues))} issues in total</figcaption>
+</figure>
+
+<style>
+.track { height: 12px; margin-bottom: 24px; border-radius: 6px; background: #d5dbe4; }
+.bar { height: 100%; border-radius: 6px; background: #1c7a4a; }
+figure { margin: 0; padding: 24px; border-radius: 12px; background: #fff; }
+svg { width: 100%; }
+text { font-size: 16px; fill: #1b2330; }
+.todo rect { fill: #6b7a90; }
+.doing rect { fill: #1f4fa3; }
+.done rect { fill: #1c7a4a; }
+</style>

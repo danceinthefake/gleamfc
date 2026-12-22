@@ -83,6 +83,8 @@ gleamfc runs on the JavaScript target (Node.js) and on the Erlang target. You ne
    gleamfc = { path = "../gleamfc" }
    ```
 
+   If you use a component with local state, or an event with no handler such as `on:submit.prevent_default`, put gleamfc in `[dependencies]`. The generated code then calls a small helper of gleamfc.
+
 2. Write `.gleamfc` files in `src`.
 3. Compile the component files:
 
@@ -145,6 +147,7 @@ The [spec](docs/spec.md) gives the full rules.
 | [docs/editors.md](docs/editors.md) | Set up VS Code, Vim, or Neovim. |
 | [docs/plan.md](docs/plan.md) | The phases, the decisions, and the open questions. |
 | [examples/counter](examples/counter) | A Lustre app with three components (CSR). |
+| [examples/tracker](examples/tracker) | An issue tracker: a larger app with pages, loaded data, forms, a dialog, and a chart (CSR). |
 | [examples/fullstack](examples/fullstack) | One component in CSR, SSR, and SSG, and server components, with a server on the BEAM. |
 
 <a id="readme-development"></a>

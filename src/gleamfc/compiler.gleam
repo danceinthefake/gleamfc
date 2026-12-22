@@ -12,6 +12,7 @@ import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
 import gleamfc/sfc.{type Block}
 import gleamfc/template.{type Node}
 import gleamfc/text
+import gleamfc/unused
 
 pub type Output {
   /// `module` is the Gleam source of the generated module. `css` is the
@@ -23,6 +24,8 @@ pub type Output {
     css: Option(String),
     view: Option(codegen.View),
     script: Option(#(String, Int)),
+    /// Problems that do not stop the compiler.
+    warnings: List(Diagnostic),
   )
 }
 
@@ -62,7 +65,17 @@ pub fn compile(
     codegen.module(source_path: path, script:, view:, scope_class:, stateful:)
   let script_position =
     option.map(component.script, fn(block) { #(block.content, block.line) })
-  Ok(Output(module:, css: style_css, view:, script: script_position))
+  let warnings = case style, scope_class {
+    Some(block), Some(_) ->
+      unused.selectors(
+        block.content,
+        block.line,
+        block.column,
+        component.markup,
+      )
+    _, _ -> []
+  }
+  Ok(Output(module:, css: style_css, view:, script: script_position, warnings:))
 }
 
 /// The scope class of a module, for example `gleamfc-ui-button`.

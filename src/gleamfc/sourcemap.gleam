@@ -16,8 +16,8 @@ import gleam/string
 import gleamfc/codegen
 import gleamfc/template.{
   type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Each, Element,
-  Event, Expression, Flag, If, Let, Literal, RawText, Render, Slot, Spread, Text,
-  Value,
+  Event, Expression, Flag, If, Let, Literal, RawText, Render, Slot, Spread,
+  StyleOf, Text, Value,
 }
 import gleamfc/text
 
@@ -150,6 +150,9 @@ type Fragment {
   /// The name of an argument in a component call. In the generated code, a
   /// colon comes directly after it.
   Label(before: String, code: String)
+  /// Fragments that have a different order in the two files. The source has
+  /// `moved` and then `others`. The generated code has `others` first.
+  Swapped(moved: List(Fragment), others: List(Fragment))
 }
 
 /// The parameters of a view and the code of its nodes, in the order that the
@@ -168,6 +171,22 @@ fn node_fragments(node: Node) -> List(Fragment) {
     Let(code) -> [Fragment("{@let", code, "}")]
     Render(code) -> [Fragment("{@render", code, "}")]
     RawText(attributes:, ..) -> list.flat_map(attributes, attribute_fragments)
+    Element(tag: "textarea", attributes:, children:) ->
+      case template.value_of(attributes) {
+        // The generated code has the value after the other attributes.
+        Ok(#(before, value, after)) ->
+          list.append(list.flat_map(before, attribute_fragments), [
+            Swapped(
+              list.filter_map(value, part_fragment),
+              list.flat_map(after, attribute_fragments),
+            ),
+          ])
+        Error(Nil) ->
+          list.append(
+            list.flat_map(attributes, attribute_fragments),
+            list.flat_map(children, node_fragments),
+          )
+      }
     Element(attributes:, children:, ..) ->
       list.append(
         list.flat_map(attributes, attribute_fragments),
@@ -256,9 +275,12 @@ fn slot_fragments(
 
 fn attribute_fragments(attribute: Attribute) -> List(Fragment) {
   case attribute {
-    Value(parts:, ..) -> list.filter_map(parts, part_fragment)
-    Flag(..) -> []
-    Event(handler: code, ..) | ClassIf(condition: code, ..) | Spread(code) -> [
+    Value(parts:, ..) | StyleOf(parts:, ..) ->
+      list.filter_map(parts, part_fragment)
+    Flag(..) | Event(handler: None, ..) -> []
+    Event(handler: Some(code), ..)
+    | ClassIf(condition: code, ..)
+    | Spread(code) -> [
       Fragment("{", code, "}"),
     ]
   }
@@ -293,40 +315,97 @@ fn locate(
 ) -> Dict(#(Int, Int), #(Int, Int)) {
   case fragments {
     [] -> found
+    [Swapped(moved:, others:), ..rest] -> {
+      let #(from, generated) =
+        find_each(list.append(others, moved), generated, fn(fragment, marks) {
+          in_generated(fragment, marks, all_generated)
+        })
+      let #(to, source) =
+        find_each(list.append(moved, others), source, fn(fragment, marks) {
+          in_source(fragment, marks, all_source)
+        })
+      let #(from_others, from_moved) = list.split(from, list.length(others))
+      list.zip(list.append(from_moved, from_others), to)
+      |> list.fold(found, fn(found, pair) { pair_marks(found, pair.0, pair.1) })
+      |> locate(rest, generated, source, all_generated, all_source)
+    }
     [fragment, ..rest] -> {
-      let #(after, is_label) = case fragment {
-        Fragment(after:, ..) -> #(squeeze(after), False)
-        Label(..) -> #([], True)
-      }
-      let code = squeeze(fragment.code)
-      let before = squeeze(fragment.before)
-      let in_generated = fn(marks) { find_generated(marks, code, is_label) }
-      let in_source = fn(marks) {
-        find_source(marks, before, code, after, is_label)
-      }
       let places = {
-        use generated <- result.try(
-          in_generated(generated)
-          |> result.lazy_or(fn() { in_generated(all_generated) }),
-        )
-        use source <- result.map(
-          in_source(source)
-          |> result.lazy_or(fn() { in_source(all_source) }),
-        )
-        #(generated, source)
+        use from <- result.try(in_generated(fragment, generated, all_generated))
+        use to <- result.map(in_source(fragment, source, all_source))
+        #(from, to)
       }
       case places {
         Error(Nil) ->
           locate(found, rest, generated, source, all_generated, all_source)
-        Ok(#(#(generated_code, generated), #(source_code, source))) ->
-          list.zip(generated_code, source_code)
-          |> list.fold(found, fn(found, pair) {
-            let #(from, to) = pair
-            dict.insert(found, #(from.line, from.column), #(to.line, to.column))
-          })
+        Ok(#(#(from, generated), #(to, source))) ->
+          pair_marks(found, from, to)
           |> locate(rest, generated, source, all_generated, all_source)
       }
     }
+  }
+}
+
+/// Adds the positions of code that is in both files.
+fn pair_marks(
+  found: Dict(#(Int, Int), #(Int, Int)),
+  from: List(Mark),
+  to: List(Mark),
+) -> Dict(#(Int, Int), #(Int, Int)) {
+  use found, #(from, to) <- list.fold(list.zip(from, to), found)
+  dict.insert(found, #(from.line, from.column), #(to.line, to.column))
+}
+
+/// Finds the fragments one after the other. A fragment that is not there has
+/// no marks.
+fn find_each(
+  fragments: List(Fragment),
+  marks: List(Mark),
+  find: fn(Fragment, List(Mark)) -> Result(#(List(Mark), List(Mark)), Nil),
+) -> #(List(List(Mark)), List(Mark)) {
+  let #(places, marks) =
+    list.fold(fragments, #([], marks), fn(state, fragment) {
+      case find(fragment, state.1) {
+        Ok(#(place, marks)) -> #([place, ..state.0], marks)
+        Error(Nil) -> #([[], ..state.0], state.1)
+      }
+    })
+  #(list.reverse(places), marks)
+}
+
+fn in_generated(
+  fragment: Fragment,
+  marks: List(Mark),
+  all: List(Mark),
+) -> Result(#(List(Mark), List(Mark)), Nil) {
+  let find = fn(code, is_label) {
+    let code = squeeze(code)
+    find_generated(marks, code, is_label)
+    |> result.lazy_or(fn() { find_generated(all, code, is_label) })
+  }
+  case fragment {
+    Fragment(code:, ..) -> find(code, False)
+    Label(code:, ..) -> find(code, True)
+    Swapped(..) -> Error(Nil)
+  }
+}
+
+fn in_source(
+  fragment: Fragment,
+  marks: List(Mark),
+  all: List(Mark),
+) -> Result(#(List(Mark), List(Mark)), Nil) {
+  let find = fn(before, code, after, is_label) {
+    let before = squeeze(before)
+    let code = squeeze(code)
+    let after = squeeze(after)
+    find_source(marks, before, code, after, is_label)
+    |> result.lazy_or(fn() { find_source(all, before, code, after, is_label) })
+  }
+  case fragment {
+    Fragment(before:, code:, after:) -> find(before, code, after, False)
+    Label(before:, code:) -> find(before, code, "", True)
+    Swapped(..) -> Error(Nil)
   }
 }
 

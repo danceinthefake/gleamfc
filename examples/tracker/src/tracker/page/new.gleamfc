@@ -1,0 +1,66 @@
+<script args="draft: Draft">
+import gleam/option.{None}
+import tracker/issue
+import tracker/state.{type Draft, BodyTyped, DraftSubmitted, PriorityPicked, TitleTyped, UrgentToggled}
+import tracker/ui/field
+</script>
+
+{@let error = state.title_error(draft)}
+
+<h1>New issue</h1>
+
+<form novalidate on:submit={fn(_) { DraftSubmitted }}>
+  <field.view id="title" label="Title" error={error}>
+    <input
+      id="title"
+      required
+      value={draft.title}
+      aria-invalid={case error { None -> "false" _ -> "true" }}
+      aria-describedby="title-error"
+      on:input={TitleTyped}
+    />
+  </field.view>
+  <field.view id="body" label="Description" error={None}>
+    <textarea id="body" rows="6" value={draft.body} on:input={BodyTyped}></textarea>
+  </field.view>
+  <field.view id="priority" label="Priority" error={None}>
+    <select id="priority" on:change={PriorityPicked}>
+      {#each issue.priorities as priority}
+        <option value={issue.priority_id(priority)} selected={priority == draft.priority}>{issue.priority_id(priority)}</option>
+      {/each}
+    </select>
+  </field.view>
+  <label class="check">
+    <input type="checkbox" checked={draft.urgent} on:check={UrgentToggled} /> This issue is urgent
+  </label>
+  <button type="submit">Create the issue</button>
+</form>
+
+<style>
+form { max-width: 560px; padding: 24px; border-radius: 12px; background: #fff; }
+
+input:not([type="checkbox"]), textarea, select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #4b5a70;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+}
+
+input[aria-invalid="true"] { border-color: #9b1c14; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 16px; }
+
+button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #1f4fa3;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+</style>

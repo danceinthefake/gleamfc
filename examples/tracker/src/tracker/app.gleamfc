@@ -1,0 +1,114 @@
+<script args="model: Model">
+import gleam/list
+import gleam/option.{None, Some}
+import tracker/page/detail
+import tracker/page/issues
+import tracker/page/new
+import tracker/page/statistics
+import tracker/route
+import tracker/state.{type Model, Failed, Loaded, Loading, RetryPressed}
+import tracker/ui/button
+import tracker/ui/confirm
+
+const links = [
+  #(route.Issues, "Issues"),
+  #(route.New, "New issue"),
+  #(route.Statistics, "Statistics"),
+]
+</script>
+
+<header>
+  <a class="brand" href={route.href(route.Issues)}>Tracker</a>
+  <nav aria-label="Pages">
+    {#each links as #(page, name)}
+      <a
+        href={route.href(page)}
+        class:current={page == model.route}
+        aria-current={case page == model.route { True -> "page" False -> "false" }}
+      >{name}</a>
+    {/each}
+  </nav>
+</header>
+
+<main>
+  {#case model.issues}
+    {:is Loading}
+      <p class="wait" role="status">Loading the issues&hellip;</p>
+    {:is Failed}
+      <div class="failed" role="alert">
+        <p>The issues did not load.</p>
+        <button.view label="Try again" kind="primary" on_press={RetryPressed} />
+      </div>
+    {:is Loaded(all)}
+      {#case model.route}
+        {:is route.Issues}
+          <issues.view issues={all} filter={model.filter} sort={model.sort} />
+        {:is route.New}
+          <new.view draft={model.draft} />
+        {:is route.Statistics}
+          <statistics.view issues={all} />
+        {:is route.Detail(id)}
+          {#case list.find(all, fn(issue) { issue.id == id })}
+            {:is Ok(issue)}
+              <detail.view issue={issue} comment={model.comment} />
+            {:is Error(Nil)}
+              <h1>No issue has this number.</h1>
+              <p><a href={route.href(route.Issues)}>Show all issues</a></p>
+          {/case}
+      {/case}
+  {/case}
+</main>
+
+{#case model.deleting}
+  {:is Some(issue)}
+    <confirm.view
+      question="Delete “{issue.title}”?"
+      action="Delete"
+      on_confirm={state.DeleteConfirmed(issue.id)}
+      on_cancel={state.DeleteCancelled}
+    />
+  {:is None}
+{/case}
+
+<style>
+:global(body) {
+  margin: 0;
+  background: #f6f7f9;
+  color: #1b2330;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 8px 24px;
+  background: #1b2330;
+}
+
+header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: #dfe5ee;
+  text-decoration: none;
+
+  &:hover { background: #2d394b; }
+  &.current { background: #3a4a61; color: #fff; }
+}
+
+.brand { font-weight: 700; }
+
+nav { display: flex; gap: 4px; }
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.failed { padding: 16px; border-radius: 8px; background: #fde8e7; color: #7a1712; }
+</style>

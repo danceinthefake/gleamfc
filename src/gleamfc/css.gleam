@@ -73,21 +73,28 @@ fn rule(
     string.join([prelude <> " {", ..inner], "\n") <> "\n" <> margin <> "}"
   }
   let is_at_rule = string.starts_with(prelude, "@")
-  case is_at_rule, list.contains(scoped_at_rules, at_keyword(prelude)) {
+  case is_at_rule, has_scoped_rules(prelude) {
     True, True -> block(prelude, class)
     True, False -> prelude <> " {" <> body <> "}"
     False, _ -> {
       // The rules in a global rule are global too, as in `:global(.a) .b`.
-      let is_global =
-        text.split_css(prelude, ",")
-        |> list.all(string.contains(_, ":global("))
-      let inner_class = case is_global {
+      let inner_class = case is_global(prelude) {
         True -> ""
         False -> class
       }
       block(scope_selectors(prelude, class), inner_class)
     }
   }
+}
+
+/// True for an at-rule that has rules to scope, for example `@media`.
+pub fn has_scoped_rules(prelude: String) -> Bool {
+  list.contains(scoped_at_rules, at_keyword(prelude))
+}
+
+/// True if each selector of a rule has `:global(...)`.
+pub fn is_global(prelude: String) -> Bool {
+  text.split_css(prelude, ",") |> list.all(string.contains(_, ":global("))
 }
 
 /// The keyword of an at-rule, for example `@media` in `@media(width > 1px)`.
@@ -100,7 +107,7 @@ fn at_keyword(prelude: String) -> String {
 }
 
 /// Reads up to the first `{` or `;` that is not in parentheses or a string.
-fn read_prelude(
+pub fn read_prelude(
   chars: List(String),
   depth: Int,
   taken: List(String),
@@ -126,7 +133,7 @@ fn read_prelude(
 }
 
 /// Reads a block body up to the `}` that closes it.
-fn read_block(
+pub fn read_block(
   chars: List(String),
   depth: Int,
   taken: List(String),
@@ -147,28 +154,73 @@ fn read_block(
 
 /// Removes each comment that is not in a string.
 fn remove_comments(css: String) -> String {
-  comments_loop(string.to_graphemes(css), [])
+  comments_loop(string.to_graphemes(css), False, [])
 }
 
-fn comments_loop(chars: List(String), taken: List(String)) -> String {
+/// Changes each comment to spaces, so that the rest keeps its position.
+pub fn blank_comments(css: String) -> String {
+  comments_loop(string.to_graphemes(css), True, [])
+}
+
+fn comments_loop(
+  chars: List(String),
+  blank: Bool,
+  taken: List(String),
+) -> String {
   case chars {
     [] -> string.concat(list.reverse(taken))
-    ["\\", c, ..rest] -> comments_loop(rest, [c, "\\", ..taken])
+    ["\\", c, ..rest] -> comments_loop(rest, blank, [c, "\\", ..taken])
     ["\"" as quote, ..rest] | ["'" as quote, ..rest] -> {
       let #(taken, rest) = text.take_string(rest, quote, [quote, ..taken])
-      comments_loop(rest, taken)
+      comments_loop(rest, blank, taken)
     }
-    ["/", "*", ..rest] -> comments_loop(skip_comment(rest), taken)
-    [c, ..rest] -> comments_loop(rest, [c, ..taken])
+    ["/", "*", ..rest] -> {
+      let #(comment, rest) = take_comment(rest, [" ", " "])
+      case blank {
+        True -> comments_loop(rest, blank, list.append(comment, taken))
+        False -> comments_loop(rest, blank, taken)
+      }
+    }
+    [c, ..rest] -> comments_loop(rest, blank, [c, ..taken])
   }
 }
 
-fn skip_comment(chars: List(String)) -> List(String) {
+/// Reads the rest of a comment. `blank` has its line breaks, and a space for
+/// each other character.
+fn take_comment(
+  chars: List(String),
+  blank: List(String),
+) -> #(List(String), List(String)) {
   case chars {
-    [] -> []
-    ["*", "/", ..rest] -> rest
-    [_, ..rest] -> skip_comment(rest)
+    [] -> #(blank, [])
+    ["*", "/", ..rest] -> #([" ", " ", ..blank], rest)
+    ["\n", ..rest] -> take_comment(rest, ["\n", ..blank])
+    [_, ..rest] -> take_comment(rest, [" ", ..blank])
   }
+}
+
+// THE CSS FILE ----------------------------------------------------------------
+
+/// Joins the styles of all components for one CSS file. Each style is the
+/// path of its component file and its CSS. A browser reads an `@import` only
+/// before all rules, so each of them goes to the start.
+pub fn bundle(styles: List(#(String, String))) -> String {
+  let parts =
+    list.map(styles, fn(style) {
+      let #(imports, others) =
+        string.split(style.1, "\n")
+        |> list.partition(fn(line) {
+          string.starts_with(string.trim_start(line), "@import ")
+        })
+      #(style.0, string.join(imports, "\n"), string.join(others, "\n"))
+    })
+  list.append(
+    list.map(parts, fn(part) { #(part.0, part.1) }),
+    list.map(parts, fn(part) { #(part.0, part.2) }),
+  )
+  |> list.filter(fn(part) { string.trim(part.1) != "" })
+  |> list.map(fn(part) { "/* " <> part.0 <> " */\n" <> part.1 <> "\n" })
+  |> string.concat
 }
 
 // SELECTORS -------------------------------------------------------------------
@@ -203,6 +255,36 @@ fn scope_selector(selector: String, class: String) -> String {
       string.concat(head) <> base <> scope <> string.concat(pseudo)
     }
   }
+}
+
+/// The part of a selector after its last combinator. The rule applies to the
+/// element that this part matches.
+pub fn last_compound(selector: String) -> List(String) {
+  let chars = string.to_graphemes(selector)
+  list.drop(chars, last_combinator(chars, 0, 0, 0))
+}
+
+/// Skips to the character after the `)` or the `]` that closes a group.
+pub fn skip_group(chars: List(String)) -> List(String) {
+  skip_group_loop(chars, 0)
+}
+
+fn skip_group_loop(chars: List(String), depth: Int) -> List(String) {
+  case chars {
+    [] -> []
+    ["\\", _, ..rest] -> skip_group_loop(rest, depth)
+    ["\"" as quote, ..rest] | ["'" as quote, ..rest] ->
+      skip_group_loop(text.take_string(rest, quote, []).1, depth)
+    [")", ..rest] | ["]", ..rest] if depth == 0 -> rest
+    [")", ..rest] | ["]", ..rest] -> skip_group_loop(rest, depth - 1)
+    ["(", ..rest] | ["[", ..rest] -> skip_group_loop(rest, depth + 1)
+    [_, ..rest] -> skip_group_loop(rest, depth)
+  }
+}
+
+/// The words of a text, for example the names in a `class` attribute.
+pub fn words(text: String) -> List(String) {
+  normalize_space(text) |> string.split(" ") |> list.filter(fn(w) { w != "" })
 }
 
 /// True if a compound selector has `&` outside parentheses and brackets.

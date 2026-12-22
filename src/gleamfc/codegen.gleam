@@ -4,12 +4,13 @@
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import gleamfc/template.{
   type Attribute, type Modifier, type Node, type Part, Call, Case, ClassIf, Code,
   Debounce, Each, Element, Event, Expression, Flag, If, Let, Literal,
-  PreventDefault, RawText, Render, Slot, Spread, StopPropagation, Text, Throttle,
-  Value,
+  PreventDefault, RawText, Render, Slot, Spread, StopPropagation, StyleOf, Text,
+  Throttle, Value,
 }
 import gleamfc/text
 
@@ -38,6 +39,10 @@ type Aliases {
     lustre: String,
     component: String,
     keyed: String,
+    html: String,
+    modifiers: String,
+    /// The view parameters that are lists, for example `children`.
+    lists: List(String),
     /// The XML namespace of the elements at this place. It is empty for HTML.
     namespace: String,
   )
@@ -52,6 +57,8 @@ const used_modules = [
   #("lustre", "gleamfc_lustre"),
   #("gleamfc/component", "gleamfc_component"),
   #("lustre/element/keyed", "gleamfc_keyed"),
+  #("lustre/element/html", "gleamfc_html"),
+  #("gleamfc/event", "gleamfc_modifiers"),
 ]
 
 /// Writes the module. `source_path` is the path of the component file, for
@@ -81,6 +88,10 @@ pub fn module(
       lustre: alias("lustre", "gleamfc_lustre"),
       component: alias("gleamfc/component", "gleamfc_component"),
       keyed: alias("lustre/element/keyed", "gleamfc_keyed"),
+      html: alias("lustre/element/html", "gleamfc_html"),
+      modifiers: alias("gleamfc/event", "gleamfc_modifiers"),
+      lists: option.map(view, fn(view) { list_parameters(view.args) })
+        |> option.unwrap([]),
       namespace: "",
     )
   let view_code = case view {
@@ -223,6 +234,19 @@ fn view_function(
   let empty = aliases.element <> ".none()"
   let body = group(view.nodes, empty, aliases, scope_class)
   "pub fn view(" <> parameters(view.args) <> ") " <> braces(view.nodes, body)
+}
+
+/// The names of the parameters with a `List` type.
+fn list_parameters(args: String) -> List(String) {
+  text.split_top_level(args, ",")
+  |> list.filter_map(fn(parameter) {
+    use #(name, annotation) <- result.try(string.split_once(parameter, ":"))
+    use name <- result.try(string.split(string.trim(name), " ") |> list.last)
+    case string.starts_with(string.trim(annotation), "List(") {
+      True -> Ok(name)
+      False -> Error(Nil)
+    }
+  })
 }
 
 /// Adds a label to each parameter that has only a name.
@@ -373,7 +397,11 @@ fn generate_node(
     Text(content) ->
       aliases.element <> ".text(" <> text.gleam_string(content) <> ")"
     Expression(code) -> aliases.element <> ".text(" <> argument(code) <> ")"
-    Render(code) -> argument(code)
+    Render(code) ->
+      case list.contains(aliases.lists, code) {
+        True -> aliases.element <> ".fragment(" <> code <> ")"
+        False -> argument(code)
+      }
     RawText(tag:, attributes:, content:) ->
       aliases.element
       <> ".unsafe_raw_html("
@@ -385,27 +413,11 @@ fn generate_node(
       <> "], "
       <> text.gleam_string(content)
       <> ")"
-    Element(tag:, attributes:, children:) -> {
-      let attributes = element_attributes(attributes, aliases, scope)
-      let namespace = element_namespace(tag, aliases.namespace)
-      let constructor = case namespace {
-        "" -> ".element("
-        _ -> ".namespaced(" <> text.gleam_string(namespace) <> ", "
-      }
-      // The children of <foreignObject> are HTML again.
-      let aliases = case tag {
-        "foreignObject" -> Aliases(..aliases, namespace: "")
-        _ -> Aliases(..aliases, namespace:)
-      }
-      aliases.element
-      <> constructor
-      <> text.gleam_string(tag)
-      <> ", ["
-      <> string.join(attributes, ", ")
-      <> "], "
-      <> node_list(children, aliases, scope)
-      <> ")"
-    }
+    Element(tag: "textarea", attributes:, children:)
+      if aliases.namespace == ""
+    -> textarea(attributes, children, aliases, scope)
+    Element(tag:, attributes:, children:) ->
+      element(tag, attributes, children, aliases, scope)
     Call(function:, attributes:, children:) ->
       case string.ends_with(function, ".element") {
         True -> element_call(function, attributes, children, aliases, scope)
@@ -465,6 +477,59 @@ fn generate_node(
     }
     // `labeled_call` and `with_bindings` take these nodes out of each list.
     Slot(..) | Let(_) -> ""
+  }
+}
+
+fn element(
+  tag: String,
+  attributes: List(Attribute),
+  children: List(Node),
+  aliases: Aliases,
+  scope: Option(String),
+) -> String {
+  let attributes = element_attributes(attributes, aliases, scope)
+  let namespace = element_namespace(tag, aliases.namespace)
+  let constructor = case namespace {
+    "" -> ".element("
+    _ -> ".namespaced(" <> text.gleam_string(namespace) <> ", "
+  }
+  // The children of <foreignObject> are HTML again.
+  let aliases = case tag {
+    "foreignObject" -> Aliases(..aliases, namespace: "")
+    _ -> Aliases(..aliases, namespace:)
+  }
+  aliases.element
+  <> constructor
+  <> text.gleam_string(tag)
+  <> ", ["
+  <> string.join(attributes, ", ")
+  <> "], "
+  <> node_list(children, aliases, scope)
+  <> ")"
+}
+
+/// HTML ignores a `value` attribute of `<textarea>`: the value is its text.
+/// After an edit, the text has no more effect, and only the `value` property
+/// changes the field. `html.textarea` sets both.
+fn textarea(
+  attributes: List(Attribute),
+  children: List(Node),
+  aliases: Aliases,
+  scope: Option(String),
+) -> String {
+  let call = fn(attributes, value) {
+    aliases.html
+    <> ".textarea(["
+    <> string.join(element_attributes(attributes, aliases, scope), ", ")
+    <> "], "
+    <> value
+    <> ")"
+  }
+  case template.value_of(attributes), merge_text(children) {
+    Ok(#(before, parts, after)), _ ->
+      call(list.append(before, after), parts_expression(parts))
+    Error(Nil), [Expression(code)] -> call(attributes, argument(code))
+    Error(Nil), _ -> element("textarea", attributes, children, aliases, scope)
   }
 }
 
@@ -650,12 +715,21 @@ fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
       <> ")"
     Flag(name:) ->
       aliases.attribute <> ".attribute(" <> text.gleam_string(name) <> ", \"\")"
+    StyleOf(name:, parts:) ->
+      aliases.attribute
+      <> ".style("
+      <> text.gleam_string(name)
+      <> ", "
+      <> parts_expression(parts)
+      <> ")"
     Spread(code) -> argument(code)
     Event(name:, modifiers:, handler:) -> {
-      let event = case event_function(name) {
-        Ok(function) ->
+      let event = case handler, event_function(name) {
+        None, _ ->
+          aliases.modifiers <> ".only(" <> text.gleam_string(name) <> ")"
+        Some(handler), Ok(function) ->
           aliases.event <> "." <> function <> "(" <> argument(handler) <> ")"
-        Error(Nil) ->
+        Some(handler), Error(Nil) ->
           aliases.event
           <> ".on("
           <> text.gleam_string(name)
@@ -684,7 +758,7 @@ fn call_argument(attribute: Attribute) -> Result(String, Nil) {
   case attribute {
     Value(name:, parts:) -> Ok(name <> ": " <> parts_expression(parts))
     Flag(name:) -> Ok(name <> ": True")
-    Event(..) | Spread(..) | ClassIf(..) -> Error(Nil)
+    Event(..) | Spread(..) | ClassIf(..) | StyleOf(..) -> Error(Nil)
   }
 }
 

@@ -16,6 +16,24 @@ pub fn to_string(
   path: String,
   source: String,
 ) -> String {
+  format(diagnostic, "error", path, source)
+}
+
+/// The same as `to_string`, with the word `warning`.
+pub fn warning_to_string(
+  diagnostic: Diagnostic,
+  path: String,
+  source: String,
+) -> String {
+  format(diagnostic, "warning", path, source)
+}
+
+fn format(
+  diagnostic: Diagnostic,
+  level: String,
+  path: String,
+  source: String,
+) -> String {
   let Diagnostic(message:, line:, column:) = diagnostic
   let header =
     path
@@ -23,7 +41,9 @@ pub fn to_string(
     <> int.to_string(line)
     <> ":"
     <> int.to_string(column)
-    <> ": error: "
+    <> ": "
+    <> level
+    <> ": "
     <> message
   case source_line(source, line) {
     Error(Nil) -> header

@@ -38,6 +38,14 @@ for (const target of ["javascript", "erlang"]) {
       client.change(file, source);
       await client.waitFor(file, (items) => items.length === 0);
 
+      // A warning of gleamfc for a style that has no effect.
+      const unused = source.replace(".badge.warn {", ".badge .wran {");
+      client.change(file, unused);
+      const [warning] = await client.waitFor(file, (items) => items[0]?.severity === 2);
+      assert.match(warning.message, /matches the selector \.badge \.wran\./);
+      client.change(file, source);
+      await client.waitFor(file, (items) => items.length === 0);
+
       const hover = await client.at("hover", file, source, "to_string(model.co|unt)}");
       assert.match(hover.contents, /Int/);
       assert.equal(textOf(source, hover.range), "count");

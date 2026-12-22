@@ -1,0 +1,19 @@
+<script args="kind: String, children: List(Element(msg))">
+import lustre/element.{type Element}
+</script>
+
+<span class="badge" class:high={kind == "high"} class:done={kind == "done"}>{@render children}</span>
+
+<style>
+.badge {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: #e3e8ef;
+  color: #2d394b;
+  font-size: 14px;
+}
+
+.high { background: #fde2e1; color: #7a1712; }
+.done { background: #d6f5e3; color: #0e5132; }
+</style>

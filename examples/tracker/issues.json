@@ -1,0 +1,7 @@
+[
+  { "id": 1, "title": "Search ignores accents", "body": "A search for \"cafe\" does not find \"café\".\n\nThe list must show both.", "status": "todo", "priority": "medium", "labels": ["search"], "comments": [] },
+  { "id": 2, "title": "Export is empty for <script> names", "body": "If a name has the text <b>bold</b>, the export file is empty.", "status": "doing", "priority": "high", "labels": ["export", "security"], "comments": [{ "author": "Ana", "text": "I can see this problem too." }, { "author": "Bo", "text": "The fix is in review." }] },
+  { "id": 3, "title": "Add a dark theme", "body": "", "status": "todo", "priority": "low", "labels": ["design"], "comments": [] },
+  { "id": 4, "title": "Login page is slow", "body": "The page needs 4 seconds.", "status": "done", "priority": "high", "labels": [], "comments": [{ "author": "Ana", "text": "Now it needs 200 milliseconds." }] },
+  { "id": 5, "title": "Backup the database each night", "body": "Keep the last 7 files.", "status": "done", "priority": "medium", "labels": ["operations"], "comments": [] }
+]

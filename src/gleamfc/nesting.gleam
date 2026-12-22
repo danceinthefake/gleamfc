@@ -16,6 +16,11 @@ import gleam/string
 pub type Parents =
   List(String)
 
+/// True in an SVG or MathML element.
+pub fn is_foreign(parents: Parents) -> Bool {
+  parents == foreign
+}
+
 /// The parents of the content of an SVG or MathML element. The rules of HTML
 /// do not apply there.
 const foreign = ["svg"]

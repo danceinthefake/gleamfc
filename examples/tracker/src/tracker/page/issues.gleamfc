@@ -1,0 +1,109 @@
+<script args="issues: List(Issue), filter: Filter, sort: Sort">
+import gleam/int
+import gleam/list
+import tracker/issue.{type Column, type Filter, type Issue, type Sort}
+import tracker/route
+import tracker/state.{ColumnPressed, SearchTyped, StatusFilterPicked}
+import tracker/ui/badge
+
+const columns = [
+  #(issue.ById, "No."),
+  #(issue.ByTitle, "Title"),
+  #(issue.ByStatus, "Status"),
+  #(issue.ByPriority, "Priority"),
+]
+
+fn sorted(sort: Sort, column: Column) -> String {
+  case sort.column == column, sort.descending {
+    False, _ -> "none"
+    True, False -> "ascending"
+    True, True -> "descending"
+  }
+}
+</script>
+
+{@let shown = issue.select(issues, filter, sort)}
+
+<h1>Issues</h1>
+
+<form class="filters" role="search" on:submit.prevent_default>
+  <label>
+    Search
+    <input type="search" value={filter.search} on:input.debounce(150)={SearchTyped} />
+  </label>
+  <label>
+    Status
+    <select on:change={StatusFilterPicked}>
+      <option value="" selected={filter.status == Error(Nil)}>All</option>
+      {#each issue.statuses as status}
+        <option value={issue.status_id(status)} selected={filter.status == Ok(status)}>
+          {issue.status_name(status)}
+        </option>
+      {/each}
+    </select>
+  </label>
+  <output>{int.to_string(list.length(shown))} of {int.to_string(list.length(issues))}</output>
+</form>
+
+<table>
+  <thead>
+    <tr>
+      {#each columns as #(column, name)}
+        <th scope="col" aria-sort={sorted(sort, column)}>
+          <button type="button" on:click={ColumnPressed(column)}>{name}</button>
+        </th>
+      {/each}
+    </tr>
+  </thead>
+  <tbody>
+    {#each shown as item (int.to_string(item.id))}
+      <tr>
+        <td>{int.to_string(item.id)}</td>
+        <td>
+          <a href={route.href(route.Detail(item.id))}>{item.title}</a>
+          {#each item.labels as label}<badge.view kind="label">{label}</badge.view>{/each}
+        </td>
+        <td><badge.view kind={issue.status_id(item.status)}>{issue.status_name(item.status)}</badge.view></td>
+        <td><badge.view kind={issue.priority_id(item.priority)}>{issue.priority_id(item.priority)}</badge.view></td>
+      </tr>
+    {:else}
+      <tr><td colspan="4">No issue matches the search.</td></tr>
+    {/each}
+  </tbody>
+</table>
+
+<style>
+td :global(.badge) { margin-right: 4px; }
+.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin-bottom: 16px; }
+.filters label { display: grid; gap: 4px; font-weight: 600; }
+
+input, select {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #4b5a70;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+}
+
+output { line-height: 44px; }
+
+table { width: 100%; border-collapse: collapse; background: #fff; }
+th, td { padding: 8px 12px; border-bottom: 1px solid #d5dbe4; text-align: left; }
+
+th button {
+  min-height: 44px;
+  padding: 0;
+  color: inherit;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+th[aria-sort="ascending"] button::after { content: " ▲"; }
+th[aria-sort="descending"] button::after { content: " ▼"; }
+
+td > a { display: inline-block; min-height: 44px; line-height: 44px; margin-right: 8px; color: #1f4fa3; }
+</style>

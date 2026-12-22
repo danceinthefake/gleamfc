@@ -1,0 +1,40 @@
+<!-- A dialog that asks before an action that you cannot undo. -->
+<script args="question: String, action: String, on_confirm: msg, on_cancel: msg">
+import tracker/ui/button
+</script>
+
+<div class="backdrop" on:click={on_cancel}>
+  <div
+    class="dialog"
+    role="alertdialog"
+    aria-modal="true"
+    aria-label={question}
+    on:click.stop_propagation
+  >
+    <p>{question}</p>
+    <div class="actions">
+      <button.view label="Cancel" kind="" on_press={on_cancel} />
+      <button.view label={action} kind="danger" on_press={on_confirm} />
+    </div>
+  </div>
+</div>
+
+<style>
+.backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(10 15 25 / 60%);
+}
+
+.dialog {
+  max-width: 420px;
+  margin: 16px;
+  padding: 24px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
+</style>

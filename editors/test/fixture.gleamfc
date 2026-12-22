@@ -18,6 +18,7 @@ pub fn brace() -> String {
     {@let limit: Int = 41}
     <input on:input.stop_propagation.debounce(300)={Typed} />
   </form>
+  <p style:--size="{size}px">sized</p>
   <p class:active={is_on} title={#("a", 41).0}>tuple</p>
   <Wrong />
   {case draft { "" -> "none" _ -> draft } |> show} rest

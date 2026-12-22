@@ -144,7 +144,7 @@ pub fn elements_and_attributes_test() {
           Value("class", [Literal("a "), Code("b")]),
           Value("id", [Code("c")]),
           Flag("hidden"),
-          Event("click", [], "Go"),
+          Event("click", [], Some("Go")),
           Spread("attribute.value(v)"),
         ],
         [Element("br", [], [])],
@@ -1042,8 +1042,8 @@ pub fn event_modifiers_test() {
       Element(
         "a",
         [
-          Event("click", [PreventDefault], "Go"),
-          Event("x", [Debounce(300)], "d"),
+          Event("click", [PreventDefault], Some("Go")),
+          Event("x", [Debounce(300)], Some("d")),
         ],
         [],
       ),
@@ -1144,4 +1144,194 @@ pub fn wrong_let_is_an_error_test() {
 pub fn let_does_not_add_a_line_to_pre_test() {
   let assert Ok([Element("pre", [], [Let("a = b"), Text("  c")])]) =
     template.parse("<pre>\n{@let a = b}\n  c</pre>", 1, 1)
+}
+
+// FORM CONTROLS ---------------------------------------------------------------
+
+pub fn textarea_has_its_value_as_text_test() {
+  let module = module_of("<textarea value={a} id=\"x\" on:input={T} />")
+  assert string.contains(
+    module,
+    "gleamfc_html.textarea([gleamfc_attribute.attribute(\"id\", \"x\"), gleamfc_event.on_input(T)], a)",
+  )
+  assert string.contains(module, "import lustre/element/html as gleamfc_html")
+  assert string.contains(
+    module_of("<textarea>a {b}</textarea>"),
+    "gleamfc_html.textarea([], \"a \" <> { b })",
+  )
+  // A static text is only the first value. The user owns the field.
+  assert string.contains(
+    module_of("<textarea>a</textarea>"),
+    "gleamfc_element.element(\"textarea\", [], [gleamfc_element.text(\"a\")])",
+  )
+  assert string.contains(
+    message_of("<textarea value={a}>b</textarea>"),
+    "two values",
+  )
+}
+
+pub fn textarea_value_keeps_its_source_position_test() {
+  let source =
+    "<textarea id={a} value={text} title={b} on:input={Typed}></textarea>\n<p title={b}>{a}{text}</p>"
+  let assert Ok(output) = compiler.compile(source:, path: "a", module_name: "a")
+  let map =
+    sourcemap.new(
+      generated: output.module,
+      source:,
+      script: output.script,
+      view: output.view,
+    )
+  let place = fn(before, code) {
+    let assert Ok(#(start, _)) =
+      string.split_once(output.module, before <> code)
+    let lines = string.split(start <> before, "\n")
+    let assert Ok(last) = list.last(lines)
+    sourcemap.lookup(map, list.length(lines), string.length(last) + 1)
+  }
+  assert place("\"id\", ", "a)") == Ok(#(1, 15))
+  assert place("\"title\", ", "b)") == Ok(#(1, 38))
+  assert place("on_input(", "Typed") == Ok(#(1, 51))
+  assert place("], ", "text)") == Ok(#(1, 25))
+  assert place("[gleamfc_element.text({ ", "a }") == Ok(#(2, 15))
+}
+
+pub fn select_with_a_value_is_an_error_test() {
+  assert string.starts_with(
+    message_of("<select value={a}></select>"),
+    "<select> has no value attribute",
+  )
+  assert message_of("<select id={a}></select>") == ""
+}
+
+pub fn text_only_elements_have_no_markup_test() {
+  let bad = fn(markup) {
+    assert string.contains(message_of(markup), "can have only text")
+  }
+  bad("<textarea><b /></textarea>")
+  bad("<title>{#if a}b{/if}</title>")
+  bad("<title>{@render a}</title>")
+  assert message_of("<title>a {b}</title>") == ""
+  assert message_of("<svg><title>{#if a}b{/if}</title></svg>") == ""
+}
+
+// ATTRIBUTES OF SVELTE AND REACT ----------------------------------------------
+
+pub fn style_property_test() {
+  assert string.contains(
+    module_of("<p style:width=\"{a}%\" style:--x={b} />"),
+    "[gleamfc_attribute.style(\"width\", { a } <> \"%\"), gleamfc_attribute.style(\"--x\", b)]",
+  )
+  assert string.contains(message_of("<p style:width />"), "needs a value")
+}
+
+pub fn attributes_with_no_effect_are_errors_test() {
+  let bad = fn(attribute, start) {
+    assert string.starts_with(message_of("<p " <> attribute <> " />"), start)
+  }
+  bad("className=\"a\"", "Use class")
+  bad("htmlFor=\"a\"", "Use for")
+  bad("bind:value={a}", "gleamfc has no bind:value")
+  bad("use:tip", "gleamfc has no use:")
+  bad("onclick={A}", "For an event handler, use on:click")
+  bad("onClick={A}", "For an event handler, use on:click")
+  // Valid HTML, and arguments of a component with each name.
+  assert message_of("<p onclick=\"alert(1)\" only={a} />") == ""
+  assert message_of("<svg xlink:href={a} />") == ""
+  assert message_of("<a.view onclick={A} on_press={B} />") == ""
+}
+
+// EVENTS WITH NO HANDLER ------------------------------------------------------
+
+pub fn event_with_only_modifiers_test() {
+  let module = module_of("<form on:submit.prevent_default></form>")
+  assert string.contains(
+    module,
+    "gleamfc_event.prevent_default(gleamfc_modifiers.only(\"submit\"))",
+  )
+  assert string.contains(module, "import gleamfc/event as gleamfc_modifiers")
+  let bad = fn(attribute) {
+    assert string.starts_with(
+      message_of("<p " <> attribute <> " />"),
+      "An event handler needs",
+    )
+  }
+  bad("on:click")
+  bad("on:input.debounce(300)")
+  bad("on:click.prevent_default=\"a\"")
+}
+
+// LISTS OF ELEMENTS -----------------------------------------------------------
+
+pub fn render_accepts_a_list_parameter_test() {
+  let module = fn(args) {
+    module_of("<script args=\"" <> args <> "\"></script><p>{@render rows}</p>")
+  }
+  assert string.contains(
+    module("a: Int, rows: List(Element(msg))"),
+    "[gleamfc_element.fragment(rows)]",
+  )
+  assert string.contains(
+    module("in rows: List(Element(msg))"),
+    "[gleamfc_element.fragment(rows)]",
+  )
+  assert string.contains(module("rows: Element(msg)"), "[rows]")
+}
+
+// UNUSED SELECTORS ------------------------------------------------------------
+
+/// The selectors with a warning, with their positions.
+fn unused(source: String) -> List(#(String, Int, Int)) {
+  let assert Ok(output) = compiler.compile(source:, path: "a", module_name: "a")
+  use warning <- list.map(output.warnings)
+  let assert Ok(#(_, rest)) = string.split_once(warning.message, "selector ")
+  let assert Ok(#(selector, _)) = string.split_once(rest, ". For")
+  #(selector, warning.line, warning.column)
+}
+
+pub fn unused_selectors_have_a_warning_test() {
+  assert unused(
+      "<p class=\"a\" class:on={x} id=\"i\"><b /></p>\n<style>\n/* .no\n */ .no, .a:hover { x: y; }\n:root { x: y; }\n@media (width > 1px) { .a > i { x: y; } }\n.a { &.on { x: y; } &.off { x: y; } }\n#i, #j, B, *, [x=\".q\"]::before { x: y; }\n</style>",
+    )
+    == [
+      #(".no", 4, 5),
+      #(":root", 5, 1),
+      #(".a > i", 6, 24),
+      #("&.off", 7, 21),
+      #("#j", 8, 5),
+    ]
+}
+
+pub fn a_selector_that_can_match_has_no_warning_test() {
+  let none = fn(markup, css) {
+    assert unused(markup <> "<style>" <> css <> "</style>") == []
+  }
+  none("<p class=\"a {b}\" />", ".c { x: y; }")
+  none("<p {b} />", ".c, #d { x: y; }")
+  none("<p {attribute.class(b)} />", ".c { x: y; }")
+  assert unused("<p {attribute.value(b)} /><style>.c { x: y; }</style>")
+    == [#(".c", 1, 34)]
+  none("<x.element class=\"c\" />", "x-y.c { x: y; }")
+  none("{#if a}<i />{:else}<b />{/if}", "i, b { x: y; }")
+  none("<x.view>{#slot a}<i />{/slot}<b /></x.view>", "i, b { x: y; }")
+  none("<p />", ":global(body), :global(.a) i { x: y; .b { x: y; } }")
+  none("<p />", ":host, ::slotted(b), .a\\:b, .out p { x: y; }")
+  none("<p />", "@keyframes k { from { x: y; } } p { --z: { .q {} }; }")
+  // A global style is not scoped.
+  let assert Ok(output) =
+    compiler.compile("<p /><style global>.a { x: y; }</style>", "a", "a")
+  assert output.warnings == []
+}
+
+pub fn imports_are_at_the_start_of_the_css_file_test() {
+  assert css.bundle([
+      #("a", ".a {\n  x: y;\n}"),
+      #("b", "@import url(\"b.css\");\n.b {\n  x: y;\n}"),
+      #("c", ""),
+    ])
+    == "/* b */\n@import url(\"b.css\");\n/* a */\n.a {\n  x: y;\n}\n/* b */\n.b {\n  x: y;\n}\n"
+}
+
+pub fn warning_format_test() {
+  assert diagnostic.warning_to_string(Diagnostic("bad", 1, 1), "a", "x")
+    == "a:1:1: warning: bad\n1 | x\n    ^"
 }
