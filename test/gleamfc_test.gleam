@@ -400,14 +400,14 @@ pub fn scopes_last_compound_selector_test() {
   assert css.scope_selectors(".a\n  .b", "s") == ".a .b.s"
 }
 
-pub fn scopes_rules_in_media_but_not_keyframes_test() {
+pub fn scopes_rules_in_media_and_the_name_of_keyframes_test() {
   let scoped =
     css.scope(
       "/* c */ @media (min-width: 1px) { .a { color: red } } @keyframes k { from { opacity: 0 } }",
       "s",
     )
   assert string.contains(scoped, "@media (min-width: 1px) {\n  .a.s {")
-  assert string.contains(scoped, "@keyframes k { from { opacity: 0 } }")
+  assert string.contains(scoped, "@keyframes s-k { from { opacity: 0 } }")
   assert !string.contains(scoped, "/* c */")
 }
 
@@ -1320,7 +1320,10 @@ pub fn a_selector_that_can_match_has_no_warning_test() {
   none("<x.view>{#slot a}<i />{/slot}<b /></x.view>", "i, b { x: y; }")
   none("<p />", ":global(body), :global(.a) i { x: y; .b { x: y; } }")
   none("<p />", ":host, ::slotted(b), .a\\:b, .out p { x: y; }")
-  none("<p />", "@keyframes k { from { x: y; } } p { --z: { .q {} }; }")
+  none(
+    "<p />",
+    "@keyframes k { from { x: y; } } p { animation: k 1s; --z: { .q {} }; }",
+  )
   // A global style is not scoped.
   let assert Ok(output) =
     compiler.compile("<p /><style global>.a { x: y; }</style>", "a", "a")
@@ -1460,4 +1463,59 @@ pub fn arguments_of_a_file_test() {
     == Ok("a: Int = 1")
   assert sfc.arguments("<script>const a = 1</script><p />") == Error(Nil)
   assert sfc.arguments("<p />") == Error(Nil)
+}
+
+// KEYFRAMES -------------------------------------------------------------------
+
+pub fn animations_use_the_scoped_keyframes_test() {
+  let value = fn(declaration) {
+    let css =
+      css.scope(
+        "p { "
+          <> declaration
+          <> "; } @media print { @keyframes fade {} } @-webkit-keyframes spin {} @keyframes \"ease\" {}",
+        "s",
+      )
+    let assert Ok(#(_, rest)) = string.split_once(css, "{\n  ")
+    let assert Ok(#(value, _)) = string.split_once(rest, ";\n}")
+    value
+  }
+  assert value("animation: spin 1s, .5s fade ease")
+    == "animation: s-spin 1s, .5s s-fade ease"
+  assert value("ANIMATION-NAME: spin,other, ease !important")
+    == "ANIMATION-NAME: s-spin,other, s-ease !important"
+  assert value("animation-name: 'fade'") == "animation-name: 's-fade'"
+  assert value("animation: var(--a, spin) spinner fade-in")
+    == "animation: var(--a, spin) spinner fade-in"
+  // Other properties can have the same word.
+  assert value("--x: spin") == "--x: spin"
+  assert value("transition: fade 1s") == "transition: fade 1s"
+}
+
+pub fn keyframes_names_test() {
+  let scoped =
+    css.scope(
+      "@keyframes :global(spin) { to { x: y; } } @-webkit-keyframes \"a\" {} :global(b) { animation: spin 1s, a; i { animation-name: a; } }",
+      "s",
+    )
+  assert string.contains(scoped, "@keyframes spin { to")
+  assert string.contains(scoped, "@-webkit-keyframes s-a {")
+  assert string.contains(scoped, "animation: spin 1s, s-a;")
+  assert string.contains(scoped, "animation-name: s-a;")
+  // A global style keeps its names.
+  assert css.unscoped("@keyframes a {}") == "@keyframes a {}"
+}
+
+pub fn keyframes_with_no_animation_have_a_warning_test() {
+  let warnings = fn(style) {
+    let source = "<p style=\"animation: a\" /><style>" <> style <> "</style>"
+    let assert Ok(output) = compiler.compile(source, "a", "a")
+    use warning <- list.map(output.warnings)
+    #(string.slice(warning.message, 0, 42), warning.column)
+  }
+  assert warnings("p { --x: a; } @keyframes a {}")
+    == [#("No animation in this style uses the keyfra", 48)]
+  assert warnings("@keyframes :global(a) {}") == []
+  assert warnings("@keyframes a {} p { &:hover { animation: a; } }") == []
+  assert warnings("@keyframes a {} :global(p) { animation: 1s a; }") == []
 }

@@ -5,13 +5,22 @@ import gleam/list
 import gleam/string
 import gleamfc/text
 
-/// Scopes each rule in `css` with `class`. The class name has no dot.
+/// Scopes each rule in `css` with `class`. The class name has no dot. The
+/// keyframes get the class as the start of their names.
 pub fn scope(css: String, class: String) -> String {
-  css
-  |> remove_comments
-  |> string.to_graphemes
-  |> items(class, "", [])
-  |> string.join("\n")
+  let chars = css |> remove_comments |> string.to_graphemes
+  let scope = Scope(class:, prefix: class, keyframes: keyframes(chars, []))
+  items(chars, scope, "", []) |> string.join("\n")
+}
+
+type Scope {
+  Scope(
+    /// The class for the selectors. It is empty in a global rule.
+    class: String,
+    prefix: String,
+    /// The names of the scoped keyframes in the style.
+    keyframes: List(String),
+  )
 }
 
 /// Removes the comments and keeps the CSS as it is.
@@ -25,10 +34,10 @@ const scoped_at_rules = [
 
 /// Reads the rules and the declarations of a style block or of a rule body.
 /// CSS permits rules in rules, so both have the same items. `margin` is the
-/// white space before each item. An empty `class` adds no scope.
+/// white space before each item.
 fn items(
   chars: List(String),
-  class: String,
+  scope: Scope,
   margin: String,
   out: List(String),
 ) -> List(String) {
@@ -48,41 +57,43 @@ fn items(
               let #(tail, _, rest) = read_prelude(rest, 0, [])
               #(prelude <> " {" <> body <> "}" <> tail <> ";", rest)
             }
-            False -> #(rule(prelude, body, class, margin), rest)
+            False -> #(rule(prelude, body, scope, margin), rest)
           }
         }
         _ if prelude == "" -> #("", rest)
-        _ -> #(prelude <> ";", rest)
+        _ -> #(declaration(prelude, scope) <> ";", rest)
       }
       case item {
-        "" -> items(rest, class, margin, out)
-        _ -> items(rest, class, margin, [margin <> item, ..out])
+        "" -> items(rest, scope, margin, out)
+        _ -> items(rest, scope, margin, [margin <> item, ..out])
       }
     }
   }
 }
 
-fn rule(
-  prelude: String,
-  body: String,
-  class: String,
-  margin: String,
-) -> String {
-  let block = fn(prelude, class) {
-    let inner = items(string.to_graphemes(body), class, margin <> "  ", [])
+fn rule(prelude: String, body: String, scope: Scope, margin: String) -> String {
+  let block = fn(prelude, scope) {
+    let inner = items(string.to_graphemes(body), scope, margin <> "  ", [])
     string.join([prelude <> " {", ..inner], "\n") <> "\n" <> margin <> "}"
   }
   let is_at_rule = string.starts_with(prelude, "@")
   case is_at_rule, has_scoped_rules(prelude) {
-    True, True -> block(prelude, class)
-    True, False -> prelude <> " {" <> body <> "}"
+    True, True -> block(prelude, scope)
+    True, False -> {
+      let prelude = case keyframes_name(prelude) {
+        Local(name) -> at_keyword(prelude) <> " " <> scope.prefix <> "-" <> name
+        Global(name) -> at_keyword(prelude) <> " " <> name
+        NoKeyframes -> prelude
+      }
+      prelude <> " {" <> body <> "}"
+    }
     False, _ -> {
       // The rules in a global rule are global too, as in `:global(.a) .b`.
-      let inner_class = case is_global(prelude) {
-        True -> ""
-        False -> class
+      let inner = case is_global(prelude) {
+        True -> Scope(..scope, class: "")
+        False -> scope
       }
-      block(scope_selectors(prelude, class), inner_class)
+      block(scope_selectors(prelude, scope.class), inner)
     }
   }
 }
@@ -105,6 +116,149 @@ fn at_keyword(prelude: String) -> String {
   |> string.concat
   |> string.lowercase
 }
+
+// KEYFRAMES -------------------------------------------------------------------
+
+pub type Keyframes {
+  /// Keyframes for this style only.
+  Local(name: String)
+  /// `@keyframes :global(name)`.
+  Global(name: String)
+  /// The rule is not `@keyframes`.
+  NoKeyframes
+}
+
+/// Reads the name in a prelude such as `@keyframes spin`.
+pub fn keyframes_name(prelude: String) -> Keyframes {
+  let keyword = at_keyword(prelude)
+  let name = string.trim(string.drop_start(prelude, string.length(keyword)))
+  case string.ends_with(keyword, "keyframes"), name {
+    False, _ -> NoKeyframes
+    True, ":global(" <> name -> Global(string.trim(string.drop_end(name, 1)))
+    True, _ -> Local(unquote(name))
+  }
+}
+
+/// A name of keyframes can also be a string.
+fn unquote(name: String) -> String {
+  case string.first(name) {
+    Ok("\"") | Ok("'") -> name |> string.drop_start(1) |> string.drop_end(1)
+    _ -> name
+  }
+}
+
+/// The names of all scoped keyframes. They can be in `@media` and in other
+/// at-rules that have rules.
+fn keyframes(chars: List(String), found: List(String)) -> List(String) {
+  let chars = list.drop_while(chars, is_space)
+  let #(prelude, stop, rest) = read_prelude(chars, 0, [])
+  case chars, stop {
+    [], _ -> found
+    _, "{" -> {
+      let #(body, rest) = read_block(rest, 0, [])
+      let found = case keyframes_name(prelude) {
+        Local(name) -> [name, ..found]
+        _ ->
+          case has_scoped_rules(prelude) {
+            True -> keyframes(string.to_graphemes(body), found)
+            False -> found
+          }
+      }
+      keyframes(rest, found)
+    }
+    _, _ -> keyframes(rest, found)
+  }
+}
+
+fn declaration(text: String, scope: Scope) -> String {
+  rename_animations(text, scope.keyframes, scope.prefix)
+}
+
+/// True if a declaration such as `animation: spin 1s` uses the keyframes.
+pub fn uses_keyframes(declaration: String, name: String) -> Bool {
+  rename_animations(declaration, [name], "x") != declaration
+}
+
+/// Words that have a meaning of their own in the `animation` property. A
+/// browser does not read them as a name there.
+const animation_words = [
+  "linear", "ease", "ease-in", "ease-out", "ease-in-out", "step-start",
+  "step-end", "infinite", "normal", "reverse", "alternate", "alternate-reverse",
+  "none", "forwards", "backwards", "both", "running", "paused", "auto",
+]
+
+fn rename_animations(
+  declaration: String,
+  names: List(String),
+  prefix: String,
+) -> String {
+  case string.split_once(declaration, ":") {
+    Error(Nil) -> declaration
+    Ok(#(property, value)) -> {
+      let names = case string.lowercase(string.trim(property)) {
+        "animation" | "-webkit-animation" ->
+          list.filter(names, fn(name) { !list.contains(animation_words, name) })
+        "animation-name" | "-webkit-animation-name" -> names
+        _ -> []
+      }
+      case names {
+        [] -> declaration
+        _ ->
+          property
+          <> ":"
+          <> rename_words(string.to_graphemes(value), names, prefix, [], [])
+      }
+    }
+  }
+}
+
+/// Adds the prefix to each word or string in `names`. `word` has the
+/// characters of the current word, in reverse order.
+fn rename_words(
+  chars: List(String),
+  names: List(String),
+  prefix: String,
+  word: List(String),
+  out: List(String),
+) -> String {
+  let flush = fn() {
+    let word = string.concat(list.reverse(word))
+    case list.contains(names, word) {
+      True -> [prefix <> "-" <> word, ..out]
+      False -> [word, ..out]
+    }
+  }
+  case chars {
+    [] -> string.concat(list.reverse(flush()))
+    // The arguments of a function, for example `var(--spin)`.
+    ["(", ..rest] -> {
+      let after = skip_group(rest)
+      let group = list.take(rest, list.length(rest) - list.length(after))
+      let word = string.concat(list.reverse(word))
+      rename_words(after, names, prefix, [], [
+        "(" <> string.concat(group),
+        word,
+        ..out
+      ])
+    }
+    ["\"" as quote, ..rest] | ["'" as quote, ..rest] -> {
+      let #(text, rest) = text.take_string(rest, quote, [])
+      let name = string.concat(list.reverse(list.drop(text, 1)))
+      let name = case list.contains(names, name) {
+        True -> prefix <> "-" <> name
+        False -> name
+      }
+      rename_words(rest, names, prefix, [], [quote <> name <> quote, ..flush()])
+    }
+    [c, ..rest] ->
+      case is_space(c) || c == "," || c == "!" {
+        True -> rename_words(rest, names, prefix, [], [c, ..flush()])
+        False -> rename_words(rest, names, prefix, [c, ..word], out)
+      }
+  }
+}
+
+// READING ---------------------------------------------------------------------
 
 /// Reads up to the first `{` or `;` that is not in parentheses or a string.
 pub fn read_prelude(

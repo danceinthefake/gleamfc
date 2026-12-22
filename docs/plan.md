@@ -67,6 +67,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | Language server | A program between the editor and `gleam lsp`. It changes only the positions. | The types and the errors come from the Gleam compiler, and gleamfc needs no type checker. |
 | `value` of `<select>` | An error. | HTML ignores it, and a browser then selects the wrong option. `selected` on each option works in each rendering mode. |
 | Defaults of arguments | A public function for each default, in the module of the component. | The default can use private names, and the Gleam compiler still makes sure that each call is complete. |
+| Names of keyframes | Scoped, with `:global(name)` for the old behavior. | Two components with the same name changed each other's animation. |
 | Unused selectors | A warning, only if no element can match. | A wrong warning is worse than a missing one. |
 | Boolean attributes | An expression for `disabled`, `hidden`, and similar attributes is a `Bool`. | In HTML, `disabled="false"` still disables the element. A type error is better than this trap. |
 | Unknown character references | An error, not text. | Before, `&copy;` was in the page as text, with no warning. |

@@ -1,6 +1,7 @@
-//// Finds the selectors of a scoped style that match no element of the
-//// component. A scoped rule applies only to the elements of its file. Thus,
-//// a rule for `body` or for a misspelled class has no effect.
+//// Finds the parts of a scoped style that have no effect. A scoped rule
+//// applies only to the elements of its file. Thus, a rule for `body` or for a
+//// misspelled class has no effect. Scoped keyframes are only for the
+//// animations of the same style.
 ////
 //// The check is careful. If a class or an ID is not known before run time,
 //// each class or each ID is accepted.
@@ -37,37 +38,70 @@ type Simple {
   Id(String)
 }
 
-/// Returns a warning for each selector that matches no element. `css` is the
-/// content of the style block, which starts at `line` and `column`.
-pub fn selectors(
+/// A part of the style to look at, with its position.
+type Found {
+  Selector(text: String, at: Cursor)
+  Keyframes(name: String, at: Cursor)
+  /// A declaration such as `animation: spin 1s`.
+  Declaration(String)
+}
+
+/// Returns a warning for each selector that matches no element, and for
+/// keyframes with no animation. `css` is the content of the style block, which
+/// starts at `line` and `column`.
+pub fn styles(
   css: String,
   line: Int,
   column: Int,
   nodes: List(Node),
 ) -> List(Diagnostic) {
   let targets = list.flat_map(nodes, node_targets)
-  cursor.new(css.blank_comments(css), line, column)
-  |> rules([])
-  |> list.filter_map(fn(found) {
-    let #(selector, at) = found
-    case simple_selectors(css.last_compound(selector), []) {
-      Ok(simple) -> {
-        let is_used =
-          list.any(targets, fn(target) { list.all(simple, matches(target, _)) })
-        case is_used {
-          True -> Error(Nil)
-          False ->
-            Ok(cursor.error(
-              at,
-              "No element in this file matches the selector "
-                <> selector
-                <> ". For an element of a different file, use :global(...).",
-            ))
-        }
+  let parts = cursor.new(css.blank_comments(css), line, column) |> rules([])
+  use part <- list.filter_map(parts)
+  case part {
+    Declaration(_) -> Error(Nil)
+    Keyframes(name:, at:) -> {
+      let is_used =
+        list.any(parts, fn(part) {
+          case part {
+            Declaration(text) -> css.uses_keyframes(text, name)
+            _ -> False
+          }
+        })
+      case is_used {
+        True -> Error(Nil)
+        False ->
+          Ok(cursor.error(
+            at,
+            "No animation in this style uses the keyframes "
+              <> name
+              <> ". To use them in a different place, write @keyframes :global("
+              <> name
+              <> ").",
+          ))
       }
-      Error(Nil) -> Error(Nil)
     }
-  })
+    Selector(text: selector, at:) ->
+      case simple_selectors(css.last_compound(selector), []) {
+        Ok(simple) -> {
+          let is_used =
+            list.any(targets, fn(target) {
+              list.all(simple, matches(target, _))
+            })
+          case is_used {
+            True -> Error(Nil)
+            False ->
+              Ok(cursor.error(
+                at,
+                "No element in this file matches the selector "
+                  <> selector
+                  <> ". For an element of a different file, use :global(...).",
+              ))
+          }
+        }
+        Error(Nil) -> Error(Nil)
+      }
+  }
 }
 
 fn matches(target: Target, simple: Simple) -> Bool {
@@ -84,11 +118,8 @@ fn matches(target: Target, simple: Simple) -> Bool {
 
 // STYLE -----------------------------------------------------------------------
 
-/// The scoped selectors of a style with their positions, in order.
-fn rules(
-  cur: Cursor,
-  found: List(#(String, Cursor)),
-) -> List(#(String, Cursor)) {
+/// The parts of a style, in order.
+fn rules(cur: Cursor, found: List(Found)) -> List(Found) {
   let cur = cursor.skip_space(cur)
   let #(prelude, stop, _) = css.read_prelude(cur.chars, 0, [])
   case cur.chars, stop {
@@ -99,16 +130,33 @@ fn rules(
       let next = body |> cursor.skip(content) |> cursor.advance
       let inner = Cursor(..body, chars: string.to_graphemes(content))
       let found = case prelude_kind(prelude) {
-        Selectors(True) -> found
+        // A global rule can use the scoped keyframes.
+        Selectors(True) ->
+          rules(inner, [])
+          |> list.filter(fn(part) {
+            case part {
+              Declaration(_) -> True
+              _ -> False
+            }
+          })
+          |> list.append(found)
         Selectors(False) ->
           rules(inner, list.append(selector_places(prelude, cur), found))
           |> list.reverse
         Rules -> rules(inner, found) |> list.reverse
-        Other -> found
+        Other ->
+          case css.keyframes_name(prelude) {
+            css.Local(name) -> [Keyframes(name, cur), ..found]
+            _ -> found
+          }
       }
       rules(next, found)
     }
-    _, _ -> rules(cur |> cursor.skip(prelude) |> cursor.advance, found)
+    _, _ ->
+      rules(cur |> cursor.skip(prelude) |> cursor.advance, [
+        Declaration(prelude),
+        ..found
+      ])
   }
 }
 
@@ -132,17 +180,20 @@ fn prelude_kind(prelude: String) -> Kind {
 }
 
 /// The selectors of a list with their positions, in reverse order.
-fn selector_places(prelude: String, cur: Cursor) -> List(#(String, Cursor)) {
+fn selector_places(prelude: String, cur: Cursor) -> List(Found) {
   let #(places, _) =
     text.split_css(prelude, ",")
     |> list.fold(#([], cur), fn(state, selector) {
       let #(places, cur) = state
       let next = cursor.skip(cur, selector <> ",")
-      let place = #(string.trim(selector), cursor.skip_space(cur))
+      let place = Selector(string.trim(selector), cursor.skip_space(cur))
       #([place, ..places], next)
     })
   list.filter(places, fn(place) {
-    place.0 != "" && !string.contains(place.0, ":global(")
+    case place {
+      Selector(text:, ..) -> text != "" && !string.contains(text, ":global(")
+      _ -> True
+    }
   })
 }
 

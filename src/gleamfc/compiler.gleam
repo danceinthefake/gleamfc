@@ -90,12 +90,7 @@ pub fn compile_in_project(
     option.map(component.script, fn(block) { #(block.content, block.line) })
   let warnings = case style, scope_class {
     Some(block), Some(_) ->
-      unused.selectors(
-        block.content,
-        block.line,
-        block.column,
-        component.markup,
-      )
+      unused.styles(block.content, block.line, block.column, component.markup)
     _, _ -> []
   }
   Ok(Output(module:, css: style_css, view:, script: script_position, warnings:))

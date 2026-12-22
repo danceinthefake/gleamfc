@@ -482,11 +482,13 @@ The style block contains CSS.
 2. The compiler puts the scope class before a pseudo-element. For example, `.btn:hover::after` becomes `.btn:hover.gleamfc-ui-button::after`.
 3. To make one selector global, write `:global(selector)`. The compiler removes `:global(...)` and does not scope that selector.
 4. To make all of the block global, write `<style global>`.
-5. The compiler scopes the rules in `@media`, `@supports`, `@container`, `@layer`, `@scope`, and `@starting-style`. It copies other at-rules, for example `@keyframes` and `@font-face`, without changes.
+5. The compiler scopes the rules in `@media`, `@supports`, `@container`, `@layer`, `@scope`, and `@starting-style`. It copies other at-rules, for example `@font-face`, without changes.
 6. The compiler also scopes nested rules. A selector with `&` gets no second scope class, because `&` is the outer selector. The rules in a `:global(...)` rule are global.
 7. The compiler removes CSS comments.
 8. If a scoped selector matches no element of the file, the compiler shows a warning. For example, a rule for `body` or `:root`, or for a misspelled class, has no effect. The compiler compares the tag, the classes, and the ID of the last part of the selector. If an element can have other classes at run time, as in `class="card {kind}"`, there is no warning for a class.
-9. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
+9. The compiler also scopes the names of `@keyframes`, because two components can use the same name. In the module `ui/button`, the name `spin` becomes `gleamfc-ui-button-spin`. The `animation` and `animation-name` properties of the same style use the new name. A name that this style does not define stays as it is.
+10. To use keyframes in a different place, for example in another file or in a `style` attribute, write `@keyframes :global(spin)`. The name then stays as it is. If no animation in the style uses scoped keyframes, the compiler shows a warning.
+11. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
 
 Version 0 does not add the CSS to the generated module. The `gleamfc build` command writes the CSS of all components to one file. The default file is `priv/static/gleamfc.css`. In that file, each `@import` is before all rules, because a browser ignores it in other places. Link that file from your HTML page.
 

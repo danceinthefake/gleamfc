@@ -134,7 +134,7 @@ sequenceDiagram
 | `src/gleamfc/nesting.gleam` | The nesting rules of the HTML parser in a browser. See [Nesting rules](spec.md#spec-template-nesting). |
 | `src/gleamfc/codegen.gleam` | The code generator. |
 | `src/gleamfc/css.gleam` | The CSS scoper. |
-| `src/gleamfc/unused.gleam` | The warnings for style selectors that match no element. |
+| `src/gleamfc/unused.gleam` | The warnings for style selectors that match no element, and for keyframes with no animation. |
 | `src/gleamfc/cursor.gleam` | The read position that the parsers share. |
 | `src/gleamfc/text.gleam` | Text helpers: splitting, names, and escaping. |
 | `src/gleamfc/entities.gleam` | HTML character references, for example `&copy;`. |
@@ -165,7 +165,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 127 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 130 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd editors/test && npm test` | The editors highlight the syntax, and the language server gives correct positions on both targets and in Neovim. |
 | `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the three example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |
