@@ -30,6 +30,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 7. Developer comfort | `compile` shows Gleam errors at their place in the `.gleamfc` file. `watch` compiles again on each change. `{#each items as item (key)}` makes a keyed list. See [Error mapping](spec.md#spec-errors). | Done |
 | 8. Editor support | Syntax highlighting and error lists for VS Code, Vim, and Neovim. See [Concepts](editors.md#editors-concepts) in the editor guide. | Done |
 | 8c. Short syntax | Event modifiers, for example `on:input.debounce(300)`, `{:else}` for an empty `{#each}`, and `{@let name = value}`. See [Names for values](spec.md#spec-template-let). | Done |
+| 8d. Server components | `examples/fullstack` runs a component file on the server, with one component for each visitor and one for all visitors. The compiler needed no change. See [Server components](rendering-modes.md#modes-live). | Done |
 | 8a. Language server | Completion, hover, and errors while you type. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

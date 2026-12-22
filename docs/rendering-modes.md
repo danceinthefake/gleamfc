@@ -25,6 +25,9 @@ Hydration
 Model handoff
 : The server puts the model in the page as JSON. The browser reads it, so that the first client render is the same as the server HTML.
 
+Server component
+: A component with local state that runs on the server. The browser shows its view and sends its events through a WebSocket. It does not load the code of the component.
+
 <a id="modes-mechanism"></a>
 ## Mechanism
 
@@ -141,6 +144,49 @@ A component file with `<script component="tag-name">` is a Lustre component. Its
 <clicker.element start="3" />
 ```
 
+<a id="modes-live"></a>
+### Server components
+
+A component file with local state also works as a Lustre server component. The file needs no change, because its `component()` function gives the Lustre app. The state then stays on the server. This is useful for a component that needs a database, or for a view that more than one person sees at the same time.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser<br/>lustre-server-component
+  participant W as WebSocket<br/>live.gleam
+  participant C as Component on the server<br/>clicker.component()
+  B->>W: connect to /live/own
+  W->>C: start and register
+  C-->>B: the full view
+  B->>C: click
+  C->>C: update
+  C-->>B: only the changed text
+```
+
+1. Start the component on the server:
+
+   ```gleam
+   lustre.start_server_component(clicker.component(), Nil)
+   ```
+
+2. Connect it to a WebSocket. Lustre has no WebSocket server, so your server does this step. See `examples/fullstack/server/src/live.gleam` for mist.
+3. Send the script `lustre-server-component.min.mjs` from the `priv/static` directory of the `lustre` package. It has a size of 16 kB.
+4. Put the element in the markup of the page:
+
+   ```html
+   <lustre-server-component route="/live/own" start="3"></lustre-server-component>
+   ```
+
+The example has two such components on one page. For `/live/own`, the server starts a component for each connection and stops it when the connection closes. For `/live/shared`, all connections use one component. Thus, a click in one window changes all windows.
+
+To show the component before the browser connects, render it with `component.prerender`, as in `page.gleam`. Do this only if the first view is the same for each visitor.
+
+Apply these rules:
+
+1. Compare the `Origin` header with the `Host` header before you open the WebSocket. A browser permits a page of another web site to connect to your server. The example does this check.
+2. Do not use effects that need the browser, for example local storage. They run on the server.
+3. If an event handler has its own decoder, add the fields that it reads, for example `{event.on("click", decoder) |> server_component.include(["target.id"])}`. The browser sends only these fields.
+4. Each event goes through the network. For a text input, use a modifier such as `on:input.debounce(300)`.
+
 <a id="modes-css"></a>
 ### Styles
 
@@ -161,4 +207,4 @@ Run these commands in `examples/fullstack`:
 | `cd shared && gleam run -m gleamfc -- build` | gleamfc runs on the Erlang target. |
 | `cd client && gleam build` | The shared components compile for JavaScript. |
 | `cd server && gleam run -m ssg` | The SSG build writes `dist/index.html` and `dist/ten/index.html`. |
-| `node e2e.mjs` | 27 browser checks pass. CSR renders and reacts. SSR and SSG send HTML before JavaScript. Hydration changes no node in `#app`. Clicks work after hydration. A component with local state renders in each mode, is styled before JavaScript runs, keeps its server-rendered button, and keeps its state when the parent renders again. In a keyed list, two such components change order and keep their state. |
+| `node e2e.mjs` | 38 browser checks pass. CSR renders and reacts. SSR and SSG send HTML before JavaScript. Hydration changes no node in `#app`. Clicks work after hydration. A component with local state renders in each mode, is styled before JavaScript runs, keeps its server-rendered button, and keeps its state when the parent renders again. In a keyed list, two such components change order and keep their state. A server component reacts to clicks, a shared one changes in two windows, and a page of another web site cannot connect. |

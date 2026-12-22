@@ -1,5 +1,5 @@
 <!--
-  The HTML page for all three modes. The server and the static build render
+  The HTML page for all modes. The server and the static build render
   it with element.to_document_string. The nested <style> and <script> are
   ordinary elements: gleamfc copies their content without changes.
 -->
@@ -20,9 +20,13 @@ import lustre/element.{type Element}
   <body data-mode={mode}>
     <div id="app">{@render content}</div>
     {@render data}
-    <script type="module">
-      import { main } from "/js/client/client.mjs";
-      main();
-    </script>
+    {#if mode == "live"}
+      <script type="module" src="/lustre-server-component.mjs"></script>
+    {:else}
+      <script type="module">
+        import { main } from "/js/client/client.mjs";
+        main();
+      </script>
+    {/if}
   </body>
 </html>

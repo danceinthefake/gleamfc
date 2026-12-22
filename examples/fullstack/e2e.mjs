@@ -1,9 +1,9 @@
-// Browser test for the three rendering modes, CSR, SSR, and SSG, and for a
-// component with local state in each mode.
+// Browser test for the three rendering modes, CSR, SSR, and SSG, for a
+// component with local state in each mode, and for server components.
 // It starts the SSR server and a static server for dist/, then uses Chromium.
 // Build first: see README.md in this directory.
 import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { chromium } from "playwright";
@@ -63,6 +63,28 @@ const watchRemovals = () => {
     }).observe(document, { childList: true, subtree: true });
   });
 };
+
+// Asks the server for a WebSocket as a page of `origin` does, and gives the
+// status of the answer.
+function webSocketStatus(origin) {
+  return new Promise((resolve, reject) => {
+    const req = request({
+      port: SSR_PORT,
+      path: "/live/own",
+      headers: {
+        origin,
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-version": "13",
+        "sec-websocket-key": "AAAAAAAAAAAAAAAAAAAAAA==",
+      },
+    });
+    req.on("upgrade", (res, socket) => (socket.destroy(), resolve(res.statusCode)));
+    req.on("response", (res) => (res.resume(), resolve(res.statusCode)));
+    req.on("error", reject);
+    req.end();
+  });
+}
 
 async function countText(page) {
   await page.waitForFunction(() => document.querySelector(".count"));
@@ -186,6 +208,42 @@ try {
   await csrClicker.click();
   await csr.waitForFunction(() => document.querySelector("gleamfc-clicker").shadowRoot.textContent.includes("Local clicks: 4"), null, { timeout: 3000 }).catch(() => {});
   check((await csrClicker.textContent()).includes("Local clicks: 4"), "component: CSR renders and reacts");
+
+  // Server components: the state of the clicker is on the server.
+  const liveHtml = await (await fetch(`http://localhost:${SSR_PORT}/live`)).text();
+  check(liveHtml.includes("Local clicks: 3"), "live: the HTML has the component before the browser connects");
+  const openLive = async () => {
+    const page = await browser.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.requests = [];
+    page.on("request", (r) => page.requests.push(new URL(r.url()).pathname));
+    await page.goto(`http://localhost:${SSR_PORT}/live`);
+    await page.locator("#shared button").waitFor();
+    return page;
+  };
+  const shows = async (page, id, count) => {
+    const button = page.locator(`#${id} button`, { hasText: new RegExp(`Local clicks: ${count}$`) });
+    return button.waitFor({ timeout: 3000 }).then(() => true, () => false);
+  };
+  const live = await openLive();
+  const other = await openLive();
+  check(await shows(live, "own", 3), "live: the component gets its start attribute from the browser");
+  await live.locator("#own button").click();
+  check(await shows(live, "own", 4), "live: a click changes the component on the server");
+  check(await shows(other, "own", 3), "live: another visitor has a different component");
+  await live.locator("#shared button").click();
+  await live.locator("#shared button").click();
+  check(await shows(live, "shared", 2), "live: two clicks change the shared component");
+  check(await shows(other, "shared", 2), "live: the other window shows the change");
+  await live.close();
+  await other.close();
+  const later = await openLive();
+  check(await shows(later, "shared", 2), "live: the shared component stays after all windows close");
+  check(!later.requests.some((path) => path.startsWith("/js/")), "live: the browser does not load the compiled app");
+  const liveStyle = await later.locator("#shared button").evaluate((n) => getComputedStyle(n).backgroundColor);
+  check(liveStyle === "rgb(239, 231, 251)", "live: the scoped CSS applies in the component");
+  check((await webSocketStatus(`http://localhost:${SSR_PORT}`)) === 101, "live: a page of this server can connect");
+  check((await webSocketStatus("http://example.com")) === 403, "live: a page of another site cannot connect");
 
   const background = await ssg.locator(".counter").evaluate((n) => getComputedStyle(n).backgroundColor);
   check(background === "rgb(244, 246, 251)", "the scoped CSS applies");

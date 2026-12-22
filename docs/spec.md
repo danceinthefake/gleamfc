@@ -407,6 +407,8 @@ The compiler adds this public API:
 | `register()` | Defines the custom element in the browser. Call it before the app starts. |
 | `element(attributes, children)` | Renders the custom element. Outside a browser, it also renders the view in a declarative shadow root. Thus, SSR and SSG pages show the component before JavaScript runs, and the browser hydrates it. |
 
+The app from `component()` also runs on a server. See [Server components](rendering-modes.md#modes-live).
+
 The view of the component is in a shadow root, so the document CSS does not apply there before JavaScript runs. Thus, the compiler puts the scoped CSS of the style block in the shadow root as a `<style>` element. Lustre also adopts the document styles when the component starts, because `adopt_styles` is `True` by default.
 
 <a id="spec-style"></a>

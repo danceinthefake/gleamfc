@@ -50,12 +50,25 @@ pub fn view(
         content,
       ]),
       data,
-      element.unsafe_raw_html(
-        "",
-        "script",
-        [gleamfc_attribute.attribute("type", "module")],
-        "\n      import { main } from \"/js/client/client.mjs\";\n      main();\n    ",
-      ),
+      case mode == "live" {
+        True ->
+          element.unsafe_raw_html(
+            "",
+            "script",
+            [
+              gleamfc_attribute.attribute("type", "module"),
+              gleamfc_attribute.attribute("src", "/lustre-server-component.mjs"),
+            ],
+            "",
+          )
+        False ->
+          element.unsafe_raw_html(
+            "",
+            "script",
+            [gleamfc_attribute.attribute("type", "module")],
+            "\n        import { main } from \"/js/client/client.mjs\";\n        main();\n      ",
+          )
+      },
     ]),
   ])
 }

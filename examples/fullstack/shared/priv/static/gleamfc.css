@@ -37,3 +37,16 @@ button.gleamfc-shared-counter {
 .badge.gleamfc-shared-counter {
   color: #0e5132;
 }
+/* src/shared/live.gleamfc */
+.live.gleamfc-shared-live {
+  max-width: 360px;
+  margin: 32px auto;
+  padding: 24px;
+  border-radius: 12px;
+  background: #f4f6fb;
+  color: #1c2540;
+  h2.gleamfc-shared-live {
+    margin-bottom: 0;
+    font-size: 18px;
+  }
+}

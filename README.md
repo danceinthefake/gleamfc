@@ -66,7 +66,7 @@ pub fn main() {
 <a id="readme-modes"></a>
 ## Rendering modes
 
-The generated views call only Lustre, so they compile for JavaScript and for Erlang. One component works for client-side rendering (CSR, a single-page app), server-side rendering (SSR), and static site generation (SSG). The browser takes over (hydrates) the server HTML. See [docs/rendering-modes.md](docs/rendering-modes.md) and [examples/fullstack](examples/fullstack).
+The generated views call only Lustre, so they compile for JavaScript and for Erlang. One component works for client-side rendering (CSR, a single-page app), server-side rendering (SSR), and static site generation (SSG). The browser takes over (hydrates) the server HTML. A component with local state can also run on the server as a Lustre server component. See [docs/rendering-modes.md](docs/rendering-modes.md) and [examples/fullstack](examples/fullstack).
 
 <a id="readme-start"></a>
 ## Quick start
@@ -141,11 +141,11 @@ The [spec](docs/spec.md) gives the full rules.
 | --- | --- |
 | [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. Start here. |
 | [docs/spec.md](docs/spec.md) | The `.gleamfc` format, version 0. |
-| [docs/rendering-modes.md](docs/rendering-modes.md) | CSR, SSR, and SSG with one component. |
+| [docs/rendering-modes.md](docs/rendering-modes.md) | CSR, SSR, and SSG with one component, and server components. |
 | [docs/editors.md](docs/editors.md) | Set up VS Code, Vim, or Neovim. |
 | [docs/plan.md](docs/plan.md) | The phases, the decisions, and the open questions. |
 | [examples/counter](examples/counter) | A Lustre app with three components (CSR). |
-| [examples/fullstack](examples/fullstack) | One component in CSR, SSR, and SSG, with a server on the BEAM. |
+| [examples/fullstack](examples/fullstack) | One component in CSR, SSR, and SSG, and server components, with a server on the BEAM. |
 
 <a id="readme-development"></a>
 ## Development

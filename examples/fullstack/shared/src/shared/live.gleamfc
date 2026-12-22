@@ -1,0 +1,35 @@
+<!--
+  The page content for server components. The state of each counter is on the
+  server. The tag <lustre-server-component> is the browser part of Lustre: it
+  connects to `route`, sends the events, and shows the new view.
+-->
+<script args="own: Element(msg)">
+import lustre/element.{type Element}
+</script>
+
+<section class="live">
+  <h1>Server components</h1>
+  <h2>Your own counter</h2>
+  {@render own}
+  <h2>One counter for all visitors</h2>
+  <p>Open this page in two windows. A click in one window changes both.</p>
+  <lustre-server-component id="shared" route="/live/shared">
+    Connecting...
+  </lustre-server-component>
+</section>
+
+<style>
+.live {
+  max-width: 360px;
+  margin: 32px auto;
+  padding: 24px;
+  border-radius: 12px;
+  background: #f4f6fb;
+  color: #1c2540;
+
+  h2 {
+    margin-bottom: 0;
+    font-size: 18px;
+  }
+}
+</style>

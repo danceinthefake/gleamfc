@@ -2,10 +2,14 @@
 ////
 //// - `/` renders the counter on the server. `/?start=5` starts at 5.
 //// - `/spa` sends the same page with an empty #app (CSR).
+//// - `/live` sends a page with server components. `/live/own` and
+////   `/live/shared` are their WebSocket connections.
 //// - `/gleamfc.css` and `/js/...` are the CSS and the compiled client.
+//// - `/lustre-server-component.mjs` is the browser part of a server component.
 
 import argv
 import gleam/bytes_tree
+import gleam/erlang/application
 import gleam/erlang/process
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
@@ -15,8 +19,11 @@ import gleam/list
 import gleam/option.{None}
 import gleam/result
 import gleam/string
+import live
+import lustre.{type Runtime}
 import mist.{type Connection, type ResponseData}
 import page
+import shared/clicker
 import shared/state
 
 pub const client_js = "../client/build/dev/javascript"
@@ -28,15 +35,24 @@ pub fn main() -> Nil {
     [port, ..] -> int.parse(port) |> result.unwrap(3000)
     [] -> 3000
   }
-  let assert Ok(_) = mist.new(handle) |> mist.port(port) |> mist.start
+  let shared = live.start()
+  let assert Ok(_) =
+    mist.new(handle(_, shared)) |> mist.port(port) |> mist.start
   io.println("Listening on http://localhost:" <> int.to_string(port))
   process.sleep_forever()
 }
 
-fn handle(req: Request(Connection)) -> Response(ResponseData) {
+fn handle(
+  req: Request(Connection),
+  shared: Runtime(clicker.Msg),
+) -> Response(ResponseData) {
   case request.path_segments(req) {
     [] -> html(page.render(state.init(start_count(req)), page.Ssr))
     ["spa"] -> html(page.render(state.init(0), page.Csr))
+    ["live"] -> html(page.render_live())
+    ["live", "own"] -> live.connect(req, live.Own)
+    ["live", "shared"] -> live.connect(req, live.Shared(shared))
+    ["lustre-server-component.mjs"] -> lustre_client()
     ["gleamfc.css"] -> static_file(css_file)
     ["js", ..path] ->
       case list.contains(path, "..") {
@@ -52,6 +68,15 @@ fn start_count(req: Request(Connection)) -> Int {
   |> result.try(list.key_find(_, "start"))
   |> result.try(int.parse)
   |> result.unwrap(0)
+}
+
+/// The script comes with the lustre package.
+fn lustre_client() -> Response(ResponseData) {
+  case application.priv_directory("lustre") {
+    Ok(directory) ->
+      static_file(directory <> "/static/lustre-server-component.min.mjs")
+    Error(Nil) -> not_found()
+  }
 }
 
 fn html(body: String) -> Response(ResponseData) {
