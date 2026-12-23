@@ -2,7 +2,8 @@
 import gleam/int
 import timer/clock
 import timer/state.{
-  type Kind, type Model, ClockFinished, Focus, KindPressed, LongBreak, RemovePressed, ShortBreak, TaskTyped,
+  type Kind, type Model, ClockFinished, Focus, KindPressed, LongBreak,
+  RemovePressed, ShortBreak, TaskTyped,
 }
 import timer/ui/button
 import timer/ui/settings

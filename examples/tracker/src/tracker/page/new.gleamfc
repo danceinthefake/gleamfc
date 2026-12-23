@@ -1,7 +1,10 @@
 <script args="draft: Draft">
 import gleam/option.{None}
 import tracker/issue
-import tracker/state.{type Draft, BodyTyped, DraftSubmitted, PriorityPicked, TitleTyped, UrgentToggled}
+import tracker/state.{
+  type Draft, BodyTyped, DraftSubmitted, PriorityPicked, TitleTyped,
+  UrgentToggled,
+}
 import tracker/ui/field
 </script>
 

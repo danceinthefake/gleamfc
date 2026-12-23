@@ -81,6 +81,17 @@ for (const target of ["javascript", "erlang"]) {
       assert.equal(lineOf(views, line.range), "{#view line()}<hr>{/view}");
       assert.match((await client.at("hover", file, views, "<b>{te|xt}</b>")).contents, /String/);
 
+      // The formatter changes only the lines of the script that are different.
+      const messy = source.replace("import gleam/int\n", "import   gleam/int\n");
+      assert.notEqual(messy, source);
+      client.change(file, messy);
+      const [change, ...others] = await client.format(file);
+      assert.deepEqual(others, []);
+      assert.equal(textOf(messy, change.range), "import   gleam/int\n");
+      assert.equal(change.newText, "import gleam/int\n");
+      client.change(file, source);
+      assert.deepEqual(await client.format(file), []);
+
       // Completion after a dot, and a name that needs an import.
       const half = edit("{model.}");
       client.change(file, half);
@@ -125,4 +136,5 @@ test("Neovim uses the language server", { skip: !has_neovim }, async () => {
   assert.match(result.error.message, /Type mismatch/);
   assert.match(JSON.stringify(result.hover), /Int/);
   assert.equal(result.definition, "panel.gleamfc");
+  assert.equal(result.formatted, true);
 });

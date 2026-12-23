@@ -277,7 +277,8 @@ fn column_loop(chars: List(String), character: Int, column: Int) -> Int {
   }
 }
 
-fn utf16_length(text: String) -> Int {
+/// The length of a text as the protocol counts it.
+pub fn utf16_length(text: String) -> Int {
   string.to_utf_codepoints(text)
   |> list.fold(0, fn(length, codepoint) {
     case string.utf_codepoint_to_int(codepoint) > 0xFFFF {

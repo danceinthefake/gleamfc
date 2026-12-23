@@ -590,6 +590,7 @@ If a component file has an error, the compiler keeps the previous CSS file. If a
 | `gleam run -m gleamfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
 | `gleam run -m gleamfc -- compile [root]` | Do `build`, then run `gleam build`. Show each error and warning in a generated module at its place in the component file. Exit with the code of `gleam build`. |
 | `gleam run -m gleamfc -- watch [root]` | Do `compile`, then do it again each time a file in `root/src` changes. |
+| `gleam run -m gleamfc -- format [root]` | Format the script of each `.gleamfc` file in `root/src`. See [Format the scripts](#spec-cli-format). |
 | `gleam run -m gleamfc -- lsp` | Start the language server. An editor runs this command. See [Language server](editors.md#editors-lsp). |
 | `gleam run -m gleamfc -- help` | Show the usage. |
 
@@ -649,6 +650,19 @@ Gleam sometimes marks a range that starts in generated code. The location then g
 If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`.
 
 If the type of the messages in some markup is a function, an event handler has no arguments. Gleam often reports the markup around the handler. gleamfc then adds a hint to the message.
+
+<a id="spec-cli-format"></a>
+### Format the scripts
+
+`gleam format` does not read `.gleamfc` files. The command `format` gives the code in each `<script>` to `gleam format` and writes the result into the file.
+
+1. The code starts at the first column, on the line after the `<script>` tag.
+2. The value of `args`, the markup, and the style stay as they are. An empty script also stays as it is.
+3. If a file has an error, the command shows the error, does not change the file, and exits with code 1. It still formats the other files.
+4. The line endings of the file stay the same, LF or CRLF.
+5. With the option `--check`, the command writes no files. It exits with code 1 if a script is not formatted. Use this in CI.
+
+The command does not change the meaning of a component, so the generated modules stay current.
 
 <a id="spec-contracts"></a>
 ## Contracts

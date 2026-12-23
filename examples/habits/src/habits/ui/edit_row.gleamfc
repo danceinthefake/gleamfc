@@ -1,7 +1,9 @@
 <!-- One habit in the edit mode: rename, move, and remove. -->
 <script args="habit: Habit, is_first: Bool, is_last: Bool, is_dragged: Bool">
 import habits/habit.{type Habit}
-import habits/state.{DragEnded, DragStarted, DraggedOver, MovePressed, NameTyped, RemovePressed}
+import habits/state.{
+  DragEnded, DragStarted, DraggedOver, MovePressed, NameTyped, RemovePressed,
+}
 import habits/ui/button
 </script>
 

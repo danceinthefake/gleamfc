@@ -19,7 +19,7 @@ fn json(text: String) -> JsonValue {
 }
 
 fn server() -> language_server.State {
-  language_server.new(fn(path) {
+  let read = fn(path) {
     case path {
       "/p/src/ui/a.gleam" -> Ok("")
       "/p/src/ui/b.gleamfc" -> Ok("<p>{b}</p>")
@@ -29,7 +29,15 @@ fn server() -> language_server.State {
       }
       _ -> Error(Nil)
     }
-  })
+  }
+  // The formatter of the test only changes `import  a` to `import a`.
+  let format = fn(code) {
+    case string.contains(code, "error") {
+      True -> Error("error")
+      False -> Ok(string.trim(string.replace(code, "  ", " ")) <> "\n")
+    }
+  }
+  language_server.new(read:, format:)
 }
 
 fn open(text: String) -> #(language_server.State, List(Action)) {
@@ -257,4 +265,55 @@ pub fn a_change_of_the_arguments_compiles_the_callers_test() {
   let #(_, actions) =
     change(state, "didChange", box, "<script args=\"size: Int = 1\"></script>a")
   assert sent(actions) == []
+}
+
+// FORMATTING ------------------------------------------------------------------
+
+/// The edits for a file, as JSON.
+fn format(text: String) -> String {
+  let #(state, _) = open(text)
+  let document = json_value.Object([#("uri", json_value.String(file))])
+  let request =
+    json("{\"id\":7,\"method\":\"textDocument/formatting\"}")
+    |> with_params([#("textDocument", document)])
+  let assert #(_, [ToEditor(answer)]) =
+    language_server.from_editor(state, request)
+  let assert Ok(result) = json_value.get(answer, ["result"])
+  json_value.to_string(result)
+}
+
+fn edit(start: String, end: String, text: String) -> String {
+  "[{\"range\":{\"start\":"
+  <> start
+  <> ",\"end\":"
+  <> end
+  <> "},\"newText\":\""
+  <> text
+  <> "\"}]"
+}
+
+pub fn formatting_changes_only_the_lines_that_are_different_test() {
+  assert format(
+      "<b />\n<script>\nimport a\nimport  b\nimport c\n</script>\n<i />",
+    )
+    == edit(position(3, 0), position(4, 0), "import b\\n")
+}
+
+pub fn formatting_works_on_one_line_test() {
+  assert format("<b>😀</b><script>import  a</script>")
+    == edit(
+      position(0, 0),
+      position(0, 35),
+      "<b>😀</b><script>\\nimport a\\n</script>",
+    )
+}
+
+pub fn formatting_of_a_correct_file_changes_nothing_test() {
+  assert format("<script>\nimport a\n</script>\n<b />") == "[]"
+  assert format("<b />") == "[]"
+}
+
+pub fn formatting_of_a_file_with_an_error_gives_null_test() {
+  assert format("<script>\nerror\n</script>\n<b />") == "null"
+  assert format("<script>\nimport  a\n</script>\n<b>") == "null"
 }

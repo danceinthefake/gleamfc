@@ -6,8 +6,8 @@ import gleam/option.{None, Some}
 import habits/browser
 import habits/habit
 import habits/state.{
-  type Model, AddPressed, DraftTyped, EditPressed, HelpToggled, NotReadable, NotSaved,
-  UndoPressed, WeekPressed,
+  type Model, AddPressed, DraftTyped, EditPressed, HelpToggled, NotReadable,
+  NotSaved, UndoPressed, WeekPressed,
 }
 import habits/ui/button
 import habits/ui/edit_row

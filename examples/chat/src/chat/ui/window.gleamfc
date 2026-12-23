@@ -1,6 +1,8 @@
 <!-- The chat for one visitor. It runs on the server. -->
 <script args="model: Model">
-import chat/session.{type Model, type Msg, Inside, JoinPressed, Outside, SendPressed, TextTyped}
+import chat/session.{
+  type Model, type Msg, Inside, JoinPressed, Outside, SendPressed, TextTyped,
+}
 import chat/ui/entry
 import gleam/int
 import gleam/list

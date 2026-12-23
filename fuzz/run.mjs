@@ -50,6 +50,11 @@ const checks = {
         problems.push({ index, message: "Erlang and JavaScript give different HTML" });
       }
     });
+    // The formatter does not change the generated modules.
+    for (const command of ["format", "check"]) {
+      const { code, all } = await run("gleam", ["run", "-m", "gleamfc", "--", command], project.root);
+      if (code !== 0) problems.push({ index: null, message: `gleamfc ${command}: ${all.slice(-500)}` });
+    }
     return { problems, summary: `${count} components and ${clicks} messages from clicks` };
   },
 

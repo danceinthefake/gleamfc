@@ -99,6 +99,11 @@ export class Client {
     return (await this.request(`textDocument/${method}`, params)).result;
   }
 
+  async format(path) {
+    const params = { textDocument: { uri: this.uri(path) }, options: { tabSize: 2, insertSpaces: true } };
+    return (await this.request("textDocument/formatting", params)).result;
+  }
+
   // Waits until the diagnostics of a file satisfy `test`.
   waitFor(path, test) {
     const uri = this.uri(path);

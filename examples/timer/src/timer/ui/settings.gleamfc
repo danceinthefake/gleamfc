@@ -1,7 +1,10 @@
 <!-- The lengths and the sound. -->
 <script args="model: Model">
 import gleam/int
-import timer/state.{type Model, Focus, LengthChanged, LongBreak, ShortBreak, SoundToggled, VolumeChanged}
+import timer/state.{
+  type Model, Focus, LengthChanged, LongBreak, ShortBreak, SoundToggled,
+  VolumeChanged,
+}
 </script>
 
 <details>

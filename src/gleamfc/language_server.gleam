@@ -20,6 +20,7 @@ import gleam/uri
 import gleamfc/codegen
 import gleamfc/compiler
 import gleamfc/diagnostic.{type Diagnostic}
+import gleamfc/formatter
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Null, Object, String,
 }
@@ -43,6 +44,8 @@ pub opaque type State {
     pending: Dict(String, #(String, String)),
     /// Reads a file on disk.
     read: fn(String) -> Result(String, Nil),
+    /// Formats a Gleam module.
+    format: fn(String) -> Result(String, String),
   )
 }
 
@@ -66,14 +69,18 @@ type Document {
   )
 }
 
-pub fn new(read: fn(String) -> Result(String, Nil)) -> State {
-  State(documents: dict.new(), pending: dict.new(), read:)
+pub fn new(
+  read read: fn(String) -> Result(String, Nil),
+  format format: fn(String) -> Result(String, String),
+) -> State {
+  State(documents: dict.new(), pending: dict.new(), read:, format:)
 }
 
 /// Starts `gleam lsp` and passes the messages on until the editor stops the
 /// server.
 pub fn serve() -> Nil {
   let read = fn(path) { simplifile.read(path) |> result.replace_error(Nil) }
+  let format = formatter.gleam(_, "build/gleamfc/format_editor.gleam", "")
   let step = fn(handle) {
     fn(gleam, state, text) {
       case json_value.parse(text) {
@@ -96,7 +103,13 @@ pub fn serve() -> Nil {
       }
     }
   }
-  run_server("gleam", ["lsp"], new(read), step(from_editor), step(from_gleam))
+  run_server(
+    "gleam",
+    ["lsp"],
+    new(read:, format:),
+    step(from_editor),
+    step(from_gleam),
+  )
 }
 
 /// The running `gleam lsp` program.
@@ -161,6 +174,9 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
         _ -> #(state, [])
       }
     Ok("textDocument/didClose"), _ -> close(state, file)
+    Ok("textDocument/formatting"), Ok(id) -> #(state, [
+      ToEditor(answer(id, formatting(state, file))),
+    ])
     Ok(method), Ok(id) ->
       case list.key_find(position_requests, method) {
         Ok(_) -> ask(state, message, id, method, file)
@@ -169,6 +185,64 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
     Ok("textDocument/" <> _), _ -> #(state, [])
     // Other notifications, for example `initialized` and `exit`.
     Ok(_), _ -> #(state, [ToGleam(message)])
+  }
+}
+
+/// The changes that format the script of a component file. If the file has an
+/// error, the answer is null, because the diagnostics show the error already.
+fn formatting(state: State, file: String) -> JsonValue {
+  let edits = {
+    use document <- result.try(
+      dict.get(state.documents, file) |> result.replace_error(""),
+    )
+    use text <- result.map(formatter.component(
+      document.source,
+      file,
+      state.format,
+    ))
+    changed_lines(document.source, text)
+  }
+  case edits {
+    Ok(edits) -> Array(edits)
+    Error(_) -> Null
+  }
+}
+
+/// One text edit from the first to the last line that is different. Thus, the
+/// cursor and the folds of the other lines stay.
+fn changed_lines(old: String, new: String) -> List(JsonValue) {
+  use <- bool.guard(old == new, [])
+  let #(old, new) = #(string.split(old, "\n"), string.split(new, "\n"))
+  // The last line always stays a part of the comparison from the end.
+  let but_last = fn(lines) { list.take(lines, list.length(lines) - 1) }
+  let start = equal_lines(but_last(old), but_last(new), 0)
+  let #(old, new) = #(list.drop(old, start), list.drop(new, start))
+  let end = equal_lines(list.reverse(old), list.reverse(new), 0)
+  let count = list.length(old) - end
+  let lines = list.take(new, list.length(new) - end)
+  let #(end, text) = case end {
+    // The last line of the file is different, so there is no line after it.
+    0 -> {
+      let last = list.last(old) |> result.unwrap("")
+      #(
+        Position(start + count - 1, positions.utf16_length(last)),
+        string.join(lines, "\n"),
+      )
+    }
+    _ -> #(
+      Position(start + count, 0),
+      string.concat(list.map(lines, string.append(_, "\n"))),
+    )
+  }
+  let range = Range(start: Position(start, 0), end:)
+  [Object([#("range", from_range(range)), #("newText", String(text))])]
+}
+
+/// The number of equal lines at the start.
+fn equal_lines(a: List(String), b: List(String), count: Int) -> Int {
+  case a, b {
+    [x, ..a], [y, ..b] if x == y -> equal_lines(a, b, count + 1)
+    _, _ -> count
   }
 }
 
@@ -480,7 +554,14 @@ fn capabilities(result: JsonValue) -> JsonValue {
     })
   let sync = Object([#("openClose", Bool(True)), #("change", Int(1))])
   Object([
-    #("capabilities", Object([#("textDocumentSync", sync), ..provided])),
+    #(
+      "capabilities",
+      Object([
+        #("textDocumentSync", sync),
+        #("documentFormattingProvider", Bool(True)),
+        ..provided
+      ]),
+    ),
     #("serverInfo", Object([#("name", String("gleamfc"))])),
   ])
 }

@@ -10,7 +10,9 @@ fn length(issues: List(Issue), status: issue.Status) -> Int {
 }
 
 fn percent_done(issues: List(Issue)) -> String {
-  int.to_string(issue.count(issues, issue.Done) * 100 / int.max(1, list.length(issues)))
+  int.to_string(
+    issue.count(issues, issue.Done) * 100 / int.max(1, list.length(issues)),
+  )
 }
 </script>
 

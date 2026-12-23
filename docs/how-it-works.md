@@ -127,7 +127,7 @@ sequenceDiagram
 
 | File | Job |
 | --- | --- |
-| `src/gleamfc.gleam` | The command line interface: `init`, `dev`, `build`, `check`, `compile`, `watch`, `lsp`, and `help`. |
+| `src/gleamfc.gleam` | The command line interface: `init`, `dev`, `build`, `check`, `compile`, `watch`, `format`, `lsp`, and `help`. |
 | `src/gleamfc/project.gleam` | The configuration in `gleam.toml`, and the files that `init` writes. |
 | `src/gleamfc/dev.gleam` | The scripts of `dev`. See [The development server](spec.md#spec-cli-dev). |
 | `src/gleamfc/compiler.gleam` | The pipeline for one file. It has no side effects. |
@@ -139,6 +139,7 @@ sequenceDiagram
 | `src/gleamfc/unused.gleam` | The warnings for style selectors that match no element, and for keyframes with no animation. |
 | `src/gleamfc/cursor.gleam` | The read position that the parsers share. |
 | `src/gleamfc/text.gleam` | Text helpers: splitting, names, and escaping. |
+| `src/gleamfc/formatter.gleam` | Runs `gleam format` on a generated module or on the script of a component file. |
 | `src/gleamfc/entities.gleam` | HTML character references, for example `&copy;`. |
 | `src/gleamfc/diagnostic.gleam` | Error messages with a line and a column. |
 | `src/gleamfc/sourcemap.gleam` | Maps a Gleam error in a generated module back to the component file. See [Error mapping](spec.md#spec-errors). |
@@ -167,7 +168,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 173 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 181 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, and files with errors do not crash the compiler. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |
 | `cd quickstart && node tutorial.mjs` | Each step of the [tutorial](tutorial.md) works, and the messages are the same as in the text. |

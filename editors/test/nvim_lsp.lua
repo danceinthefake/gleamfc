@@ -39,8 +39,15 @@ local function result()
 
   local hover = ask('textDocument/hover', at('to_string(model.count)', 17))
   local place = ask('textDocument/definition', at('panel.view', 7))
+
+  -- Formatting, as in a function that runs before each save.
+  local lines = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
+  vim.fn.setline(vim.fn.search('^import gleam/int$', 'cw'), 'import   gleam/int')
+  vim.lsp.buf.format({ name = 'gleamfc', timeout_ms = 40000 })
+  local formatted = vim.deep_equal(lines, vim.api.nvim_buf_get_lines(buffer, 0, -1, false))
   client:stop()
   return {
+    formatted = formatted,
     error = { text = text, message = found.message },
     hover = hover and hover.contents,
     definition = place and vim.fs.basename(place.uri),

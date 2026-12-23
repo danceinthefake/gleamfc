@@ -15,6 +15,7 @@ import gleamfc/compiler
 import gleamfc/css
 import gleamfc/dev
 import gleamfc/diagnostic
+import gleamfc/formatter
 import gleamfc/language_server
 import gleamfc/project
 import gleamfc/sourcemap
@@ -31,6 +32,7 @@ Usage:
   gleam run -m gleamfc -- check [root] [--css=PATH]
   gleam run -m gleamfc -- compile [root] [--css=PATH] [--target=TARGET]
   gleam run -m gleamfc -- watch [root] [--css=PATH] [--target=TARGET]
+  gleam run -m gleamfc -- format [root] [--check]
   gleam run -m gleamfc -- lsp
   gleam run -m gleamfc -- help
 
@@ -48,6 +50,8 @@ Commands:
           module at its line and column in the .gleamfc file.
   watch   Do compile, then do it again each time a file in root/src
           changes. Press Ctrl+C to stop.
+  format  Format the <script> of each .gleamfc file with gleam format. The
+          markup and the styles stay as they are.
   lsp     Start the language server. An editor runs this command.
 
 Options:
@@ -57,6 +61,8 @@ Options:
   --target=TARGET
                 The target for gleam build: erlang or javascript. The default
                 is the target of the project.
+  --check       For format: write no files. Exit with code 1 if a script is
+                not formatted.
 On the Erlang target, press Ctrl+C two times to stop."
 
 const default_css = "priv/static/gleamfc.css"
@@ -79,6 +85,7 @@ pub fn execute(arguments: List(String)) -> Bool {
     }
     Ok(Init(root:)) -> report(init(root))
     Ok(Dev(root:, css:)) -> report(dev(root, css_path(root, css)))
+    Ok(Format(root:, check:)) -> format(root, check)
     Ok(LanguageServer) -> {
       language_server.serve()
       True
@@ -119,6 +126,7 @@ type Command {
   Watch(root: String, css: Option(String), target: Option(String))
   Init(root: String)
   Dev(root: String, css: Option(String))
+  Format(root: String, check: Bool)
   LanguageServer
   Help
 }
@@ -128,9 +136,9 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
   use <- bool.guard(list.any(arguments, is_help), Ok(Help))
   let #(options, positional) =
     list.partition(arguments, string.starts_with(_, "--"))
-  use Options(css:, target:) <- result.try(list.try_fold(
+  use Options(css:, target:, check:) <- result.try(list.try_fold(
     options,
-    Options(css: None, target: None),
+    Options(css: None, target: None, check: False),
     add_option,
   ))
   let takes_target = case positional {
@@ -140,6 +148,10 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
   use <- bool.guard(
     target != None && !takes_target,
     Error("--target is only for compile and watch."),
+  )
+  use <- bool.guard(
+    check && list.first(positional) != Ok("format"),
+    Error("--check is only for format. To examine the modules, run check."),
   )
   case positional {
     [] | ["help"] -> Ok(Help)
@@ -151,6 +163,8 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
     ["compile", root] -> Ok(Run(Compile(target), root, css))
     ["dev"] -> Ok(Dev(".", css))
     ["dev", root] -> Ok(Dev(root, css))
+    ["format"] -> Ok(Format(".", check))
+    ["format", root] -> Ok(Format(root, check))
     ["init"] -> Ok(Init("."))
     ["init", root] -> Ok(Init(root))
     ["lsp"] -> Ok(LanguageServer)
@@ -161,12 +175,13 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
 }
 
 type Options {
-  Options(css: Option(String), target: Option(String))
+  Options(css: Option(String), target: Option(String), check: Bool)
 }
 
 fn add_option(options: Options, option: String) -> Result(Options, String) {
   case option {
     "--css=" <> path if path != "" -> Ok(Options(..options, css: Some(path)))
+    "--check" -> Ok(Options(..options, check: True))
     "--target=erlang" -> Ok(Options(..options, target: Some("erlang")))
     "--target=javascript" -> Ok(Options(..options, target: Some("javascript")))
     _ -> Error("Unknown option: " <> option)
@@ -343,7 +358,12 @@ fn compile_file(
         }
         Ok(output) -> {
           let module =
-            format(output.module, scratch) |> result.unwrap(output.module)
+            formatter.gleam(
+              output.module,
+              filepath.join(scratch, "format.gleam"),
+              display,
+            )
+            |> result.unwrap(output.module)
           list.each(output.warnings, fn(warning) {
             println_error(diagnostic.warning_to_string(warning, display, source))
           })
@@ -474,6 +494,66 @@ fn gleam_build(
     _ -> print_error(output)
   }
   status == 0
+}
+
+// FORMAT ----------------------------------------------------------------------
+
+/// Formats the script of each component file. The result is False if a file has
+/// an error, or if `check` is True and a script is not formatted.
+fn format(root: String, check: Bool) -> Bool {
+  let source_dir = source_dir(root)
+  // A different process of gleamfc can use `format.gleam` at the same time.
+  let scratch = filepath.join(scratch_dir(root), "format_script.gleam")
+  case component_files(source_dir) {
+    Error(message) -> report(Error(message))
+    Ok(files) ->
+      files
+      |> list.map(format_file(source_dir, scratch, check, _))
+      |> list.all(fn(ok) { ok })
+  }
+}
+
+fn format_file(
+  source_dir: String,
+  scratch: String,
+  check: Bool,
+  file: String,
+) -> Bool {
+  let display = "src/" <> relative_to(file, source_dir)
+  let formatted = {
+    use source <- result.try(
+      simplifile.read(file)
+      |> result.map_error(fn(error) {
+        display <> ": error: " <> simplifile.describe_error(error)
+      }),
+    )
+    formatter.component(source, display, formatter.gleam(_, scratch, display))
+    |> result.map(fn(text) { #(source, text) })
+  }
+  case formatted {
+    Error(message) -> {
+      println_error(message)
+      False
+    }
+    Ok(#(source, text)) if source == text -> True
+    Ok(_) if check -> {
+      println_error(display <> ": not formatted. Run gleamfc format.")
+      False
+    }
+    Ok(#(_, text)) ->
+      case simplifile.write(file, text) {
+        Ok(Nil) -> {
+          println("  Formatted " <> display)
+          True
+        }
+        Error(error) -> {
+          println_error(
+            display <> ": error: " <> simplifile.describe_error(error),
+          )
+          False
+        }
+      }
+  }
 }
 
 // WATCH -----------------------------------------------------------------------
@@ -729,7 +809,7 @@ fn update(path: String, content: String) -> Result(Nil, String) {
 
 // FORMAT ----------------------------------------------------------------------
 
-/// The directory for the scratch file of the formatter.
+/// The directory for the scratch files of the formatter.
 fn scratch_dir(root: String) -> String {
   case root {
     "." -> "build/gleamfc"
@@ -737,37 +817,7 @@ fn scratch_dir(root: String) -> String {
   }
 }
 
-/// Formats Gleam source with `gleam format`. The source goes through a
-/// scratch file, so the same code works on JavaScript and on Erlang. If the
-/// formatter fails, the result is an error and the caller keeps the source.
-fn format(source: String, scratch: String) -> Result(String, Nil) {
-  let path = filepath.join(scratch, "format.gleam")
-  let formatted = {
-    use _ <- result.try(
-      simplifile.create_directory_all(scratch) |> result.replace_error(Nil),
-    )
-    use _ <- result.try(
-      simplifile.write(path, source) |> result.replace_error(Nil),
-    )
-    use _ <- result.try(
-      run_command("gleam", ["format", path]) |> result.replace_error(Nil),
-    )
-    simplifile.read(path) |> result.replace_error(Nil)
-  }
-  let _ = simplifile.delete(path)
-  formatted
-}
-
 // FFI -------------------------------------------------------------------------
-
-/// Runs a program and waits for it. The result holds the output. It is an
-/// error if the program is not found or exits with a code that is not 0.
-@external(erlang, "gleamfc_ffi", "run_command")
-@external(javascript, "./gleamfc_ffi.mjs", "run_command")
-fn run_command(
-  executable: String,
-  arguments: List(String),
-) -> Result(String, String)
 
 /// Runs a program in a directory and waits for it. The result holds the exit
 /// code and all of the output, also when the exit code is not 0.
