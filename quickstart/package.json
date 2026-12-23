@@ -1,0 +1,12 @@
+{
+  "name": "gleamfc-quickstart",
+  "private": true,
+  "type": "module",
+  "description": "Follows the Quick start of the README in an empty folder and looks at the app in Chromium.",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.0"
+  }
+}

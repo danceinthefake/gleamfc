@@ -51,6 +51,20 @@ export function run_capture(executable, args, cwd) {
   return [result.status ?? 1, `${result.stdout ?? ""}${result.stderr ?? ""}`];
 }
 
+// Starts a program in a directory and does not wait for it. The program has
+// its own process group. Its standard input closes when this process stops.
+export function start_program(executable, args, cwd) {
+  spawn(executable, args.toArray(), { cwd, detached: true, stdio: ["pipe", "ignore", "ignore"] });
+}
+
+export function how_to_stop() {
+  return "Press Ctrl+C to stop.";
+}
+
+export function is_windows() {
+  return process.platform === "win32";
+}
+
 // Waits for a number of milliseconds. Atomics.wait blocks the thread, so
 // the Gleam code can call it in a plain loop.
 export function sleep(milliseconds) {

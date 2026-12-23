@@ -523,7 +523,7 @@ The style block contains CSS.
 11. The scope class is a class of each element. Thus, `[class]` matches each element, and `[class="card"]` matches no element. Use `.card`.
 12. The compiler does not scope a selector that ends in `:host`. In a component with local state, `:host` is the custom element, which is outside the markup.
 
-Version 0 does not add the CSS to the generated module. The `gleamfc build` command writes the CSS of all components to one file. The default file is `priv/static/gleamfc.css`. In that file, each `@import` is before all rules, because a browser ignores it in other places. Link that file from your HTML page.
+Version 0 does not add the CSS to the generated module. The `gleamfc build` command writes the CSS of all components to one file. The default file is `priv/static/gleamfc.css`. See [The command line interface](#spec-cli) to use a different one. In that file, each `@import` is before all rules, because a browser ignores it in other places. Link that file from your HTML page.
 
 <a id="spec-output"></a>
 ## The generated module
@@ -549,6 +549,8 @@ If a component file has an error, the compiler keeps the previous CSS file. If a
 
 | Command | Result |
 | --- | --- |
+| `gleam run -m gleamfc -- init [root]` | Prepare a project. See [A new project](#spec-cli-init). |
+| `gleam run -m gleamfc -- dev [root]` | Start a server that shows each change in the browser. See [The development server](#spec-cli-dev). |
 | `gleam run -m gleamfc -- build [root]` | Compile each `.gleamfc` file in `root/src`. Write the modules and the CSS file. |
 | `gleam run -m gleamfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
 | `gleam run -m gleamfc -- compile [root]` | Do `build`, then run `gleam build`. Show each error and warning in a generated module at its place in the component file. Exit with the code of `gleam build`. |
@@ -558,11 +560,42 @@ If a component file has an error, the compiler keeps the previous CSS file. If a
 
 The commands work on the JavaScript target and on the Erlang target. The compiler formats each module with `gleam format` through a scratch file in `build/gleamfc`.
 
-The default `root` is the current directory. The option `--css=PATH` sets the CSS file. The path is relative to `root`.
+The default `root` is the current directory. The path of the CSS file comes from the first of these that exists. It is relative to `root`.
+
+1. The option `--css=PATH`.
+2. `css` in the section `[tools.gleamfc]` of `gleam.toml`.
+3. `priv/static/gleamfc.css`.
+
+For `compile` and `watch`, the option `--target=erlang` or `--target=javascript` sets the target of `gleam build`. The default is the target of the project.
 
 An error message has the format `path:line:column: error: message`, or `warning` in place of `error`, and then the source line and a caret.
 
 The watch mode compares the files by their content each 300 milliseconds. It takes its snapshot (the list of files and their content) after each run. Thus, the files that gleamfc writes do not start one more run. After each run, it prints `gleamfc: waiting for changes.`, so that an editor knows that the run is done.
+
+<a id="spec-cli-init"></a>
+### A new project
+
+`init` does these steps. It does a step only if its result is missing, so a second `init` changes nothing.
+
+1. It adds the packages `lustre` and `lustre_dev_tools` to `gleam.toml`. Hex, the package server, permits 100 requests in a minute. `init` writes both packages at the same time, because each `gleam add` asks Hex about all packages again.
+2. It adds `css = "assets/gleamfc.css"` in `[tools.gleamfc]`, and the link to that file in `[tools.lustre.html]`.
+3. If the main module is still the one from `gleam new`, it sets the target to JavaScript, writes the component `src/NAME/app.gleamfc`, and writes a main module that starts it.
+4. It does `compile`.
+
+`init` does not change a main module that has other code. If `[tools.lustre.html]` exists, `init` does not change it, and it tells you which line to add.
+
+<a id="spec-cli-dev"></a>
+### The development server
+
+`dev` starts the server of [Lustre Dev Tools](https://hexdocs.pm/lustre_dev_tools). The configuration of the server is in `gleam.toml`, for example `port` in `[tools.lustre.dev]`.
+
+The server runs `gleam build` after each change, and then the browser loads the page again. A second program that writes files at the same time is not safe: the browser can load the page between the two, with new styles and old code. Thus, `dev` puts a small program with the name `gleam` before the real one, only for this server. For a build, that program runs `compile`. The server then has only one build for all steps, and it shows the errors of gleamfc in the browser.
+
+- The files of `dev` are in `build/gleamfc`.
+- If the project has an error at the start, `dev` waits for the correction and then starts the server.
+- When `dev` stops, the server also stops.
+- The server compares two versions of a file by their size and their time in seconds. If you save two versions with the same size in the same second, the browser can show the first one. Save again to correct this.
+- `dev` needs a Unix shell. On Windows, use WSL, or run `watch` and `gleam run -m lustre/dev start` in two terminals.
 
 <a id="spec-errors"></a>
 ## Error mapping

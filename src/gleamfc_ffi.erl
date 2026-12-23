@@ -1,7 +1,7 @@
 %% Side effects that the Gleam standard library does not give on Erlang.
 %% src/gleamfc_ffi.mjs has the same functions for JavaScript.
 -module(gleamfc_ffi).
--export([run_command/2, run_capture/3, sleep/1, exit/1, identity/1]).
+-export([run_command/2, run_capture/3, start_program/3, is_windows/0, sleep/1, exit/1, identity/1]).
 -export([run_server/5, send_editor/1, send_program/2]).
 
 %% Runs a program and waits for it. Returns {ok, Output} if the exit code is 0.
@@ -51,6 +51,24 @@ collect_status(Port, Output) ->
         {Port, {exit_status, Status}} ->
             {Status, iolist_to_binary(lists:reverse(Output))}
     end.
+
+%% Starts a program in a directory and does not wait for it. Erlang gives the
+%% program its own process group. Its standard input closes when this process
+%% stops.
+start_program(Executable, Arguments, Directory) ->
+    open_port(
+        {spawn_executable, os:find_executable(binary_to_list(Executable))},
+        [
+            {args, [binary_to_list(A) || A <- Arguments]},
+            {cd, binary_to_list(Directory)},
+            binary,
+            hide
+        ]
+    ),
+    nil.
+
+is_windows() ->
+    element(1, os:type()) =:= win32.
 
 sleep(Milliseconds) ->
     timer:sleep(Milliseconds),

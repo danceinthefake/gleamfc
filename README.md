@@ -71,41 +71,65 @@ The generated views call only Lustre, so they compile for JavaScript and for Erl
 <a id="readme-start"></a>
 ## Quick start
 
-gleamfc runs on the JavaScript target (Node.js) and on the Erlang target. You need Gleam 1.19 or later. This repository pins its tools in `mise.toml`: Gleam, Node.js, Erlang, and rebar3. Run `mise install` to get them.
+You need [Gleam](https://gleam.run/getting-started/installing/) 1.19 or later, Node.js, and Erlang with rebar3. Lustre Dev Tools runs on Erlang, and it builds the page for the browser.
 
-1. Add Lustre and gleamfc to your project. gleamfc is not on Hex yet. Use a path or a git dependency.
+<a id="readme-new"></a>
+### A new project
+
+1. Make a project:
+
+   ```sh
+   gleam new my_app
+   cd my_app
+   ```
+
+2. Add gleamfc to `[dependencies]` in `gleam.toml`. gleamfc is not on Hex yet, so use the path of your copy of this repository. This path is for a copy next to `my_app`:
 
    ```toml
-   [dependencies]
-   lustre = ">= 5.8.0 and < 6.0.0"
-
-   [dev_dependencies]
    gleamfc = { path = "../gleamfc" }
    ```
 
-   If you use a component with local state, or an event with no handler such as `on:submit.prevent_default`, put gleamfc in `[dependencies]`. The generated code then calls a small helper of gleamfc.
-
-2. Write `.gleamfc` files in `src`.
-3. Compile the component files:
+3. Prepare the project. This command adds Lustre, Lustre Dev Tools, the configuration, and a first component:
 
    ```sh
-   gleam run -m gleamfc -- build
+   gleam run -m gleamfc -- init
    ```
 
-4. Build your app as usual:
+4. Start the app:
 
    ```sh
-   gleam build
+   gleam run -m gleamfc -- dev
    ```
 
-   You can also do steps 3 and 4 with one command. `compile` shows each type error at its line in the `.gleamfc` file. `watch` does the same each time you save a file.
+5. Open <http://localhost:1234>. Change `src/my_app/app.gleamfc` and save it. The browser shows the change. If the file has an error, the browser and the terminal show its place.
+
+To publish the app, make the `dist` folder. It has the page, the JavaScript, and the styles:
+
+```sh
+gleam run -m gleamfc -- compile
+gleam run -m lustre/dev build
+```
+
+<a id="readme-existing"></a>
+### A project that has code
+
+You can use the same steps. `init` does not change your code, but it adds packages and configuration to `gleam.toml`. If you have your own page or server, do not use `init`:
+
+1. Add gleamfc and `lustre` to `[dependencies]`.
+2. Write a `.gleamfc` file in `src`.
+3. Compile the components and the app. `watch` does the same each time you save a file.
 
    ```sh
    gleam run -m gleamfc -- compile
    gleam run -m gleamfc -- watch
    ```
 
-5. Link `priv/static/gleamfc.css` from your HTML page.
+4. Link `priv/static/gleamfc.css` from your HTML page. To write the styles to a different file, add this to `gleam.toml`:
+
+   ```toml
+   [tools.gleamfc]
+   css = "assets/gleamfc.css"
+   ```
 
 Commit the generated `.gleam` files. In CI, run `gleam run -m gleamfc -- check` to make sure that they are current.
 
@@ -170,7 +194,9 @@ python3 -m http.server 8000                  # serve the example page
 
 Then open <http://localhost:8000/>.
 
-After a change in the compiler, run `node run.mjs` in [fuzz](fuzz). It compares random components with plain HTML and CSS in Chromium.
+This repository pins its tools in `mise.toml`. Run `mise install` to get them.
+
+After a change in the compiler, run `node run.mjs` in [fuzz](fuzz). It compares random components with plain HTML and CSS in Chromium. After a change in the command line, run `node run.mjs` in [quickstart](quickstart). It follows the steps for a new project in an empty folder.
 
 <a id="readme-status"></a>
 ## Status

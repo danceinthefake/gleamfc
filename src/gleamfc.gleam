@@ -3,17 +3,20 @@
 
 import argv
 import filepath
+import gleam/bit_array
 import gleam/bool
 import gleam/io
 import gleam/list
-import gleam/option
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleamfc/codegen
 import gleamfc/compiler
 import gleamfc/css
+import gleamfc/dev
 import gleamfc/diagnostic
 import gleamfc/language_server
+import gleamfc/project
 import gleamfc/sourcemap
 import gleamfc/text
 import simplifile
@@ -22,14 +25,21 @@ const usage =
   "gleamfc: Gleam file components, a community tool for Gleam.
 
 Usage:
+  gleam run -m gleamfc -- init [root]
+  gleam run -m gleamfc -- dev [root] [--css=PATH]
   gleam run -m gleamfc -- build [root] [--css=PATH]
   gleam run -m gleamfc -- check [root] [--css=PATH]
-  gleam run -m gleamfc -- compile [root] [--css=PATH]
-  gleam run -m gleamfc -- watch [root] [--css=PATH]
+  gleam run -m gleamfc -- compile [root] [--css=PATH] [--target=TARGET]
+  gleam run -m gleamfc -- watch [root] [--css=PATH] [--target=TARGET]
   gleam run -m gleamfc -- lsp
   gleam run -m gleamfc -- help
 
 Commands:
+  init    Prepare a project from gleam new: add Lustre, Lustre Dev Tools,
+          the configuration, and a first component. It does not change your
+          own code.
+  dev     Start the server of Lustre Dev Tools. The browser shows each
+          change and each error. Press Ctrl+C to stop.
   build   Compile each .gleamfc file in root/src into a .gleam module.
           Write the CSS of all components to one file.
   check   Compile in memory. Exit with code 1 if a generated file is
@@ -42,8 +52,12 @@ Commands:
 
 Options:
   root          The project directory. The default is the current directory.
-  --css=PATH    The CSS file, relative to root. The default is
-                priv/static/gleamfc.css."
+  --css=PATH    The CSS file, relative to root. The default is css in
+                [tools.gleamfc] of gleam.toml, or priv/static/gleamfc.css.
+  --target=TARGET
+                The target for gleam build: erlang or javascript. The default
+                is the target of the project.
+On the Erlang target, press Ctrl+C two times to stop."
 
 const default_css = "priv/static/gleamfc.css"
 
@@ -58,11 +72,13 @@ pub fn main() -> Nil {
 @internal
 pub fn execute(arguments: List(String)) -> Bool {
   case parse_arguments(arguments) {
-    Ok(Run(mode:, root:, css:)) -> run(mode, root, css)
-    Ok(Watch(root:, css:)) -> {
-      watch(root, css)
+    Ok(Run(mode:, root:, css:)) -> run(mode, root, css_path(root, css))
+    Ok(Watch(root:, css:, target:)) -> {
+      watch(root, css_path(root, css), target)
       True
     }
+    Ok(Init(root:)) -> report(init(root))
+    Ok(Dev(root:, css:)) -> report(dev(root, css_path(root, css)))
     Ok(LanguageServer) -> {
       language_server.serve()
       True
@@ -78,17 +94,31 @@ pub fn execute(arguments: List(String)) -> Bool {
   }
 }
 
+fn report(result: Result(Nil, String)) -> Bool {
+  case result {
+    Ok(Nil) -> True
+    Error(message) -> {
+      println_error("error: " <> message)
+      False
+    }
+  }
+}
+
 // ARGUMENTS -------------------------------------------------------------------
 
 type Mode {
   Build
   Check
-  Compile
+  /// `target` is the target for `gleam build`. `None` is the target of the
+  /// project.
+  Compile(target: Option(String))
 }
 
 type Command {
-  Run(mode: Mode, root: String, css: String)
-  Watch(root: String, css: String)
+  Run(mode: Mode, root: String, css: Option(String))
+  Watch(root: String, css: Option(String), target: Option(String))
+  Init(root: String)
+  Dev(root: String, css: Option(String))
   LanguageServer
   Help
 }
@@ -98,27 +128,77 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
   use <- bool.guard(list.any(arguments, is_help), Ok(Help))
   let #(options, positional) =
     list.partition(arguments, string.starts_with(_, "--"))
-  use css <- result.try(css_option(options))
+  use Options(css:, target:) <- result.try(list.try_fold(
+    options,
+    Options(css: None, target: None),
+    add_option,
+  ))
+  let takes_target = case positional {
+    ["compile", ..] | ["watch", ..] -> True
+    _ -> False
+  }
+  use <- bool.guard(
+    target != None && !takes_target,
+    Error("--target is only for compile and watch."),
+  )
   case positional {
     [] | ["help"] -> Ok(Help)
     ["build"] -> Ok(Run(Build, ".", css))
     ["build", root] -> Ok(Run(Build, root, css))
     ["check"] -> Ok(Run(Check, ".", css))
     ["check", root] -> Ok(Run(Check, root, css))
-    ["compile"] -> Ok(Run(Compile, ".", css))
-    ["compile", root] -> Ok(Run(Compile, root, css))
+    ["compile"] -> Ok(Run(Compile(target), ".", css))
+    ["compile", root] -> Ok(Run(Compile(target), root, css))
+    ["dev"] -> Ok(Dev(".", css))
+    ["dev", root] -> Ok(Dev(root, css))
+    ["init"] -> Ok(Init("."))
+    ["init", root] -> Ok(Init(root))
     ["lsp"] -> Ok(LanguageServer)
-    ["watch"] -> Ok(Watch(".", css))
-    ["watch", root] -> Ok(Watch(root, css))
+    ["watch"] -> Ok(Watch(".", css, target))
+    ["watch", root] -> Ok(Watch(root, css, target))
     [command, ..] -> Error("Unknown command or extra argument: " <> command)
   }
 }
 
-fn css_option(options: List(String)) -> Result(String, String) {
-  case options {
-    [] -> Ok(default_css)
-    ["--css=" <> path] if path != "" -> Ok(path)
-    [option, ..] -> Error("Unknown option: " <> option)
+type Options {
+  Options(css: Option(String), target: Option(String))
+}
+
+fn add_option(options: Options, option: String) -> Result(Options, String) {
+  case option {
+    "--css=" <> path if path != "" -> Ok(Options(..options, css: Some(path)))
+    "--target=erlang" -> Ok(Options(..options, target: Some("erlang")))
+    "--target=javascript" -> Ok(Options(..options, target: Some("javascript")))
+    _ -> Error("Unknown option: " <> option)
+  }
+}
+
+/// The path of the CSS file from root: the option, the configuration of the
+/// project, or the default.
+fn css_path(root: String, option: Option(String)) -> String {
+  use <- option.lazy_unwrap(option)
+  read_project(root)
+  |> result.replace_error(Nil)
+  |> result.try(fn(read) { project.css(read.0) })
+  |> result.unwrap(default_css)
+}
+
+/// The project in root and the text of its `gleam.toml`.
+fn read_project(root: String) -> Result(#(project.Project, String), String) {
+  use toml <- result.try(
+    simplifile.read(in_root(root, "gleam.toml"))
+    |> result.replace_error(
+      "There is no gleam.toml here. Make a project first with gleam new, and go to its directory.",
+    ),
+  )
+  use project <- result.map(project.parse(toml))
+  #(project, toml)
+}
+
+fn in_root(root: String, path: String) -> String {
+  case root {
+    "." -> path
+    _ -> filepath.join(root, path)
   }
 }
 
@@ -164,7 +244,7 @@ fn run(mode: Mode, root: String, css_path: String) -> Bool {
       let orphans_ok = report_orphans(mode, source_dir, files)
       let gleamfc_ok = !failed && modules_ok && css_ok && orphans_ok
       case mode {
-        Compile if gleamfc_ok -> gleam_build(root, compiled)
+        Compile(target) if gleamfc_ok -> gleam_build(root, target, compiled)
         _ -> gleamfc_ok
       }
     }
@@ -370,8 +450,16 @@ fn write(target: String, content: String, label: String) -> Bool {
 
 /// Runs `gleam build` in root and prints its output. Each location in a
 /// generated module is shown at its place in the component file.
-fn gleam_build(root: String, compiled: List(Compiled)) -> Bool {
-  let #(status, output) = run_capture("gleam", ["build"], root)
+fn gleam_build(
+  root: String,
+  target: Option(String),
+  compiled: List(Compiled),
+) -> Bool {
+  let arguments = case target {
+    Some(target) -> ["build", "--target", target]
+    None -> ["build"]
+  }
+  let #(status, output) = run_capture("gleam", arguments, root)
   let modules =
     compiled
     |> list.filter(fn(c) { string.contains(output, c.generated_path) })
@@ -394,30 +482,47 @@ const waiting = "gleamfc: waiting for changes."
 
 /// Compiles, then compiles again each time a file in root/src changes. The
 /// files are compared by content, so a change in the same second is found.
-fn watch(root: String, css_path: String) -> Nil {
-  println("gleamfc: watching " <> source_dir(root) <> ". Press Ctrl+C to stop.")
-  let _ = run(Compile, root, css_path)
-  println(waiting)
-  watch_loop(root, css_path, snapshot(root))
+fn watch(root: String, css_path: String, target: Option(String)) -> Nil {
+  println("gleamfc: watching " <> source_dir(root) <> ". " <> how_to_stop())
+  watch_loop(root, css_path, target, None, UntilStopped)
 }
 
+type Watching {
+  UntilStopped
+  /// Until the first run with no error.
+  UntilCorrect
+}
+
+/// `previous` has the files of the last run. It is `None` before the first
+/// one.
 fn watch_loop(
   root: String,
   css_path: String,
-  previous: List(#(String, String)),
+  target: Option(String),
+  previous: Option(List(#(String, String))),
+  watching: Watching,
 ) -> Nil {
-  sleep(poll_interval)
-  let current = snapshot(root)
-  case current == previous {
-    True -> watch_loop(root, css_path, previous)
-    False -> {
-      println("\ngleamfc: a file changed. Compiling again.")
-      let _ = run(Compile, root, css_path)
-      println(waiting)
-      // Take the snapshot after the run, so the files that gleamfc wrote do
-      // not start one more run.
-      watch_loop(root, css_path, snapshot(root))
+  case previous {
+    Some(files) -> {
+      sleep(poll_interval)
+      case snapshot(root) == files {
+        True -> watch_loop(root, css_path, target, previous, watching)
+        False -> {
+          println("\ngleamfc: a file changed. Compiling again.")
+          watch_loop(root, css_path, target, None, watching)
+        }
+      }
     }
+    None ->
+      case run(Compile(target), root, css_path), watching {
+        True, UntilCorrect -> Nil
+        _, _ -> {
+          println(waiting)
+          // Take the snapshot after the run, so the files that gleamfc wrote
+          // do not start one more run.
+          watch_loop(root, css_path, target, Some(snapshot(root)), watching)
+        }
+      }
   }
 }
 
@@ -427,6 +532,195 @@ fn snapshot(root: String) -> List(#(String, String)) {
   |> result.unwrap([])
   |> list.sort(string.compare)
   |> list.map(fn(path) { #(path, simplifile.read(path) |> result.unwrap("")) })
+}
+
+// DEV -------------------------------------------------------------------------
+
+/// The time between two looks at the log of the server, in milliseconds.
+const log_interval = 100
+
+fn dev(root: String, css_path: String) -> Result(Nil, String) {
+  use #(project, _) <- result.try(read_project(root))
+  use <- bool.guard(
+    !project.has_dependency(project, "lustre_dev_tools"),
+    Error(
+      "dev needs Lustre Dev Tools. Run gleam add --dev lustre_dev_tools, or run gleamfc init.",
+    ),
+  )
+  use <- bool.guard(
+    is_windows(),
+    Error(
+      "dev does not work on Windows, but it works in WSL. Without WSL, run these commands in two terminals:
+
+  gleam run -m gleamfc -- watch
+  gleam run -m lustre/dev start",
+    ),
+  )
+  println("gleamfc: compiling. " <> how_to_stop())
+  // The server stops if its first build has an error.
+  watch_loop(root, css_path, Some("javascript"), None, UntilCorrect)
+  use log <- result.try(start_server(root, css_path))
+  println(
+    "gleamfc: starting the server. The first start compiles and downloads packages, so it takes more time.",
+  )
+  follow_server(root, log, 0, False)
+}
+
+/// Starts the server and gives the path of its log.
+fn start_server(root: String, css_path: String) -> Result(String, String) {
+  let directory = scratch_dir(root)
+  let file = filepath.join(directory, _)
+  let program = file("bin/gleam")
+  let log = file("server.log")
+  let written = {
+    use _ <- result.try(simplifile.create_directory_all(file("bin")))
+    use _ <- result.try(
+      simplifile.delete_all([file("server.stopped"), file("server.last")]),
+    )
+    use _ <- result.try(simplifile.write(log, ""))
+    use _ <- result.try(simplifile.write(file("server.sh"), dev.server_script))
+    use _ <- result.try(simplifile.write(program, dev.build_program(css_path)))
+    simplifile.set_permissions_octal(program, 0o755)
+  }
+  use _ <- result.map(
+    result.map_error(written, fn(error) {
+      "Cannot write in "
+      <> directory
+      <> ": "
+      <> simplifile.describe_error(error)
+    }),
+  )
+  start_program("sh", ["build/gleamfc/server.sh"], root)
+  log
+}
+
+/// Shows the new text in the log until the server stops. `shown` is the number
+/// of bytes that the user saw.
+fn follow_server(
+  root: String,
+  log: String,
+  shown: Int,
+  is_running: Bool,
+) -> Result(Nil, String) {
+  sleep(log_interval)
+  // Look for the end first, so the text before it is in the log.
+  let is_stopped =
+    simplifile.is_file(filepath.join(scratch_dir(root), "server.stopped"))
+    == Ok(True)
+  let size =
+    simplifile.file_info(log)
+    |> result.map(fn(info) { info.size })
+    |> result.unwrap(shown)
+  use <- bool.lazy_guard(size == shown && !is_stopped, fn() {
+    follow_server(root, log, shown, is_running)
+  })
+  let new = read_from(log, shown)
+  case new {
+    // The server is in the middle of a character.
+    Error(Nil) if !is_stopped -> follow_server(root, log, shown, is_running)
+    _ -> {
+      let #(new, size) = result.unwrap(new, #("", 0))
+      let text = case is_running {
+        True -> Some(new)
+        False -> dev.after_start(new)
+      }
+      case is_stopped, text {
+        True, _ -> {
+          let message = dev.stop_message(new)
+          case dev.is_known_stop(new) {
+            True -> Nil
+            False -> print_error(option.unwrap(text, new))
+          }
+          Error(message)
+        }
+        False, Some(text) -> {
+          print(text)
+          follow_server(root, log, shown + size, True)
+        }
+        False, None -> follow_server(root, log, shown, False)
+      }
+    }
+  }
+}
+
+/// The text of a file after a number of bytes, and its size in bytes.
+fn read_from(path: String, start: Int) -> Result(#(String, Int), Nil) {
+  use bits <- result.try(
+    simplifile.read_bits(path) |> result.replace_error(Nil),
+  )
+  let size = bit_array.byte_size(bits) - start
+  use new <- result.try(bit_array.slice(bits, start, size))
+  use text <- result.map(bit_array.to_string(new))
+  #(text, size)
+}
+
+// INIT ------------------------------------------------------------------------
+
+/// Prepares a project from `gleam new`. It writes only files that are missing
+/// and the main module of a new project.
+fn init(root: String) -> Result(Nil, String) {
+  use #(project, toml) <- result.try(read_project(root))
+  let main = in_root(root, "src/" <> project.name <> ".gleam")
+  let source = simplifile.read(main)
+  let is_new = case source {
+    Ok(source) -> project.is_new_main(project, source)
+    Error(_) -> True
+  }
+  let is_ours = source == Ok(project.main_module(project))
+  use Nil <- result.try(update(
+    in_root(root, "gleam.toml"),
+    project.configure(project, toml, is_new),
+  ))
+  let component = in_root(root, "src/" <> project.name <> "/app.gleamfc")
+  use Nil <- result.try(case is_new, simplifile.is_file(component) {
+    True, Ok(True) | False, _ -> Ok(Nil)
+    True, _ -> update(component, project.app_component)
+  })
+  use Nil <- result.try(case is_new, is_ours {
+    True, _ -> update(main, project.main_module(project))
+    False, True -> Ok(Nil)
+    False, False -> {
+      println("  Kept " <> main <> ", because it has your code")
+      Ok(Nil)
+    }
+  })
+  use #(project, _) <- result.try(read_project(root))
+  use <- bool.guard(
+    !run(Compile(None), root, css_path(root, None)),
+    Error(
+      "The project does not compile. Correct the error above, and run init again. If the error is the rate limit of Hex, wait one minute first.",
+    ),
+  )
+  case project.links_css(project) {
+    True -> Nil
+    False ->
+      println(
+        "
+Your gleam.toml has [tools.lustre.html] already. Add this style sheet to it:
+
+  stylesheets = [{ href = \"/gleamfc.css\" }]",
+      )
+  }
+  println(
+    "
+The project is ready. Start it:
+
+  gleam run -m gleamfc -- dev
+
+Then open http://localhost:1234 and change a .gleamfc file in src.",
+  )
+  Ok(Nil)
+}
+
+/// Writes a file if its content is different.
+fn update(path: String, content: String) -> Result(Nil, String) {
+  use <- bool.guard(simplifile.read(path) == Ok(content), Ok(Nil))
+  let _ = simplifile.create_directory_all(filepath.directory_name(path))
+  println("  Writing " <> path)
+  simplifile.write(path, content)
+  |> result.map_error(fn(error) {
+    path <> ": " <> simplifile.describe_error(error)
+  })
 }
 
 // FORMAT ----------------------------------------------------------------------
@@ -481,9 +775,29 @@ fn run_capture(
   directory: String,
 ) -> #(Int, String)
 
+/// Starts a program in a directory and does not wait for it. The standard
+/// input of the program closes when gleamfc stops. Its output is not shown.
+@external(erlang, "gleamfc_ffi", "start_program")
+@external(javascript, "./gleamfc_ffi.mjs", "start_program")
+fn start_program(
+  executable: String,
+  arguments: List(String),
+  directory: String,
+) -> Nil
+
+@external(erlang, "gleamfc_ffi", "is_windows")
+@external(javascript, "./gleamfc_ffi.mjs", "is_windows")
+fn is_windows() -> Bool
+
 @external(erlang, "gleamfc_ffi", "sleep")
 @external(javascript, "./gleamfc_ffi.mjs", "sleep")
 fn sleep(milliseconds: Int) -> Nil
+
+/// Erlang opens a menu after the first Ctrl+C.
+@external(javascript, "./gleamfc_ffi.mjs", "how_to_stop")
+fn how_to_stop() -> String {
+  "Press Ctrl+C two times to stop."
+}
 
 fn println(text: String) -> Nil {
   print(text <> "\n")
