@@ -26,6 +26,7 @@ import gleamfc/language_server/json_value.{
 import gleamfc/language_server/positions.{
   type Position, type Positions, type Range, Position, Range,
 }
+import gleamfc/sourcemap
 import simplifile
 
 /// A thing to do after a message.
@@ -703,7 +704,8 @@ fn diagnosed(state: State, message: JsonValue) -> #(State, List(Action)) {
         Error(Nil) ->
           case component_of(state, module) {
             Ok(#(file, positions)) -> {
-              let items = list.map(items, gleam_diagnostic(positions, _))
+              let items =
+                list.map(items, gleam_diagnostic(positions, _)) |> list.unique
               #(state, [ToEditor(diagnostics(file, items))])
             }
             Error(Nil) -> #(state, [])
@@ -726,6 +728,7 @@ fn report(file: String, document: Document) -> JsonValue {
     Some(error), _ -> [gleamfc_diagnostic(document.source, error, 1)]
     None, Some(positions) ->
       list.map(document.gleam_diagnostics, gleam_diagnostic(positions, _))
+      |> list.unique
       |> list.append(
         list.map(document.warnings, gleamfc_diagnostic(document.source, _, 2)),
       )
@@ -756,18 +759,24 @@ fn gleamfc_diagnostic(
 }
 
 fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {
-  let range = {
-    use range <- result.try(json_value.get(item, ["range"]))
-    use range <- result.try(to_range(range))
-    positions.source_range(positions, range)
+  let range =
+    json_value.get(item, ["range"])
+    |> result.try(to_range)
+  let place = result.try(range, positions.source_range(positions, _))
+  let condition = case place {
+    Ok(_) -> Error(Nil)
+    Error(Nil) -> result.try(range, positions.condition_range(positions, _))
   }
   let item = json_value.delete(item, "relatedInformation")
-  case range {
-    Ok(range) -> json_value.set(item, "range", from_range(range))
-    Error(Nil) -> {
+  let message = json_value.get_string(item, ["message"]) |> result.unwrap("")
+  case place, condition {
+    Ok(range), _ -> json_value.set(item, "range", from_range(range))
+    _, Ok(range) ->
+      item
+      |> json_value.set("range", from_range(range))
+      |> json_value.set("message", String(sourcemap.swap_types(message)))
+    Error(Nil), Error(Nil) -> {
       let start = Position(0, 0)
-      let message =
-        json_value.get_string(item, ["message"]) |> result.unwrap("")
       item
       |> json_value.set("range", from_range(Range(start, start)))
       |> json_value.set(

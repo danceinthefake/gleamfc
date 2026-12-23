@@ -89,8 +89,9 @@ pub fn view(model model: Model) {
         [
           gleamfc_keyed.fragment(
             gleamfc_list.map(state.clicker_names(model), fn(name) {
+              let gleamfc_key: String = name
               #(
-                name,
+                gleamfc_key,
                 gleamfc_element.element(
                   "li",
                   [gleamfc_attribute.class("gleamfc-shared-counter")],

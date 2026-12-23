@@ -335,7 +335,7 @@ The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character refe
 | `{#each xs as x}A{/each}` | `element.fragment(list.map(xs, fn(x) { A }))` |
 | `{#each xs as x, i}A{/each}` | `element.fragment(list.index_map(xs, fn(x, i) { A }))` |
 | `{#each xs as x}A{:else}B{/each}` | `case list.map(xs, fn(x) { A }) { [] -> B items -> element.fragment(items) }` |
-| `{#each xs as x (k)}A{/each}` | `keyed.fragment(list.map(xs, fn(x) { #(k, A) }))` |
+| `{#each xs as x (k)}A{/each}` | `keyed.fragment(list.map(xs, fn(x) { let key: String = k #(key, A) }))` |
 | `{#case v}{:is P}A{/case}` | `case v { P -> A }` |
 
 Rules:
@@ -551,6 +551,11 @@ A source map (a table from positions in one file to positions in another) does t
 The map also has the positions of the defaults in `args` and of the argument names of a component call. Thus, an error for a wrong attribute or slot name shows that name.
 
 Gleam sometimes marks a range that starts in generated code. The location then goes to the first code in that range that comes from the component file. If the range has no such code, the map has no source position. The output then keeps the generated location and adds the path of the component file.
+
+Two messages need more than a new location:
+
+1. If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`.
+2. If the key of an `{#each}` is not a `String`, the first message is at the key. Gleam then adds a second message about the generated list. It goes away when the key is correct.
 
 <a id="spec-contracts"></a>
 ## Contracts

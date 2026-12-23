@@ -1,0 +1,23 @@
+<!-- The colors and the page. All components use these names. -->
+<style global>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f3f5f2, #151a17);
+  --card: light-dark(#ffffff, #1f2622);
+  --text: light-dark(#1d2620, #e6ede8);
+  --quiet: light-dark(#52605a, #a5b3ab);
+  --line: light-dark(#7a8a82, #75857c);
+  --accent: light-dark(#176b43, #7bd6a4);
+  --on-accent: light-dark(#ffffff, #10261a);
+  --danger: light-dark(#a3261d, #ffaaa1);
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+</style>

@@ -176,8 +176,9 @@ pub fn view(
           [
             case
               list.map(shown, fn(item) {
+                let gleamfc_key: String = int.to_string(item.id)
                 #(
-                  int.to_string(item.id),
+                  gleamfc_key,
                   gleamfc_element.element(
                     "tr",
                     [gleamfc_attribute.class("gleamfc-tracker-page-issues")],

@@ -1,0 +1,33 @@
+<!-- A button with a text, or with an icon that has a label. -->
+<script args='label: String, on_press: msg, kind: String = "plain", icon: String = "", is_disabled: Bool = False'>
+import habits/ui/icon
+</script>
+
+{#if icon == ""}
+  <button type="button" class={kind} disabled={is_disabled} on:click={on_press}>{label}</button>
+{:else}
+  <button type="button" class="icon {kind}" aria-label={label} title={label} disabled={is_disabled} on:click={on_press}>
+    <icon.view name={icon} />
+  </button>
+{/if}
+
+<style>
+button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover { border-color: var(--accent); }
+  &:disabled { opacity: 0.4; cursor: default; }
+}
+
+.icon { padding: 0; }
+.main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.danger { color: var(--danger); }
+</style>

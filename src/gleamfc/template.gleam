@@ -855,11 +855,32 @@ fn event_attribute(
     && list.all(modifiers, fn(modifier) {
       modifier == PreventDefault || modifier == StopPropagation
     })
-  case handler, is_complete {
-    None, False -> Error(no_handler(cur))
-    _, _ -> Ok(Event(name, modifiers, handler))
+  let is_function = case handler {
+    Some(code) ->
+      list.contains(message_events, name)
+      && { string.starts_with(code, "fn(") || string.starts_with(code, "fn (") }
+    None -> False
+  }
+  case handler, is_complete, is_function {
+    None, False, _ -> Error(no_handler(cur))
+    _, _, True ->
+      Error(cursor.error(
+        cur,
+        "on:"
+          <> name
+          <> " takes a message, not a function. Write the message only, for example on:"
+          <> name
+          <> "={Clicked}.",
+      ))
+    _, _, False -> Ok(Event(name, modifiers, handler))
   }
 }
+
+/// The events that send a message with no data from the browser.
+const message_events = [
+  "click", "dblclick", "mousedown", "mouseup", "mouseenter", "mouseleave",
+  "mouseover", "mouseout", "focus", "blur",
+]
 
 fn modifier(word: String) -> Result(Modifier, Nil) {
   case word {
@@ -1000,7 +1021,10 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     True, True, _ ->
       Error(cursor.error(
         cur,
-        "Unknown block. Use {#if}, {#each}, {#case}, or {#slot}.",
+        correct_tag(word)
+          |> result.unwrap(
+            "Unknown block. Use {#if}, {#each}, {#case}, or {#slot}.",
+          ),
       ))
     True, False, _ if at_word == "render" -> {
       use #(code, rest) <- result.map(tagged_expression(cur, "{@render"))
@@ -1009,13 +1033,57 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     True, False, _ ->
       Error(cursor.error(
         cur,
-        "Unknown tag. Use {@render element} or {@let name = value}.",
+        correct_tag(at_word)
+          |> result.unwrap(
+            "Unknown tag. Use {@render element} or {@let name = value}.",
+          ),
       ))
     False, _, _ -> {
       use Nil <- result.try(check_text(cur, context))
-      use #(code, rest) <- result.map(expression(cur))
-      #(Expression(code), rest)
+      use #(code, rest) <- result.try(expression(cur))
+      case plain_tag(code) {
+        Ok(message) -> Error(cursor.error(cur, message))
+        Error(Nil) -> Ok(#(Expression(code), rest))
+      }
     }
+  }
+}
+
+/// The message for a tag that has a wrong sign or no sign, for example
+/// `{#else}`. `word` is the first word in the tag.
+fn correct_tag(word: String) -> Result(String, Nil) {
+  let tag = case word {
+    "if" -> Ok("{#if condition}")
+    "each" -> Ok("{#each items as item}")
+    "case" -> Ok("{#case value}")
+    "slot" -> Ok("{#slot name}")
+    "else" -> Ok("{:else} or {:else if condition}")
+    "elseif" | "elif" -> Ok("{:else if condition}")
+    "is" -> Ok("{:is pattern}")
+    "render" -> Ok("{@render element}")
+    "let" -> Ok("{@let name = value}")
+    _ -> Error(Nil)
+  }
+  use tag <- result.map(tag)
+  "Write " <> tag <> "."
+}
+
+/// Finds a tag with no sign, for example `{else}` or `{each items as item}`.
+/// `if` and `else` are not names in Gleam. The other words can be names, but
+/// no Gleam expression has two names with only a space between them.
+fn plain_tag(code: String) -> Result(String, Nil) {
+  let #(word, rest) = string.split_once(code, " ") |> result.unwrap(#(code, ""))
+  let has_name =
+    string.first(string.trim_start(rest))
+    |> result.map(fn(char) {
+      char == "_" || text.is_name(string.lowercase(char))
+    })
+    |> result.unwrap(False)
+  case word {
+    "if" | "else" -> correct_tag(word)
+    "case" | "let" -> Error(Nil)
+    _ if has_name -> correct_tag(word)
+    _ -> Error(Nil)
   }
 }
 

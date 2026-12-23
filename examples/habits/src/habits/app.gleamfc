@@ -1,0 +1,172 @@
+<script args="model: Model">
+import gleam/dynamic/decode
+import gleam/int
+import gleam/list
+import gleam/option.{None, Some}
+import habits/browser
+import habits/habit
+import habits/state.{
+  type Model, AddPressed, DraftTyped, EditPressed, HelpToggled, NotReadable, NotSaved,
+  UndoPressed, WeekPressed,
+}
+import habits/ui/button
+import habits/ui/edit_row
+import habits/ui/week
+
+fn days_text(count: Int) -> String {
+  case count {
+    1 -> "1 day"
+    _ -> int.to_string(count) <> " days"
+  }
+}
+</script>
+
+{@let days = state.days(model)}
+{@let last = list.length(model.habits) - 1}
+{@let done = list.count(model.habits, habit.is_done(_, model.today))}
+<main>
+  <header>
+    <div>
+      <h1>Habits</h1>
+      <p class="quiet">
+        {browser.long_name(model.today)}
+        {#if last >= 0}
+          &middot; <span class="progress">{int.to_string(done)} of {int.to_string(last + 1)} done</span>
+        {/if}
+      </p>
+    </div>
+    {#if last >= 0 || model.is_editing}
+      <button.view label={case model.is_editing { True -> "Done" False -> "Edit" }} on_press={EditPressed} />
+    {/if}
+  </header>
+
+  {#case model.problem}
+    {:is Some(NotSaved)}
+      <p class="problem" role="alert">The browser does not save the habits. They are gone when you close the page.</p>
+    {:is Some(NotReadable)}
+      <p class="problem" role="alert">The app cannot read the saved habits. A copy of them stays in the browser.</p>
+    {:is None}
+  {/case}
+
+  {#if !model.is_editing && last >= 0}
+    <nav aria-label="Weeks">
+      <button.view label="Previous week" icon="left" on_press={WeekPressed(1)} />
+      <p aria-live="polite">
+        {#if model.weeks_back == 0}
+          Last 7 days
+        {:else}
+          {days_text(model.weeks_back * 7)} ago
+        {/if}
+      </p>
+      <button.view label="Next week" icon="right" is_disabled={model.weeks_back == 0} on_press={WeekPressed(-1)} />
+    </nav>
+  {/if}
+
+  <ol>
+    {#each model.habits as item, index (int.to_string(item.id))}
+      <li>
+        {#if model.is_editing}
+          <edit_row.view
+            habit={item}
+            is_first={index == 0}
+            is_last={index == last}
+            is_dragged={model.dragged == Some(item.id)}
+          />
+        {:else}
+          {@let streak = habit.streak(item, model.today)}
+          <h2>{item.name}</h2>
+          <p class="quiet">{#if streak > 0}{days_text(streak)} in a row{:else}Not started{/if}</p>
+          <week.view habit={item} days={days} today={model.today} />
+        {/if}
+      </li>
+    {:else}
+      <li class="empty">Add your first habit, for example “Read 10 pages”.</li>
+    {/each}
+  </ol>
+
+  <div role="status">
+    {#case model.removed}
+      {:is Some(#(name, _))}
+        <div class="undo">
+          <span>“{name}” is removed.</span>
+          <button.view label="Undo" on_press={UndoPressed} />
+        </div>
+      {:is None}
+    {/case}
+  </div>
+
+  <form on:submit={fn(_) { AddPressed }}>
+    <label for="new-habit">New habit</label>
+    <input id="new-habit" autocomplete="off" maxlength="60" value={model.draft} on:input={DraftTyped} />
+    <button>Add</button>
+  </form>
+
+  <details
+    open={model.has_help}
+    on:toggle={decode.at(["target", "open"], decode.bool) |> decode.map(HelpToggled)}
+  >
+    <summary>Keyboard shortcuts</summary>
+    <dl>
+      {#each [
+        #("1 to 9", "Change today for the habit with this number"),
+        #("n", "Write a new habit"),
+        #("e", "Start or stop the edit mode"),
+        #("u", "Undo the last remove"),
+        #("← →", "Show other weeks"),
+        #("?", "Show or hide this list"),
+      ] as #(key, text)}
+        <dt><kbd>{key}</kbd></dt>
+        <dd>{text}</dd>
+      {/each}
+    </dl>
+  </details>
+</main>
+
+<style>
+main { box-sizing: border-box; max-width: 560px; margin: 0 auto; padding: 24px 16px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+h1 { margin: 0; font-size: 28px; line-height: 36px; }
+h2 { margin: 0; font-size: 18px; line-height: 24px; overflow-wrap: anywhere; }
+p { margin: 0; }
+.quiet { color: var(--quiet); }
+.problem { margin-top: 16px; color: var(--danger); }
+
+nav { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
+
+ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 16px 0; padding: 0; list-style: none; }
+
+li {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--card);
+
+  .quiet { margin-bottom: 12px; font-size: 14px; }
+}
+
+.empty { color: var(--quiet); text-align: center; }
+
+.undo { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+
+form { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
+label { grid-column: 1 / -1; }
+
+form input, form button {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+
+form button { padding: 0 24px; border-color: var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; }
+
+details { margin-top: 24px; }
+summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
+dd { margin: 0; }
+kbd { padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+</style>

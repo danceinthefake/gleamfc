@@ -303,7 +303,7 @@ pub fn keyed_each_generates_a_keyed_fragment_test() {
   )
   assert string.contains(
     output.module,
-    "gleamfc_keyed.fragment(gleamfc_list.map(todos, fn(todo) {\n#(todo.id, ",
+    "gleamfc_keyed.fragment(gleamfc_list.map(todos, fn(todo) {\nlet gleamfc_key: String = todo.id\n#(gleamfc_key, ",
   )
 }
 
@@ -1592,4 +1592,94 @@ pub fn keyframes_with_no_animation_have_a_warning_test() {
   assert warnings("@keyframes :global(a) {}") == []
   assert warnings("@keyframes a {} p { &:hover { animation: a; } }") == []
   assert warnings("@keyframes a {} :global(p) { animation: 1s a; }") == []
+}
+
+// MESSAGES --------------------------------------------------------------------
+
+/// The output of Gleam for a component, with the positions of the component.
+fn rewritten(source: String, output: fn(String) -> String) -> String {
+  let #(module, map) = map_for(source)
+  sourcemap.rewrite(output(module), [
+    sourcemap.Module(
+      generated_path: "src/hello.gleam",
+      source_path: "src/hello.gleamfc",
+      source:,
+      map:,
+    ),
+  ])
+}
+
+pub fn a_tag_with_a_wrong_sign_has_a_hint_test() {
+  assert module_of("{else}") == "Write {:else} or {:else if condition}."
+  assert module_of("{else if a}") == "Write {:else} or {:else if condition}."
+  assert module_of("{#else}") == "Write {:else} or {:else if condition}."
+  assert module_of("{if a}b{/if}") == "Write {#if condition}."
+  assert module_of("{@each a as b}") == "Write {#each items as item}."
+  assert module_of("{each a as b}") == "Write {#each items as item}."
+  assert module_of("{is Some(a)}") == "Write {:is pattern}."
+  assert module_of("{render children}") == "Write {@render element}."
+  // The words can also be names.
+  list.each(["each", "is <> a", "render(a)", "slot.name", "end"], fn(code) {
+    assert string.contains(module_of("<p>{" <> code <> "}</p>"), code)
+  })
+}
+
+pub fn a_function_for_an_event_with_a_message_is_an_error_test() {
+  assert string.starts_with(
+    module_of("<b on:click={fn() { Clicked }} />"),
+    "on:click takes a message, not a function.",
+  )
+  assert string.contains(module_of("<b on:click={fnord(1)} />"), "fnord(1)")
+  assert string.contains(module_of("<b on:input={fn(a) { A(a) }} />"), "fn(a)")
+}
+
+pub fn a_condition_that_is_not_a_bool_has_one_message_test() {
+  let source =
+    "<script args=\"a: Int, b: Bool\"></script>\n{#if b}{case b { _ -> \"{\" }}{:else if a + 1}<i />{/if}"
+  let message = fn(module, part) {
+    let #(line, column) = last_position(module, part)
+    let number = string.inspect(line)
+    "error: Type mismatch\n  ┌─ src/hello.gleam:"
+    <> number
+    <> ":"
+    <> string.inspect(column)
+    <> "\n  │\n"
+    <> number
+    <> " │ x\n  │ ^^^^\n\nExpected type:\n\n    Int\n\nFound type:\n\n    Bool\n"
+  }
+  let output =
+    rewritten(source, fn(module) {
+      // The second `case` is in the branch of the first `False`.
+      let assert Ok(#(_, inner)) = string.split_once(module, "case a + 1")
+      let start =
+        string.length(module) - string.length(inner)
+        |> string.slice(module, 0, _)
+      let blank = string.replace(start, "True ->", "____ __")
+      let module = blank <> inner
+      message(module, "True ->") <> "\n" <> message(module, "False ->")
+    })
+  assert output
+    == "error: Type mismatch\n  ┌─ src/hello.gleamfc:2:39\n  │\n2 │ {#if b}{case b { _ -> \"{\" }}{:else if a + 1}<i />{/if}\n  │                                       ^^^^^\n\nFound type:\n\n    Int\n\nExpected type:\n\n    Bool\n"
+}
+
+pub fn a_message_about_more_than_one_line_points_to_the_first_code_test() {
+  let source =
+    "<script args=\"a: Option(Int)\"></script>\n<p>{#case a}{:is Some(_)}x{/case}</p>"
+  let output = fn(module) {
+    let #(line, column) = last_position(module, "case a")
+    let first = string.inspect(line)
+    "error: Inexhaustive patterns\n   ┌─ src/hello.gleam:"
+    <> first
+    <> ":"
+    <> string.inspect(column)
+    <> "\n   │  \n"
+    <> first
+    <> " │ ╭ case a {\n"
+    <> string.inspect(line + 1)
+    <> " │ │ Some(_) -> x\n   · │\n"
+    <> string.inspect(line + 2)
+    <> " │ │ }\n   │ ╰─^ Label\n\nText\n"
+  }
+  assert rewritten(source, output)
+    == "error: Inexhaustive patterns\n   ┌─ src/hello.gleamfc:2:11\n   │\n 2 │ <p>{#case a}{:is Some(_)}x{/case}</p>\n   │           ^ Label\n\nText\n"
 }

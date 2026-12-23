@@ -30,6 +30,14 @@ for (const target of ["javascript", "erlang"]) {
       assert.match(error.message, /Type mismatch/);
       assert.equal(textOf(wrong, error.range), "model.count");
 
+      // Gleam reports a wrong condition at the generated `True` and `False`.
+      const condition = edit("{#if model.count + 1}a{/if}");
+      client.change(file, condition);
+      const messages = await client.waitFor(file, (items) => /Bool/.test(items[0]?.message));
+      assert.equal(messages.length, 1);
+      assert.match(messages[0].message, /Found type:\s+Int\s+Expected type:\s+Bool/);
+      assert.equal(textOf(condition, messages[0].range), "model.count + 1");
+
       // An error of gleamfc, and then the correct file.
       const nested = edit("<div></div>");
       client.change(file, nested);

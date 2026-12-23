@@ -205,6 +205,19 @@ pub fn source_range(positions: Positions, range: Range) -> Result(Range, Nil) {
   }
 }
 
+/// The range of the condition of an `{#if}`, for the range of a pattern that
+/// gleamfc generated for it. See `sourcemap.condition`.
+pub fn condition_range(
+  positions: Positions,
+  range: Range,
+) -> Result(Range, Nil) {
+  use #(from, to) <- result.map(sourcemap.condition(
+    positions.map,
+    place(positions, range.start),
+  ))
+  between(positions, from, to)
+}
+
 fn place(positions: Positions, at: Position) -> #(Int, Int) {
   let line = at.line + 1
   #(line, to_column(line_text(positions.generated_lines, line), at.character))

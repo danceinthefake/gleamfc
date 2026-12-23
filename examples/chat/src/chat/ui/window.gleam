@@ -114,8 +114,9 @@ pub fn view(model model: Model) {
                   ),
                   gleamfc_keyed.fragment(
                     list.index_map(view.people, fn(person, index) {
+                      let gleamfc_key: String = person
                       #(
-                        person,
+                        gleamfc_key,
                         gleamfc_element.fragment([
                           case index > 0 {
                             True ->
@@ -152,10 +153,8 @@ pub fn view(model model: Model) {
             [
               case
                 list.map(view.messages, fn(message) {
-                  #(
-                    int.to_string(message.id),
-                    entry.view(message: message, name: name),
-                  )
+                  let gleamfc_key: String = int.to_string(message.id)
+                  #(gleamfc_key, entry.view(message: message, name: name))
                 })
               {
                 [] ->

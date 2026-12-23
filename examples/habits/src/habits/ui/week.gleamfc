@@ -1,0 +1,53 @@
+<!-- The seven day buttons of one habit. -->
+<script args="habit: Habit, days: List(Int), today: Int">
+import gleam/int
+import habits/browser
+import habits/habit.{type Habit}
+import habits/state.{DayPressed}
+import habits/ui/icon
+</script>
+
+<div class="week" role="group" aria-label="Days of {habit.name}">
+  {#each days as day (int.to_string(day))}
+    {@let is_done = habit.is_done(habit, day)}
+    <button
+      type="button"
+      class:done={is_done}
+      class:today={day == today}
+      aria-label={browser.long_name(day)}
+      aria-pressed={case is_done { True -> "true" False -> "false" }}
+      on:click={DayPressed(habit.id, day)}
+    >
+      <span>{browser.weekday(day)}</span>
+      {#if is_done}<icon.view name="check" />{:else}<b>{int.to_string(browser.day_of_month(day))}</b>{/if}
+    </button>
+  {/each}
+</div>
+
+<style>
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+
+button {
+  display: grid;
+  grid-template-rows: 16px 24px;
+  align-content: center;
+  min-width: 0;
+  min-height: 56px;
+  padding: 4px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+
+  &:hover { border-color: var(--accent); }
+  &.today { border-width: 2px; border-color: var(--text); }
+  &.done { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  &.done.today { outline: 2px solid var(--text); outline-offset: 1px; }
+}
+
+span { font-size: 12px; line-height: 16px; }
+b { font-weight: 600; }
+</style>

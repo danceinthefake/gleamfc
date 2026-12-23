@@ -36,6 +36,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8g. Optional arguments | `kind: String = "plain"` in `args` gives a default, and a component call can omit the argument. See [Optional arguments](spec.md#spec-template-optional). | Done |
 | 8h. A server component app | `examples/chat`: a chat for more than one person, with one Erlang package. The work on it found that gleamfc removed spaces between words. See [Text and expressions](spec.md#spec-template-text). | Done |
 | 8i. A search with random components | The program in `fuzz/` writes random components, and Chromium compares each one with plain HTML and with the original CSS. The problems that it found are fixed. See [Contracts](spec.md#spec-contracts). | Done |
+| 8j. A habit tracker | `examples/habits`: an app that a person can use each day. It needed no change of the compiler. Typical mistakes of a new user showed messages that pointed to generated code, and they now point to the component file. See [Error mapping](spec.md#spec-errors). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

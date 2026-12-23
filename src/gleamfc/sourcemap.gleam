@@ -702,12 +702,15 @@ pub type Module {
 }
 
 /// Rewrites the output of `gleam build`. Each location in a generated module
-/// becomes the location in its component file, and the code line below it
-/// shows the line of the component file.
+/// becomes the location in its component file, and the code below it shows
+/// the line of the component file.
 pub fn rewrite(output: String, modules: List(Module)) -> String {
   output
   |> string.split("\n")
   |> rewrite_lines(modules, [])
+  |> split_messages([])
+  |> unique_messages([])
+  |> list.flatten
   |> string.join("\n")
 }
 
@@ -721,15 +724,21 @@ fn rewrite_lines(
     [line, ..rest] ->
       case location(line, modules) {
         Error(Nil) -> rewrite_lines(rest, modules, [line, ..out])
-        Ok(#(prefix, module, generated_line, generated_column)) ->
-          case
-            lookup_range(
-              module.map,
-              generated_line,
-              generated_column,
-              caret_count(rest),
+        Ok(#(prefix, module, generated_line, generated_column)) -> {
+          let start = #(generated_line, generated_column)
+          let snippet = read_snippet(rest, start)
+          let end =
+            result.map(snippet, fn(snippet) { snippet.end })
+            |> result.unwrap(start)
+          let found = {
+            use <- result.lazy_or(
+              lookup_range(module.map, start, end)
+              |> result.map(fn(place) { #(place, rest) }),
             )
-          {
+            use #(from, to) <- result.map(condition(module.map, start))
+            #(first_line([from, to], from), swap_first_message(rest))
+          }
+          case found {
             Error(Nil) ->
               rewrite_lines(rest, modules, [
                 line
@@ -738,7 +747,8 @@ fn rewrite_lines(
                   <> ")",
                 ..out
               ])
-            Ok(#(source_line, source_column, carets)) -> {
+            Ok(#(place, rest)) -> {
+              let #(source_line, source_column, _) = place
               // The gutter must be wide enough for the larger line number.
               let width =
                 int.max(
@@ -753,55 +763,199 @@ fn rewrite_lines(
                 <> int.to_string(source_line)
                 <> ":"
                 <> int.to_string(source_column)
-              let #(snippet, rest) =
-                rewrite_snippet(
-                  rest,
-                  module,
-                  generated_line,
-                  source_line,
-                  source_column,
-                  carets,
-                  width,
+              let #(lines, rest) = case
+                snippet,
+                source_text(module.source, source_line)
+              {
+                Ok(snippet), Ok(text) -> #(
+                  source_snippet(text, place, snippet.label, width),
+                  list.drop(rest, snippet.length),
                 )
+                _, _ -> #([], rest)
+              }
               rewrite_lines(
                 rest,
                 modules,
-                list.append(list.reverse(snippet), [header, ..out]),
+                list.append(list.reverse(lines), [header, ..out]),
               )
             }
           }
+        }
       }
   }
 }
 
-/// Maps a range of `count` columns. Gleam can mark more code than the
-/// expression in the component file, for example a list that gleamfc
-/// generated around it. The result is the source line, the first source
-/// column in the range, and the number of source columns.
+/// Maps a range. Gleam can mark more code than the expression in the
+/// component file, for example a list that gleamfc generated around it. The
+/// result is the source line, the first source column in the range, and the
+/// number of source columns on that line.
 fn lookup_range(
   map: SourceMap,
-  line: Int,
-  column: Int,
-  count: Int,
+  start: #(Int, Int),
+  end: #(Int, Int),
 ) -> Result(#(Int, Int, Int), Nil) {
-  let places =
-    list.repeat(Nil, count)
-    |> list.index_map(fn(_, index) { lookup(map, line, column + index) })
-    |> result.values
-  use #(source_line, first) <- result.map(list.first(places))
-  let last =
-    places
-    |> list.filter(fn(place) { place.0 == source_line })
-    |> list.fold(first, fn(last, place) { int.max(last, place.1) })
-  #(source_line, first, last - first + 1)
+  // A range of more than one line is usually a block. Its first line has the
+  // code that the message is about, for example the value of a `case`.
+  let line_end = case end.0 == start.0 {
+    True -> end
+    False -> #(
+      start.0,
+      nth(map.generated_lines, start.0 - 1)
+        |> result.map(string.length)
+        |> result.unwrap(start.1),
+    )
+  }
+  let places = case start.0 < map.view_line {
+    True ->
+      list.repeat(Nil, line_end.1 - start.1 + 1)
+      |> list.index_map(fn(_, index) { lookup(map, start.0, start.1 + index) })
+      |> result.values
+    False ->
+      case places_between(map, start, line_end) {
+        [] -> places_between(map, start, end)
+        places -> places
+      }
+  }
+  use first <- result.map(list.first(places))
+  first_line(places, first)
 }
 
-/// The number of `^` marks in the snippet after a location. The caret line
-/// is the third line.
-fn caret_count(lines: List(String)) -> Int {
+/// The source positions of the markup code between two places of the
+/// generated module, in the order of the generated module.
+fn places_between(
+  map: SourceMap,
+  start: #(Int, Int),
+  end: #(Int, Int),
+) -> List(#(Int, Int)) {
+  map.markup
+  |> dict.to_list
+  |> list.filter(fn(pair) {
+    compare(pair.0, start) != order.Lt && compare(pair.0, end) != order.Gt
+  })
+  |> list.sort(fn(a, b) { compare(a.0, b.0) })
+  |> list.map(fn(pair) { pair.1 })
+}
+
+fn compare(a: #(Int, Int), b: #(Int, Int)) -> order.Order {
+  order.break_tie(int.compare(a.0, b.0), int.compare(a.1, b.1))
+}
+
+/// The part of the places that is on the line of `first`: the line, the
+/// column of `first`, and the number of columns.
+fn first_line(
+  places: List(#(Int, Int)),
+  first: #(Int, Int),
+) -> #(Int, Int, Int) {
+  let last =
+    places
+    |> list.filter(fn(place) { place.0 == first.0 })
+    |> list.fold(first.1, fn(last, place) { int.max(last, place.1) })
+  #(first.0, first.1, last - first.1 + 1)
+}
+
+/// Finds the condition of an `{#if}` for the `True` or the `False` that
+/// gleamfc generated for it. If a condition is not a `Bool`, Gleam reports
+/// these patterns and not the condition. The result is the source position of
+/// the first and the last character of the condition.
+///
+/// Gleam then expects the type of the condition and finds a `Bool`. Use
+/// `swap_types` to correct the message.
+pub fn condition(
+  map: SourceMap,
+  at: #(Int, Int),
+) -> Result(#(#(Int, Int), #(Int, Int)), Nil) {
+  use line <- result.try(nth(map.generated_lines, at.0 - 1))
+  let code = string.drop_start(line, at.1 - 1)
+  let is_branch =
+    string.starts_with(code, "True ->") || string.starts_with(code, "False ->")
+  use <- guard(!is_branch || lookup(map, at.0, at.1) != Error(Nil), Error(Nil))
+  let places =
+    marks(string.join(map.generated_lines, "\n"), True)
+    |> list.take_while(fn(mark) {
+      compare(#(mark.line, mark.column), at) == order.Lt
+    })
+    |> list.reverse
+    |> before_open_brace(0)
+    |> list.map(fn(mark) { dict.get(map.markup, #(mark.line, mark.column)) })
+    |> list.take_while(result.is_ok)
+    |> result.values
+  use last <- result.try(list.first(places))
+  use first <- result.map(list.last(places))
+  #(first, last)
+}
+
+/// Goes back to the `{` that has no `}` yet. The marks are in reverse order.
+fn before_open_brace(marks: List(Mark), depth: Int) -> List(Mark) {
+  case marks {
+    [] -> []
+    [Mark(char: "}", inside: False, ..), ..rest] ->
+      before_open_brace(rest, depth + 1)
+    [Mark(char: "{", inside: False, ..), ..rest] if depth == 0 -> rest
+    [Mark(char: "{", inside: False, ..), ..rest] ->
+      before_open_brace(rest, depth - 1)
+    [_, ..rest] -> before_open_brace(rest, depth)
+  }
+}
+
+/// Changes the expected type and the found type in a message of Gleam.
+pub fn swap_types(message: String) -> String {
+  string.split(message, "\n")
+  |> list.map(fn(line) {
+    case line {
+      "Expected type:" -> "Found type:"
+      "Found type:" -> "Expected type:"
+      _ -> line
+    }
+  })
+  |> string.join("\n")
+}
+
+/// `swap_types` for the lines before the next message.
+fn swap_first_message(lines: List(String)) -> List(String) {
+  let #(message, others) =
+    list.split_while(lines, fn(line) { !is_message_start(line) })
+  string.join(message, "\n")
+  |> swap_types
+  |> string.split("\n")
+  |> list.append(others)
+}
+
+fn is_message_start(line: String) -> Bool {
+  string.starts_with(line, "error: ") || string.starts_with(line, "warning: ")
+}
+
+/// Splits the output into messages. The first one can be other text.
+fn split_messages(
+  lines: List(String),
+  out: List(List(String)),
+) -> List(List(String)) {
   case lines {
-    [_, _, carets, ..] -> int.max(1, list.length(string.split(carets, "^")) - 1)
-    _ -> 1
+    [] -> list.reverse(out)
+    [first, ..rest] -> {
+      let #(message, rest) =
+        list.split_while(rest, fn(line) { !is_message_start(line) })
+      split_messages(rest, [[first, ..message], ..out])
+    }
+  }
+}
+
+/// Removes a message that is the same as the one before it. A condition that
+/// is not a `Bool` has one message for `True` and one for `False`.
+fn unique_messages(
+  messages: List(List(String)),
+  out: List(List(String)),
+) -> List(List(String)) {
+  case messages, out {
+    [], _ -> list.reverse(out)
+    [[first, ..] as message, ..rest], [previous, ..before] -> {
+      let text = fn(message) { string.trim_end(string.join(message, "\n")) }
+      case is_message_start(first) && text(message) == text(previous) {
+        // The last message has the last line break of the output.
+        True -> unique_messages(rest, [message, ..before])
+        False -> unique_messages(rest, [message, ..out])
+      }
+    }
+    [message, ..rest], _ -> unique_messages(rest, [message, ..out])
   }
 }
 
@@ -830,44 +984,95 @@ fn location(
   }
 }
 
-/// Rewrites the code lines that follow a location: the gutter line, the
-/// numbered code line, and the caret line. Other shapes stay as they are.
-fn rewrite_snippet(
+/// The code lines after a location: the number of lines, the last place that
+/// Gleam marks, and the text after the marks.
+type Snippet {
+  Snippet(length: Int, end: #(Int, Int), label: String)
+}
+
+/// Reads the lines after a location: an empty line, the numbered code lines,
+/// and the marks. Gleam marks one line with `^^^`. For more lines, it draws a
+/// line on the left side, which ends in `╰───^`.
+fn read_snippet(
   lines: List(String),
-  module: Module,
-  generated_line: Int,
-  source_line: Int,
-  source_column: Int,
-  carets: Int,
-  width: Int,
-) -> #(List(String), List(String)) {
-  let number = int.to_string(generated_line)
+  start: #(Int, Int),
+) -> Result(Snippet, Nil) {
   case lines {
-    [_gutter, code, caret_line, ..rest] ->
-      case
-        string.starts_with(string.trim_start(code), number <> " │"),
-        source_text(module.source, source_line)
-      {
-        True, Ok(text) -> {
-          let label = case string.split(caret_line, "^") |> list.last {
-            Ok(label) -> string.trim_end(label)
-            Error(Nil) -> ""
-          }
-          let snippet = [
-            pad("", width) <> "│",
-            pad(int.to_string(source_line), width - 1) <> " │ " <> text,
-            pad("", width)
-              <> "│ "
-              <> string.repeat(" ", source_column - 1)
-              <> string.repeat("^", carets)
-              <> label,
-          ]
-          #(snippet, rest)
+    [_, code, marks, ..] -> {
+      let number = int.to_string(start.0) <> " │"
+      let is_code = string.starts_with(string.trim_start(code), number)
+      use <- guard(!is_code, Error(Nil))
+      let is_long =
+        string.starts_with(after_gutter(code), "╭")
+        || string.starts_with(after_gutter(marks), "╭")
+      case is_long, string.split(marks, "^") {
+        True, _ -> read_long_snippet(list.drop(lines, 1), start.0, 1)
+        False, [_, _, ..] as parts -> {
+          let end = #(start.0, start.1 + list.length(parts) - 2)
+          Ok(Snippet(length: 3, end:, label: last_part(parts)))
         }
-        _, _ -> #([], lines)
+        False, _ -> Error(Nil)
       }
-    _ -> #([], lines)
+    }
+    _ -> Error(Nil)
   }
+}
+
+fn read_long_snippet(
+  lines: List(String),
+  number: Int,
+  length: Int,
+) -> Result(Snippet, Nil) {
+  case lines {
+    [] -> Error(Nil)
+    [line, ..rest] -> {
+      let text = after_gutter(line)
+      case string.starts_with(text, "╰"), string.split(text, "^") {
+        True, [before, ..] as parts -> {
+          // The line on the left side and a space are before the code.
+          let end = #(number, string.length(before) - 1)
+          Ok(Snippet(length: length + 1, end:, label: last_part(parts)))
+        }
+        _, _ -> {
+          let number =
+            string.split_once(line, "│")
+            |> result.try(fn(pair) { int.parse(string.trim(pair.0)) })
+            |> result.unwrap(number)
+          read_long_snippet(rest, number, length + 1)
+        }
+      }
+    }
+  }
+}
+
+fn after_gutter(line: String) -> String {
+  case string.split_once(line, "│ ") {
+    Ok(#(_, text)) -> text
+    Error(Nil) -> ""
+  }
+}
+
+fn last_part(parts: List(String)) -> String {
+  list.last(parts) |> result.unwrap("") |> string.trim_end
+}
+
+/// The code lines for a place in the component file.
+fn source_snippet(
+  text: String,
+  place: #(Int, Int, Int),
+  label: String,
+  width: Int,
+) -> List(String) {
+  let #(line, column, count) = place
+  [
+    pad("", width) <> "│",
+    pad(int.to_string(line), width - 1) <> " │ " <> text,
+    pad("", width)
+      <> "│ "
+      <> string.repeat(" ", column - 1)
+      <> string.repeat("^", count)
+      <> label,
+  ]
 }
 
 fn pad(text: String, width: Int) -> String {

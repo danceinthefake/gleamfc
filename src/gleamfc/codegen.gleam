@@ -566,7 +566,15 @@ fn generate_node(
       let body = branch_group(nodes, aliases, scope)
       let #(fragment, body) = case key {
         None -> #(aliases.element, body)
-        Some(key) -> #(aliases.keyed, "#(" <> key <> ", " <> body <> ")")
+        // With the type, an error about the key is at the key.
+        Some(key) -> #(
+          aliases.keyed,
+          "{\nlet gleamfc_key: String = "
+            <> key
+            <> "\n#(gleamfc_key, "
+            <> body
+            <> ")\n}",
+        )
       }
       let #(parameter, body) = case text.is_name(pattern) {
         True -> #(pattern, body)
@@ -581,7 +589,9 @@ fn generate_node(
       }
       let function = case key, text.is_name(pattern) {
         None, True -> braces(nodes, body)
-        _, _ -> braces([], body)
+        // The code of the key is a block already.
+        Some(_), True -> body
+        _, False -> braces([], body)
       }
       let elements =
         aliases.list
