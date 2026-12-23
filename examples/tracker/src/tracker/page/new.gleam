@@ -38,9 +38,9 @@ pub fn view(draft draft: Draft) {
               gleamfc_attribute.attribute("id", "title"),
               gleamfc_attribute.attribute("required", ""),
               gleamfc_attribute.attribute("value", draft.title),
-              gleamfc_attribute.attribute("aria-invalid", case error {
-                None -> "false"
-                _ -> "true"
+              gleamfc_attribute.aria_invalid(case error != None {
+                True -> "true"
+                False -> "false"
               }),
               gleamfc_attribute.attribute("aria-describedby", "title-error"),
               gleamfc_event.on_input(TitleTyped),

@@ -188,6 +188,7 @@ A `<script>` or `<style>` element in an element or in a control block is a raw t
 | `href={url}` | Gleam expression of type `String` | `attribute.attribute("href", url)` |
 | `disabled` | Boolean attribute that is always on | `attribute.attribute("disabled", "")` |
 | `disabled={busy}` | Boolean attribute with an expression of type `Bool` | `attribute.disabled(busy)` |
+| `aria-hidden={closed}` | ARIA attribute with an expression of type `Bool` | `attribute.aria_hidden(closed)` |
 | `class:active={on}` | Class that is present if the `Bool` is `True` | `attribute.classes([#("active", on)])` |
 | `style:width="{size}px"` | One CSS property, also a custom property such as `style:--size` | `attribute.style("width", { size } <> "px")` |
 | `on:click={Clicked}` | Event handler | `event.on_click(Clicked)` |
@@ -196,6 +197,8 @@ A `<script>` or `<style>` element in an element or in a control block is a raw t
 Use double or single quotes around a static value. An unquoted value is an error. A control block in a tag is also an error.
 
 These attributes take a `Bool`: `autofocus`, `autoplay`, `checked`, `controls`, `disabled`, `formnovalidate`, `hidden`, `inert`, `ismap`, `itemscope`, `loop`, `multiple`, `muted`, `novalidate`, `open`, `playsinline`, `readonly`, `required`, and `selected`. In HTML, `disabled="false"` still disables an element. Thus, a `String` is not permitted there.
+
+ARIA attributes tell assistive technology, for example a screen reader, about an element. These ones take a `Bool`: `aria-atomic`, `aria-busy`, `aria-checked`, `aria-disabled`, `aria-expanded`, `aria-hidden`, `aria-invalid`, `aria-modal`, `aria-multiline`, `aria-multiselectable`, `aria-pressed`, `aria-readonly`, `aria-required`, and `aria-selected`. The value in the HTML is `true` or `false`. For another value, use quotes: `aria-checked="mixed"`, or `aria-checked="{state}"` with a `String`. All other ARIA attributes take a `String`, for example `aria-current`, because its usual value is `page`.
 
 These attributes of Svelte and React have no effect in HTML, so they are errors: `className`, `htmlFor`, `onclick={...}` and the other event names without a colon, and names that start with `bind:`, `use:`, `transition:`, `in:`, `out:`, or `animate:`. The message tells the gleamfc syntax.
 
@@ -221,8 +224,26 @@ The compiler changes these event names to the related function of the `lustre/ev
 | `click`, `dblclick`, `mousedown`, `mouseup`, `mouseenter`, `mouseleave`, `mouseover`, `mouseout`, `focus`, `blur` | `on_click`, `on_double_click`, `on_mouse_down`, `on_mouse_up`, `on_mouse_enter`, `on_mouse_leave`, `on_mouse_over`, `on_mouse_out`, `on_focus`, `on_blur` | `msg` |
 | `input`, `change`, `keydown`, `keyup`, `keypress` | `on_input`, `on_change`, `on_keydown`, `on_keyup`, `on_keypress` | `fn(String) -> msg` |
 | `check` | `on_check` | `fn(Bool) -> msg` |
-| `submit` | `on_submit` | `fn(List(#(String, String))) -> msg` |
-| Other names | `on(name, handler)` | `Decoder(msg)` |
+| `submit` | `on_submit` | `msg`, or `fn(List(#(String, String))) -> msg` with `_` |
+| Other names | `on(name, decode.success(handler))` | `msg` |
+
+A `submit` handler that is only a message does not get the fields of the form. To get the names and the values of the fields, write `_` in their place, as in a Gleam function capture. You can also write the function:
+
+```html
+<form on:submit={Saved}>
+<form on:submit={Sent(_)}>
+<form on:submit={fn(fields) { Sent(room, fields) }}>
+```
+
+gleamfc does not know the types. Thus, in `on:submit={Sent}`, `Sent` is a message. If it is a function, the Gleam compiler reports a type error, and gleamfc adds a hint about `_`.
+
+To read other data from an event, write `.decode` after the event name. The handler is then a `Decoder(msg)`, and the compiler calls `event.on(name, decoder)`:
+
+```html
+<details on:toggle.decode={decode.at(["target", "open"], decode.bool) |> decode.map(Toggled)}>
+```
+
+The compiler reports an error for a function or a decoder where the event takes a message.
 
 An event name can have modifiers. Each modifier starts with a dot:
 
@@ -237,6 +258,7 @@ An event name can have modifiers. Each modifier starts with a dot:
 | `.stop_propagation` | The parent elements do not get the event. | `event.stop_propagation(...)` |
 | `.debounce(300)` | The app gets the last event of a burst, 300 milliseconds after it. | `event.debounce(..., 300)` |
 | `.throttle(300)` | The app gets a maximum of one event in 300 milliseconds. | `event.throttle(..., 300)` |
+| `.decode` | The handler is a decoder, not a message. | `event.on(name, decoder)` |
 
 An event can have `.prevent_default` and `.stop_propagation` with no handler. The app then gets no message:
 
@@ -247,7 +269,7 @@ An event can have `.prevent_default` and `.stop_propagation` with no handler. Th
 
 The generated code then calls a small helper, `gleamfc/event.only`. Thus, `gleamfc` must be a regular dependency of the package, not a dev dependency.
 
-The time is a whole number in the markup, not an expression. `on:submit` always prevents the default action. If the name of a custom event has a dot, or if the time is an expression, write the event as a spread, for example `{event.on("a.b", decoder)}`.
+The time is a whole number in the markup, not an expression. `on:submit` always prevents the default action, but `on:submit.decode` does not. If the name of a custom event has a dot, or if the time is an expression, write the event as a spread, for example `{event.on("a.b", decoder)}`.
 
 <a id="spec-template-text"></a>
 ### Text and expressions
@@ -556,6 +578,8 @@ Two messages need more than a new location:
 
 1. If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`.
 2. If the key of an `{#each}` is not a `String`, the first message is at the key. Gleam then adds a second message about the generated list. It goes away when the key is correct.
+
+If the type of the messages in some markup is a function, an event handler has no arguments. Gleam often reports the markup around the handler. gleamfc then adds a hint to the message.
 
 <a id="spec-contracts"></a>
 ## Contracts

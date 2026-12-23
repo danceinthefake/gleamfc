@@ -8,7 +8,7 @@ import gleam/result
 import gleam/string
 import gleamfc/template.{
   type Attribute, type Modifier, type Node, type Part, Call, Case, ClassIf, Code,
-  Debounce, Each, Element, Event, Expression, Flag, If, Let, Literal,
+  Debounce, Decode, Each, Element, Event, Expression, Flag, If, Let, Literal,
   PreventDefault, RawText, Render, Slot, Spread, StopPropagation, StyleOf, Text,
   Throttle, Value,
 }
@@ -41,6 +41,7 @@ type Aliases {
     keyed: String,
     html: String,
     modifiers: String,
+    decode: String,
     /// The view parameters that are lists, for example `children`.
     lists: List(String),
     /// The arguments that a call can omit, for example `kind` for
@@ -62,6 +63,7 @@ const used_modules = [
   #("lustre/element/keyed", "gleamfc_keyed"),
   #("lustre/element/html", "gleamfc_html"),
   #("gleamfc/event", "gleamfc_modifiers"),
+  #("gleam/dynamic/decode", "gleamfc_decode"),
 ]
 
 /// Writes the module. `source_path` is the path of the component file, for
@@ -95,6 +97,7 @@ pub fn module(
       keyed: alias("lustre/element/keyed", "gleamfc_keyed"),
       html: alias("lustre/element/html", "gleamfc_html"),
       modifiers: alias("gleamfc/event", "gleamfc_modifiers"),
+      decode: alias("gleam/dynamic/decode", "gleamfc_decode"),
       lists: option.map(view, fn(view) { list_parameters(view.args) })
         |> option.unwrap([]),
       optional:,
@@ -873,14 +876,43 @@ const boolean_attributes = [
   "novalidate", "open", "playsinline", "readonly", "required", "selected",
 ]
 
+/// The ARIA attributes that are true or false. Lustre has a function for each
+/// of them, with a `Bool`. ARIA attributes tell assistive technology, for
+/// example a screen reader, about an element.
+const boolean_aria = [
+  "aria-atomic", "aria-busy", "aria-disabled", "aria-expanded", "aria-hidden",
+  "aria-modal", "aria-multiline", "aria-multiselectable", "aria-readonly",
+  "aria-required", "aria-selected",
+]
+
+/// The ARIA attributes that are true or false and have other values too, for
+/// example `mixed`. The functions of Lustre take a `String`.
+const mixed_aria = ["aria-checked", "aria-invalid", "aria-pressed"]
+
 fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
-  let is_boolean = case attribute {
-    Value(name:, parts: [Code(_)]) -> list.contains(boolean_attributes, name)
-    _ -> False
+  let #(is_boolean, is_mixed) = case attribute {
+    Value(name:, parts: [Code(_)]) -> #(
+      list.contains(boolean_attributes, name)
+        || list.contains(boolean_aria, name),
+      list.contains(mixed_aria, name),
+    )
+    _ -> #(False, False)
   }
   case attribute {
     Value(name:, parts: [Code(code)]) if is_boolean ->
-      aliases.attribute <> "." <> name <> "(" <> argument(code) <> ")"
+      aliases.attribute
+      <> "."
+      <> string.replace(name, "-", "_")
+      <> "("
+      <> argument(code)
+      <> ")"
+    Value(name:, parts: [Code(code)]) if is_mixed ->
+      aliases.attribute
+      <> "."
+      <> string.replace(name, "-", "_")
+      <> "(case "
+      <> argument(code)
+      <> " {\nTrue -> \"true\"\nFalse -> \"false\"\n})"
     ClassIf(name:, condition:) ->
       aliases.attribute
       <> ".classes([#("
@@ -906,27 +938,43 @@ fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
       <> ")"
     Spread(code) -> argument(code)
     Event(name:, modifiers:, handler:) -> {
+      let is_decoder = list.contains(modifiers, Decode)
+      let on = fn(decoder) {
+        aliases.event
+        <> ".on("
+        <> text.gleam_string(name)
+        <> ", "
+        <> decoder
+        <> ")"
+      }
       let event = case handler, event_function(name) {
         None, _ ->
           aliases.modifiers <> ".only(" <> text.gleam_string(name) <> ")"
+        Some(handler), _ if is_decoder -> on(argument(handler))
+        Some(handler), Ok("on_submit" as function) -> {
+          let handler = case template.takes_value(handler) {
+            True -> handler
+            False -> "fn(_) { " <> handler <> " }"
+          }
+          aliases.event <> "." <> function <> "(" <> handler <> ")"
+        }
         Some(handler), Ok(function) ->
           aliases.event <> "." <> function <> "(" <> argument(handler) <> ")"
         Some(handler), Error(Nil) ->
-          aliases.event
-          <> ".on("
-          <> text.gleam_string(name)
-          <> ", "
-          <> argument(handler)
-          <> ")"
+          on(aliases.decode <> ".success(" <> argument(handler) <> ")")
       }
       use event, modifier <- list.fold(modifiers, event)
-      aliases.event <> "." <> modifier_call(modifier, event)
+      case modifier {
+        Decode -> event
+        _ -> aliases.event <> "." <> modifier_call(modifier, event)
+      }
     }
   }
 }
 
 fn modifier_call(modifier: Modifier, event: String) -> String {
   case modifier {
+    Decode -> event
     PreventDefault -> "prevent_default(" <> event <> ")"
     StopPropagation -> "stop_propagation(" <> event <> ")"
     Debounce(delay:) ->
@@ -945,11 +993,11 @@ fn call_argument(attribute: Attribute) -> Result(String, Nil) {
 }
 
 fn parts_expression(parts: List(Part)) -> String {
-  case parts {
+  case list.filter(parts, fn(part) { part != Literal("") }) {
     [] -> "\"\""
     [Literal(content)] -> text.gleam_string(content)
     [Code(code)] -> argument(code)
-    _ ->
+    parts ->
       parts
       |> list.map(fn(part) {
         case part {

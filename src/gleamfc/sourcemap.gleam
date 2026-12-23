@@ -710,7 +710,7 @@ pub fn rewrite(output: String, modules: List(Module)) -> String {
   |> rewrite_lines(modules, [])
   |> split_messages([])
   |> unique_messages([])
-  |> list.flatten
+  |> list.flat_map(add_hint)
   |> string.join("\n")
 }
 
@@ -918,6 +918,41 @@ fn swap_first_message(lines: List(String)) -> List(String) {
   |> swap_types
   |> string.split("\n")
   |> list.append(others)
+}
+
+/// The hint for a message of Gleam about markup. If an event handler is a
+/// function without its arguments, the type of the messages is a function.
+/// Gleam then reports the markup around it, not the handler.
+pub fn hint(message: String) -> Result(String, Nil) {
+  let is_function_message =
+    string.contains(message, "Element(fn(")
+    || string.contains(message, "Attribute(fn(")
+  case is_function_message {
+    False -> Error(Nil)
+    True ->
+      Ok(
+        "Hint: An event handler in this markup is a function, not a message. Give it
+its arguments. If it gets the value of the event, write _ there, for
+example on:submit={Sent(_)}.",
+      )
+  }
+}
+
+fn add_hint(message: List(String)) -> List(String) {
+  let is_markup =
+    list.any(message, fn(line) {
+      string.contains(line, "┌─ ") && string.contains(line, ".gleamfc")
+    })
+  case is_markup, hint(string.join(message, "\n")) {
+    True, Ok(hint) -> {
+      let #(after, text) =
+        list.reverse(message)
+        |> list.split_while(fn(line) { string.trim(line) == "" })
+      list.append(list.reverse(text), ["", ..string.split(hint, "\n")])
+      |> list.append(after)
+    }
+    _, _ -> message
+  }
 }
 
 fn is_message_start(line: String) -> Bool {

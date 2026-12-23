@@ -114,6 +114,12 @@ function attributes(scope, tag, options) {
     sources.push(`hidden={${condition.code}}`);
     if (condition.value) expected.hidden = "";
   }
+  for (const name of ["aria-hidden", "aria-pressed"]) {
+    if (!chance(0.06)) continue;
+    const condition = boolean();
+    sources.push(`${name}={${condition.code}}`);
+    expected[name] = String(condition.value);
+  }
   if (options.inlineStyles && chance(0.08)) {
     sources.push('style="color: red"');
     styles.push("color: red");

@@ -38,7 +38,7 @@ pub fn view(habit habit: Habit, days days: List(Int), today today: Int) {
                   "aria-label",
                   browser.long_name(day),
                 ),
-                gleamfc_attribute.attribute("aria-pressed", case is_done {
+                gleamfc_attribute.aria_pressed(case is_done {
                   True -> "true"
                   False -> "false"
                 }),

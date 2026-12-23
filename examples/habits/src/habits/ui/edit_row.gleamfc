@@ -1,6 +1,5 @@
 <!-- One habit in the edit mode: rename, move, and remove. -->
 <script args="habit: Habit, is_first: Bool, is_last: Bool, is_dragged: Bool">
-import gleam/dynamic/decode
 import habits/habit.{type Habit}
 import habits/state.{DragEnded, DragStarted, DraggedOver, MovePressed, NameTyped, RemovePressed}
 import habits/ui/button
@@ -9,7 +8,7 @@ import habits/ui/button
 <div
   class="row"
   class:dragged={is_dragged}
-  on:dragenter.prevent_default={decode.success(DraggedOver(habit.id))}
+  on:dragenter.prevent_default={DraggedOver(habit.id)}
   on:dragover.prevent_default
   on:drop.prevent_default
 >
@@ -18,8 +17,8 @@ import habits/ui/button
     title="Drag to move"
     draggable="true"
     aria-hidden="true"
-    on:dragstart={decode.success(DragStarted(habit.id))}
-    on:dragend={decode.success(DragEnded)}
+    on:dragstart={DragStarted(habit.id)}
+    on:dragend={DragEnded}
   >⠿</span>
   <input aria-label="Name" value={habit.name} maxlength="60" on:input={NameTyped(habit.id, _)} />
   <button.view label="Move {habit.name} up" icon="up" is_disabled={is_first} on_press={MovePressed(habit.id, -1)} />

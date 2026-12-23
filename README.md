@@ -119,8 +119,10 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `{expr}` | Show a `String` as text. |
 | `<a href={url}>`, `<a class="x {y}">` | Dynamic attributes. |
 | `disabled={busy}`, `class:active={on}` | Boolean attributes and conditional classes. |
+| `aria-pressed={on}` | ARIA attributes that are true or false take a `Bool`. |
 | `on:click={Msg}`, `on:input={Changed}` | Lustre event handlers. |
-| `on:input.debounce(300)={Search}` | Event modifiers: `prevent_default`, `stop_propagation`, `debounce(ms)`, and `throttle(ms)`. |
+| `on:submit={Saved}`, `on:submit={Sent(_)}` | A message for a form, without or with the fields of the form. |
+| `on:input.debounce(300)={Search}` | Event modifiers: `prevent_default`, `stop_propagation`, `debounce(ms)`, `throttle(ms)`, and `decode` for a handler that is a decoder. |
 | `<input {attribute.value(text)} />` | Spread one Lustre `Attribute`. |
 | `{#if c}...{:else if d}...{:else}...{/if}` | Conditions. |
 | `{#each items as item, index}...{/each}` | Lists. |

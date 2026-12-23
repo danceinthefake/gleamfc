@@ -75,6 +75,8 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | Line breaks in text | A line break next to text is one space. A line break between two tags is nothing. | Words on two lines must not join. A space between all tags adds nodes that no reader sees. |
 | Unused selectors | A warning, only if no element can match. | A wrong warning is worse than a missing one. |
 | Boolean attributes | An expression for `disabled`, `hidden`, and similar attributes is a `Bool`. | In HTML, `disabled="false"` still disables the element. A type error is better than this trap. |
+| ARIA attributes | `aria-pressed={on}` and the other attributes that are true or false take a `Bool`. With quotes, the value is a `String`. | Three of the five examples needed a `case` expression that changes a `Bool` to `"true"` or `"false"`. |
+| Event handlers | A handler is a message for each event that has no usual value. `on:submit={Sent(_)}` gets the fields of the form, and `.decode` marks a decoder. | A new user writes `on:submit={Saved}` and `on:dragend={Ended}` first. `_` has the same meaning in Gleam. |
 | Unknown character references | An error, not text. | Before, `&copy;` was in the page as text, with no warning. |
 | Modules without a component file | A warning for `build` and an error for `check`. gleamfc deletes no file. | A user can keep a generated module on purpose. |
 | Hydration safety | Empty branches are `fragment([])`, and adjacent text is one text node. | `none()` and split text nodes do not match the server HTML. The browser test found both problems. |

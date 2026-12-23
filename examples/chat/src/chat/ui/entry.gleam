@@ -42,8 +42,7 @@ pub fn view(message message: Message, name name: String) {
           gleamfc_element.element(
             "button",
             [
-              gleamfc_attribute.attribute(
-                "aria-pressed",
+              gleamfc_attribute.aria_pressed(
                 case list.contains(message.likes, name) {
                   True -> "true"
                   False -> "false"

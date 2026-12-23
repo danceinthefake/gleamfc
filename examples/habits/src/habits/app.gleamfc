@@ -95,7 +95,7 @@ fn days_text(count: Int) -> String {
     {/case}
   </div>
 
-  <form on:submit={fn(_) { AddPressed }}>
+  <form on:submit={AddPressed}>
     <label for="new-habit">New habit</label>
     <input id="new-habit" autocomplete="off" maxlength="60" value={model.draft} on:input={DraftTyped} />
     <button>Add</button>
@@ -103,7 +103,7 @@ fn days_text(count: Int) -> String {
 
   <details
     open={model.has_help}
-    on:toggle={decode.at(["target", "open"], decode.bool) |> decode.map(HelpToggled)}
+    on:toggle.decode={decode.at(["target", "open"], decode.bool) |> decode.map(HelpToggled)}
   >
     <summary>Keyboard shortcuts</summary>
     <dl>

@@ -9,13 +9,13 @@ import tracker/ui/field
 
 <h1>New issue</h1>
 
-<form novalidate on:submit={fn(_) { DraftSubmitted }}>
+<form novalidate on:submit={DraftSubmitted}>
   <field.view id="title" label="Title" error={error}>
     <input
       id="title"
       required
       value={draft.title}
-      aria-invalid={case error { None -> "false" _ -> "true" }}
+      aria-invalid={error != None}
       aria-describedby="title-error"
       on:input={TitleTyped}
     />

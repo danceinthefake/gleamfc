@@ -14,7 +14,7 @@ import gleam/string
   <p>{message.text}</p>
   <div class="actions">
     <button
-      aria-pressed={case list.contains(message.likes, name) { True -> "true" False -> "false" }}
+      aria-pressed={list.contains(message.likes, name)}
       title={string.join(message.likes, ", ")}
       on:click={LikePressed(message.id)}
     >

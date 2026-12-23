@@ -430,7 +430,7 @@ pub fn group_rules_test() {
     "gleamfc_attribute.attribute(\"href\", \"/x?a=\" <> { b })",
   )
   assert string.contains(
-    generate("<i on:scroll={decoder} />"),
+    generate("<i on:scroll.decode={decoder} />"),
     "gleamfc_event.on(\"scroll\", decoder)",
   )
 }
@@ -871,6 +871,29 @@ pub fn boolean_attributes_take_a_bool_test() {
   )
 }
 
+pub fn aria_attributes_take_a_bool_test() {
+  assert string.contains(
+    module_of("<p aria-hidden={a} aria-multiselectable={b} />"),
+    "[gleamfc_attribute.aria_hidden(a), gleamfc_attribute.aria_multiselectable(b)]",
+  )
+  assert string.contains(
+    module_of("<p aria-pressed={a} />"),
+    "gleamfc_attribute.aria_pressed(case a {\nTrue -> \"true\"\nFalse -> \"false\"\n})",
+  )
+  // In quotes, the value is a String.
+  assert string.contains(
+    module_of(
+      "<p aria-pressed=\"{a}\" aria-hidden='{b}' aria-checked=\"mixed\" />",
+    ),
+    "[gleamfc_attribute.attribute(\"aria-pressed\", a), gleamfc_attribute.attribute(\"aria-hidden\", b), gleamfc_attribute.attribute(\"aria-checked\", \"mixed\")]",
+  )
+  // The other ARIA attributes are a String too.
+  assert string.contains(
+    module_of("<p aria-current={a} aria-label={b} />"),
+    "[gleamfc_attribute.attribute(\"aria-current\", a), gleamfc_attribute.attribute(\"aria-label\", b)]",
+  )
+}
+
 pub fn conditional_class_test() {
   assert string.contains(
     module_of("<p class=\"a\" class:is-on={on} />"),
@@ -1137,7 +1160,7 @@ pub fn event_modifiers_test() {
   )
   assert string.contains(
     module,
-    "gleamfc_event.debounce(gleamfc_event.on(\"x\", d), 1)",
+    "gleamfc_event.debounce(gleamfc_event.on(\"x\", gleamfc_decode.success(d)), 1)",
   )
 }
 
@@ -1682,4 +1705,76 @@ pub fn a_message_about_more_than_one_line_points_to_the_first_code_test() {
   }
   assert rewritten(source, output)
     == "error: Inexhaustive patterns\n   ┌─ src/hello.gleamfc:2:11\n   │\n 2 │ <p>{#case a}{:is Some(_)}x{/case}</p>\n   │           ^ Label\n\nText\n"
+}
+
+// HANDLERS --------------------------------------------------------------------
+
+pub fn a_submit_handler_is_a_message_or_takes_the_fields_test() {
+  let handler = fn(code) {
+    let module = module_of("<form on:submit={" <> code <> "}></form>")
+    let assert Ok(#(_, rest)) = string.split_once(module, ".on_submit(")
+    let assert Ok(#(handler, _)) = string.split_once(rest, ")], [])")
+    handler
+  }
+  assert handler("Saved") == "fn(_) { Saved }"
+  assert handler("Saved(item.id)") == "fn(_) { Saved(item.id) }"
+  assert handler("wrap(Sent(_))") == "fn(_) { wrap(Sent(_)) }"
+  assert handler("case a { Some(_) -> A _ -> B }")
+    == "fn(_) { case a { Some(_) -> A _ -> B } }"
+  assert handler("Sent(_)") == "Sent(_)"
+  assert handler("state.Sent(1, fields: _)") == "state.Sent(1, fields: _)"
+  assert handler("fn(fields) { Sent(fields) }") == "fn(fields) { Sent(fields) }"
+}
+
+pub fn an_event_with_no_function_takes_a_message_test() {
+  let module = module_of("<b on:dragend.stop_propagation={Ended} />")
+  assert string.contains(
+    module,
+    "gleamfc_event.stop_propagation(gleamfc_event.on(\"dragend\", gleamfc_decode.success(Ended)))",
+  )
+  assert string.contains(
+    module,
+    "import gleam/dynamic/decode as gleamfc_decode",
+  )
+  let module = module_of("<b on:click.decode.prevent_default={position()} />")
+  assert string.contains(
+    module,
+    "gleamfc_event.prevent_default(gleamfc_event.on(\"click\", position()))",
+  )
+  assert !string.contains(module, "gleamfc_decode")
+}
+
+pub fn handlers_of_the_wrong_kind_are_errors_test() {
+  let error = fn(attribute) { module_of("<b " <> attribute <> " />") }
+  assert error("on:toggle={decode.success(A)}")
+    == "on:toggle takes a message. For a decoder, write on:toggle.decode={decoder}."
+  assert string.starts_with(
+    error("on:dragend={Ended(_)}"),
+    "on:dragend takes a message, not a function.",
+  )
+  assert string.starts_with(
+    error("on:submit={fn() { A }}"),
+    "on:submit takes a message, for example",
+  )
+  assert string.starts_with(error("on:click.decode"), "An event handler needs")
+}
+
+pub fn a_function_as_a_message_has_a_hint_test() {
+  let output = fn(found) {
+    rewritten("<b on:submit={send} />", fn(module) {
+      let #(line, column) = last_position(module, "send")
+      "error: Type mismatch\n  ┌─ src/hello.gleam:"
+      <> string.inspect(line)
+      <> ":"
+      <> string.inspect(column)
+      <> "\n\nFound type:\n\n    "
+      <> found
+      <> "\n\n"
+    })
+  }
+  assert string.ends_with(
+    output("a.Element(fn(Int) -> Msg)"),
+    "-> Msg)\n\nHint: An event handler in this markup is a function, not a message. Give it\nits arguments. If it gets the value of the event, write _ there, for\nexample on:submit={Sent(_)}.\n\n",
+  )
+  assert !string.contains(output("a.Element(Msg)"), "Hint")
 }

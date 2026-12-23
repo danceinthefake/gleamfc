@@ -15,7 +15,7 @@ import habits/ui/icon
       class:done={is_done}
       class:today={day == today}
       aria-label={browser.long_name(day)}
-      aria-pressed={case is_done { True -> "true" False -> "false" }}
+      aria-pressed={is_done}
       on:click={DayPressed(habit.id, day)}
     >
       <span>{browser.weekday(day)}</span>

@@ -72,6 +72,8 @@ pub type Modifier {
   StopPropagation
   Debounce(delay: Int)
   Throttle(delay: Int)
+  /// The handler is a decoder, not a message.
+  Decode
 }
 
 pub type Part {
@@ -734,6 +736,8 @@ fn attribute(
     name == "",
     Error(cursor.error(cur, "Expected an attribute name here.")),
   )
+  let is_quoted =
+    cursor.starts_with(rest, "=\"") || cursor.starts_with(rest, "='")
   use #(parts, rest) <- result.try(case cursor.peek(rest) {
     Ok("=") -> {
       use #(parts, rest) <- result.map(attribute_value(cursor.advance(rest)))
@@ -765,6 +769,10 @@ fn attribute(
         cur,
         "A conditional class needs a Bool in braces, for example class:active={model.active}.",
       ))
+    // In quotes, the expression of an ARIA attribute is always a `String`.
+    // The empty text keeps `"{code}"` different from `{code}`.
+    "aria-" <> _, Some([Code(_)] as parts) if is_quoted ->
+      Ok(Value(name, [Literal(""), ..parts]))
     _, Some(parts) -> Ok(Value(name, parts))
     _, None -> Ok(Flag(name))
   })
@@ -844,7 +852,7 @@ fn event_attribute(
           cur,
           "Unknown event modifier: "
             <> word
-            <> ". Use prevent_default, stop_propagation, debounce(300), or throttle(300). The number is the time in milliseconds.",
+            <> ". Use prevent_default, stop_propagation, debounce(300), throttle(300), or decode. The number is the time in milliseconds.",
         ),
       )
     }),
@@ -855,37 +863,97 @@ fn event_attribute(
     && list.all(modifiers, fn(modifier) {
       modifier == PreventDefault || modifier == StopPropagation
     })
-  let is_function = case handler {
-    Some(code) ->
-      list.contains(message_events, name)
-      && { string.starts_with(code, "fn(") || string.starts_with(code, "fn (") }
-    None -> False
-  }
-  case handler, is_complete, is_function {
+  let problem =
+    option.map(handler, handler_problem(name, modifiers, _))
+    |> option.unwrap(Ok(Nil))
+  case handler, is_complete, problem {
     None, False, _ -> Error(no_handler(cur))
-    _, _, True ->
-      Error(cursor.error(
-        cur,
-        "on:"
-          <> name
-          <> " takes a message, not a function. Write the message only, for example on:"
-          <> name
-          <> "={Clicked}.",
-      ))
-    _, _, False -> Ok(Event(name, modifiers, handler))
+    _, _, Error(message) -> Error(cursor.error(cur, message))
+    _, _, Ok(Nil) -> Ok(Event(name, modifiers, handler))
   }
 }
 
-/// The events that send a message with no data from the browser.
-const message_events = [
-  "click", "dblclick", "mousedown", "mouseup", "mouseenter", "mouseleave",
-  "mouseover", "mouseout", "focus", "blur",
-]
+/// The events that always give a value to the handler. For all other events,
+/// the handler is a message.
+const value_events = ["input", "change", "check", "keydown", "keyup", "keypress"]
+
+/// Finds a handler that cannot be correct for its event.
+fn handler_problem(
+  name: String,
+  modifiers: List(Modifier),
+  code: String,
+) -> Result(Nil, String) {
+  let on = "on:" <> name
+  let is_message =
+    !list.contains(modifiers, Decode) && !list.contains(value_events, name)
+  let is_decoder =
+    string.starts_with(code, "decode.") || string.starts_with(code, "use ")
+  let is_function = takes_value(code)
+  let is_empty_function =
+    string.starts_with(code, "fn()") || string.starts_with(code, "fn ()")
+  case is_message, name {
+    False, _ -> Ok(Nil)
+    True, _ if is_decoder ->
+      Error(
+        on
+        <> " takes a message. For a decoder, write "
+        <> on
+        <> ".decode={decoder}.",
+      )
+    True, "submit" if is_empty_function ->
+      Error(
+        "on:submit takes a message, for example on:submit={Saved}. To get the fields of the form, write on:submit={Sent(_)}.",
+      )
+    True, "submit" -> Ok(Nil)
+    True, _ if is_function ->
+      Error(
+        on
+        <> " takes a message, not a function. Write the message only, for example "
+        <> on
+        <> "={Clicked}. To read data from the event, write "
+        <> on
+        <> ".decode={decoder}.",
+      )
+    True, _ -> Ok(Nil)
+  }
+}
+
+/// True if the code is a function that is written there: `fn(a) { ... }`, or
+/// a call with `_` as an argument, for example `Sent(_)`. gleamfc does not
+/// know the types, so a name such as `Sent` is not a function here.
+pub fn takes_value(code: String) -> Bool {
+  let is_capture = case string.split_once(code, "(") {
+    Error(Nil) -> False
+    Ok(#(function, arguments)) -> {
+      let is_name =
+        string.split(string.trim(function), ".")
+        |> list.all(fn(part) { text.is_name(string.lowercase(part)) })
+      let is_hole = fn(argument) {
+        let argument = string.trim(argument)
+        argument == "_"
+        || case string.split_once(argument, ":") {
+          Ok(#(_, value)) -> string.trim(value) == "_"
+          Error(Nil) -> False
+        }
+      }
+      is_name
+      && string.ends_with(arguments, ")")
+      && list.any(
+        text.split_top_level(string.drop_end(arguments, 1), ","),
+        is_hole,
+      )
+    }
+  }
+  is_capture
+  || string.starts_with(code, "fn(")
+  || string.starts_with(code, "fn (")
+}
 
 fn modifier(word: String) -> Result(Modifier, Nil) {
   case word {
     "prevent_default" -> Ok(PreventDefault)
     "stop_propagation" -> Ok(StopPropagation)
+    "decode" -> Ok(Decode)
     "debounce(" <> rest -> milliseconds(rest) |> result.map(Debounce)
     "throttle(" <> rest -> milliseconds(rest) |> result.map(Throttle)
     _ -> Error(Nil)

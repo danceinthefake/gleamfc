@@ -54,7 +54,7 @@ import tracker/ui/button
       <li class="empty">No comments yet.</li>
     {/each}
   </ul>
-  <form on:submit={fn(_) { CommentSent(issue.id) }}>
+  <form on:submit={CommentSent(issue.id)}>
     <label for="comment">Add a comment</label>
     <textarea id="comment" rows="3" value={comment} on:input={CommentTyped}></textarea>
     <button type="submit" disabled={string.trim(comment) == ""}>Send</button>

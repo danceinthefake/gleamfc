@@ -769,6 +769,13 @@ fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {
   }
   let item = json_value.delete(item, "relatedInformation")
   let message = json_value.get_string(item, ["message"]) |> result.unwrap("")
+  let #(item, message) = case sourcemap.hint(message) {
+    Error(Nil) -> #(item, message)
+    Ok(hint) -> {
+      let message = message <> "\n\n" <> hint
+      #(json_value.set(item, "message", String(message)), message)
+    }
+  }
   case place, condition {
     Ok(range), _ -> json_value.set(item, "range", from_range(range))
     _, Ok(range) ->

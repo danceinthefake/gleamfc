@@ -27,7 +27,7 @@ fn typing_text(names: List(String), own: String) -> String {
 
 {#case model}
   {:is Outside(has_error:, ..)}
-    <form class="join" on:submit={join}>
+    <form class="join" on:submit={join(_)}>
       <h1>Join the chat</h1>
       <label for="name">Your name</label>
       <input id="name" name="name" autocomplete="off" maxlength="20" />
@@ -57,7 +57,7 @@ fn typing_text(names: List(String), own: String) -> String {
            value from the server loses the letters that the person types in the
            meantime. Thus, the browser owns the text. It empties the form in the
            onsubmit of the section, after Lustre reads the fields. -->
-      <form class="composer" on:submit={send}>
+      <form class="composer" on:submit={send(_)}>
         <label for="text">Message</label>
         <input id="text" name="text" autocomplete="off" on:input={TextTyped} />
         <button>Send</button>
