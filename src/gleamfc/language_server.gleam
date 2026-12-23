@@ -24,9 +24,11 @@ import gleamfc/formatter
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Null, Object, String,
 }
+import gleamfc/language_server/names
 import gleamfc/language_server/positions.{
-  type Position, type Positions, type Range, Position, Range,
+  type Position, type Positions, Position, Range,
 }
+import gleamfc/language_server/search.{type Search}
 import gleamfc/sourcemap
 import simplifile
 
@@ -42,6 +44,9 @@ pub opaque type State {
     documents: Dict(String, Document),
     /// The method and the component file of each request that has no answer.
     pending: Dict(String, #(String, String)),
+    /// Each rename and each list of references that is not complete, with the
+    /// request that `gleam lsp` must answer next.
+    searches: Dict(String, Search),
     /// Reads a file on disk.
     read: fn(String) -> Result(String, Nil),
     /// Formats a Gleam module.
@@ -73,7 +78,13 @@ pub fn new(
   read read: fn(String) -> Result(String, Nil),
   format format: fn(String) -> Result(String, String),
 ) -> State {
-  State(documents: dict.new(), pending: dict.new(), read:, format:)
+  State(
+    documents: dict.new(),
+    pending: dict.new(),
+    searches: dict.new(),
+    read:,
+    format:,
+  )
 }
 
 /// Starts `gleam lsp` and passes the messages on until the editor stops the
@@ -142,6 +153,13 @@ const position_requests = [
   #("textDocument/typeDefinition", "typeDefinitionProvider"),
   #("textDocument/signatureHelp", "signatureHelpProvider"),
   #("textDocument/completion", "completionProvider"),
+  #("textDocument/prepareRename", "renameProvider"),
+]
+
+/// The requests that find each place of a name. See `gleamfc/language_server/search`.
+const search_requests = [
+  #("textDocument/rename", "renameProvider"),
+  #("textDocument/references", "referencesProvider"),
 ]
 
 /// Handles one message from the editor.
@@ -162,8 +180,11 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
         json_value.get_string(message, ["params", "textDocument", "text"])
       change(state, file, result.unwrap(text, ""))
     }
-    Ok("textDocument/didChange"), _ ->
-      case json_value.get(message, ["params", "contentChanges"]) {
+    Ok("textDocument/didChange"), _ -> {
+      let #(state, stopped) = stop_searches(state)
+      let #(state, actions) = case
+        json_value.get(message, ["params", "contentChanges"])
+      {
         Ok(Array(changes)) ->
           case
             list.last(changes) |> result.try(json_value.get_string(_, ["text"]))
@@ -173,14 +194,20 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
           }
         _ -> #(state, [])
       }
+      #(state, list.append(stopped, actions))
+    }
     Ok("textDocument/didClose"), _ -> close(state, file)
     Ok("textDocument/formatting"), Ok(id) -> #(state, [
       ToEditor(answer(id, formatting(state, file))),
     ])
     Ok(method), Ok(id) ->
-      case list.key_find(position_requests, method) {
-        Ok(_) -> ask(state, message, id, method, file)
-        Error(Nil) -> #(state, [ToEditor(not_supported(id, method))])
+      case
+        list.key_find(position_requests, method),
+        list.key_find(search_requests, method)
+      {
+        Ok(_), _ -> ask(state, message, id, method, file)
+        _, Ok(_) -> start_search(state, message, id, file)
+        _, _ -> #(state, [ToEditor(not_supported(id, method))])
       }
     Ok("textDocument/" <> _), _ -> #(state, [])
     // Other notifications, for example `initialized` and `exit`.
@@ -235,7 +262,12 @@ fn changed_lines(old: String, new: String) -> List(JsonValue) {
     )
   }
   let range = Range(start: Position(start, 0), end:)
-  [Object([#("range", from_range(range)), #("newText", String(text))])]
+  [
+    Object([
+      #("range", positions.range_to_json(range)),
+      #("newText", String(text)),
+    ]),
+  ]
 }
 
 /// The number of equal lines at the start.
@@ -472,26 +504,94 @@ fn ask(
   file: String,
 ) -> #(State, List(Action)) {
   let request = {
-    use document <- result.try(dict.get(state.documents, file))
-    use positions <- result.try(option.to_result(document.positions, Nil))
-    use params <- result.try(json_value.get(message, ["params"]))
-    use at <- result.try(
-      json_value.get(params, ["position"]) |> result.try(to_position),
-    )
-    use at <- result.map(positions.generated(positions, at))
+    use at <- result.map(generated_position(state, message, file))
+    let params =
+      json_value.get(message, ["params"]) |> result.unwrap(Object([]))
     let document = Object([#("uri", String(module_uri(file)))])
     json_value.set(
       message,
       "params",
       params
         |> json_value.set("textDocument", document)
-        |> json_value.set("position", from_position(at)),
+        |> json_value.set("position", positions.to_json(at)),
     )
   }
-  case request {
-    Ok(request) -> #(expect(state, id, method, file), [ToGleam(request)])
+  case request, method {
+    // The answer needs the place in the component file.
+    Ok(request), "textDocument/prepareRename" -> {
+      let at = json_value.get(message, ["params", "position"])
+      let file = file <> "#" <> json_value.to_string(result.unwrap(at, Null))
+      #(expect(state, id, method, file), [ToGleam(request)])
+    }
+    Ok(request), _ -> #(expect(state, id, method, file), [ToGleam(request)])
+    Error(Nil), _ -> #(state, [ToEditor(answer(id, Null))])
+  }
+}
+
+/// The position in the generated module for the position of a request.
+fn generated_position(
+  state: State,
+  message: JsonValue,
+  file: String,
+) -> Result(Position, Nil) {
+  use document <- result.try(dict.get(state.documents, file))
+  use positions <- result.try(option.to_result(document.positions, Nil))
+  use at <- result.try(json_value.get(message, ["params", "position"]))
+  use at <- result.try(positions.from_json(at))
+  let generated = positions.generated_name(positions, at)
+  case json_value.get_string(message, ["method"]) {
+    // The answer has a range, and it must be at the cursor.
+    Ok("textDocument/hover") -> positions.generated(positions, at)
+    Ok("textDocument/rename") | Ok("textDocument/prepareRename") ->
+      positions.word(positions, at) |> result.try(fn(_) { generated })
+    _ -> generated
+  }
+}
+
+// SEARCHES --------------------------------------------------------------------
+
+fn start_search(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  file: String,
+) -> #(State, List(Action)) {
+  let has_error = case dict.get(state.documents, file) {
+    Ok(document) -> document.error != None
+    Error(Nil) -> False
+  }
+  case generated_position(state, message, file) {
+    Ok(at) -> do(state, search.start(message, module_uri(file), at))
+    Error(Nil) if has_error -> {
+      let reason = "Correct the error in this file first."
+      #(state, [ToEditor(search.refuse(message, reason))])
+    }
     Error(Nil) -> #(state, [ToEditor(answer(id, Null))])
   }
+}
+
+fn do(state: State, step: search.Step) -> #(State, List(Action)) {
+  case step {
+    search.Finish(message:) -> #(state, [ToEditor(message)])
+    search.Send(message:, search:) -> {
+      let id = json_value.get(message, ["id"]) |> result.unwrap(Null)
+      let searches =
+        dict.insert(state.searches, json_value.to_string(id), search)
+      #(State(..state, searches:), [ToGleam(message)])
+    }
+  }
+}
+
+/// Stops each search. After a change of a file, its places are not correct.
+fn stop_searches(state: State) -> #(State, List(Action)) {
+  let actions =
+    dict.values(state.searches)
+    |> list.map(fn(search) {
+      search.request(search)
+      |> search.refuse("A file changed. Do this again.")
+      |> ToEditor
+    })
+  #(State(..state, searches: dict.new()), actions)
 }
 
 // FROM GLEAM ------------------------------------------------------------------
@@ -501,6 +601,16 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
   let id = json_value.get(message, ["id"])
   case json_value.get_string(message, ["method"]), id {
     Ok("textDocument/publishDiagnostics"), _ -> diagnosed(state, message)
+    Error(Nil), Ok(String("gleamfc-" <> _) as id) -> {
+      let key = json_value.to_string(id)
+      let rest = State(..state, searches: dict.delete(state.searches, key))
+      case dict.get(state.searches, key) {
+        Ok(search) ->
+          do(rest, search.answered(search, message, module_at(rest, _)))
+        // The search stopped.
+        Error(Nil) -> #(state, [])
+      }
+    }
     Error(Nil), Ok(id) -> {
       let key = json_value.to_string(id)
       let pending = dict.delete(state.pending, key)
@@ -530,11 +640,17 @@ fn answered(
   file: String,
   result: JsonValue,
 ) -> JsonValue {
+  let #(file, at) = string.split_once(file, "#") |> result.unwrap(#(file, ""))
   let positions = {
     use document <- result.try(dict.get(state.documents, file))
     option.to_result(document.positions, Nil)
   }
   case method, positions {
+    "textDocument/prepareRename", Ok(positions) if result != Null ->
+      json_value.parse(at)
+      |> result.try(positions.from_json)
+      |> result.map(search.prepared(positions, _, result))
+      |> result.unwrap(Null)
     "initialize", _ -> capabilities(result)
     "textDocument/definition", _ | "textDocument/typeDefinition", _ ->
       locations(state, result)
@@ -548,9 +664,12 @@ fn answered(
 /// The server can do only the things that it can change the positions for.
 fn capabilities(result: JsonValue) -> JsonValue {
   let provided =
-    list.filter_map(position_requests, fn(request) {
-      json_value.get(result, ["capabilities", request.1])
-      |> result.map(fn(value) { #(request.1, value) })
+    list.append(position_requests, search_requests)
+    |> list.map(fn(request) { request.1 })
+    |> list.unique
+    |> list.filter_map(fn(name) {
+      json_value.get(result, ["capabilities", name])
+      |> result.map(fn(value) { #(name, value) })
     })
   let sync = Object([#("openClose", Bool(True)), #("change", Int(1))])
   Object([
@@ -569,11 +688,11 @@ fn capabilities(result: JsonValue) -> JsonValue {
 fn hover(positions: Positions, result: JsonValue) -> JsonValue {
   let range = {
     use range <- result.try(json_value.get(result, ["range"]))
-    use range <- result.try(to_range(range))
+    use range <- result.try(positions.range_from_json(range))
     positions.source_range(positions, range)
   }
   case range {
-    Ok(range) -> json_value.set(result, "range", from_range(range))
+    Ok(range) -> json_value.set(result, "range", positions.range_to_json(range))
     Error(Nil) -> json_value.delete(result, "range")
   }
 }
@@ -608,14 +727,14 @@ fn location(
     )
     let range = {
       use range <- result.try(json_value.get(value, [field]))
-      use range <- result.try(to_range(range))
+      use range <- result.try(positions.range_from_json(range))
       positions.source_range(positions, range)
     }
     // Generated code, for example the head of `view`, is not in the
     // component file. Go to the start of the file.
     let start = Position(0, 0)
     let range = result.unwrap(range, Range(start, start))
-    json_value.set(value, field, from_range(range))
+    json_value.set(value, field, positions.range_to_json(range))
   }
   result.unwrap(found, value)
 }
@@ -642,6 +761,21 @@ fn component_of(
         False -> Error(Nil)
       }
     }
+  }
+}
+
+/// What the module at an address is, for a search.
+fn module_at(state: State, module: String) -> search.Module {
+  let file = module <> "fc"
+  let source = to_path(module) |> result.try(state.read) |> result.unwrap("")
+  let is_component =
+    dict.has_key(state.documents, file)
+    || string.starts_with(source, codegen.header_prefix)
+  use <- bool.guard(!is_component, search.Ordinary(source:))
+  case component_of(state, module) {
+    Ok(#(file, positions)) ->
+      search.Component(file:, positions:, names: names.new(positions))
+    Error(Nil) -> search.Broken(file)
   }
 }
 
@@ -711,10 +845,10 @@ fn edit_range(
   positions: Positions,
   range: JsonValue,
 ) -> Result(JsonValue, Nil) {
-  use range <- result.try(to_range(range))
+  use range <- result.try(positions.range_from_json(range))
   use start <- result.try(positions.source(positions, range.start))
   use end <- result.map(positions.source(positions, range.end))
-  from_range(Range(start, end))
+  positions.range_to_json(Range(start, end))
 }
 
 fn completion_item(
@@ -754,7 +888,7 @@ fn import_edit(
   edit: JsonValue,
 ) -> Result(JsonValue, Nil) {
   use start <- result.map(positions.script_start(positions))
-  json_value.set(edit, "range", from_range(Range(start, start)))
+  json_value.set(edit, "range", positions.range_to_json(Range(start, start)))
 }
 
 // DIAGNOSTICS -----------------------------------------------------------------
@@ -830,7 +964,7 @@ fn gleamfc_diagnostic(
   let start = positions.from_column(text, error.line, error.column)
   let end = positions.from_column(text, error.line, error.column + 1)
   Object([
-    #("range", from_range(Range(start, end))),
+    #("range", positions.range_to_json(Range(start, end))),
     #("severity", Int(severity)),
     #("source", String("gleamfc")),
     #("message", String(error.message)),
@@ -840,7 +974,7 @@ fn gleamfc_diagnostic(
 fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {
   let range =
     json_value.get(item, ["range"])
-    |> result.try(to_range)
+    |> result.try(positions.range_from_json)
   let place = result.try(range, positions.source_range(positions, _))
   let condition = case place {
     Ok(_) -> Error(Nil)
@@ -856,49 +990,20 @@ fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {
     }
   }
   case place, condition {
-    Ok(range), _ -> json_value.set(item, "range", from_range(range))
+    Ok(range), _ ->
+      json_value.set(item, "range", positions.range_to_json(range))
     _, Ok(range) ->
       item
-      |> json_value.set("range", from_range(range))
+      |> json_value.set("range", positions.range_to_json(range))
       |> json_value.set("message", String(sourcemap.swap_types(message)))
     Error(Nil), Error(Nil) -> {
       let start = Position(0, 0)
       item
-      |> json_value.set("range", from_range(Range(start, start)))
+      |> json_value.set("range", positions.range_to_json(Range(start, start)))
       |> json_value.set(
         "message",
         String("In the code that gleamfc generates: " <> message),
       )
     }
   }
-}
-
-// POSITIONS -------------------------------------------------------------------
-
-fn to_position(value: JsonValue) -> Result(Position, Nil) {
-  use line <- result.try(json_value.get_int(value, ["line"]))
-  use character <- result.map(json_value.get_int(value, ["character"]))
-  Position(line, character)
-}
-
-fn from_position(position: Position) -> JsonValue {
-  Object([
-    #("line", Int(position.line)),
-    #("character", Int(position.character)),
-  ])
-}
-
-fn to_range(value: JsonValue) -> Result(Range, Nil) {
-  use start <- result.try(json_value.get(value, ["start"]))
-  use start <- result.try(to_position(start))
-  use end <- result.try(json_value.get(value, ["end"]))
-  use end <- result.map(to_position(end))
-  Range(start, end)
-}
-
-fn from_range(range: Range) -> JsonValue {
-  Object([
-    #("start", from_position(range.start)),
-    #("end", from_position(range.end)),
-  ])
 }

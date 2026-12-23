@@ -79,6 +79,8 @@ The command `gleam run -m gleamfc -- lsp` starts the language server of gleamfc.
 - errors of gleamfc and Gleam while you type, before you save the file
 - the type and the documentation of the name below the cursor
 - go to definition, also from a tag such as `<panel.view>` to its component file
+- a list of all uses of a name
+- rename, in component files and in ordinary `.gleam` files
 - completion, with the import that a name needs
 - the parameters of the function that you call
 - formatting of the script and the arguments, see [Format the component files](spec.md#spec-cli-format)
@@ -117,6 +119,28 @@ vim.api.nvim_create_autocmd('BufWritePre', {
 })
 ```
 
+<a id="editors-rename"></a>
+### Rename a name
+
+An argument of a view has its name in the file of the view and in each call. To change it in all files, do these steps in Neovim:
+
+1. Save all files, and run `compile` if `watch` or `dev` does not run.
+2. In a component file, put the cursor on the name.
+3. Press `grn`, and write the new name.
+4. Run `:wa` to save all changed files.
+
+The rename changes the declaration, the uses in the markup and in the script, the attributes and the slots in the calls, and the closing tags. It also changes the ordinary `.gleam` files that use the name. Press `grr` to see the uses of a name before you change it.
+
+The server refuses a rename in these cases, and it changes no file:
+
+- Generated code needs the name, for example `view`, `init`, or `update`. A call that has markup inside its tag also needs the name `children`.
+- The name comes from Gleam or from a package.
+- A component file that uses the name has an error that gleamfc reports.
+
+Start the rename in a component file. If you start it in a `.gleam` file, the Gleam language server changes the generated module and not the component file.
+
+`gleam lsp` 1.19 does not find each place. It omits a record field in a guard, for example in `if model.status == Done`, and a module name before a type alias. The compiler then reports the place that remains.
+
 <a id="editors-lsp-other"></a>
 ### Setup in other editors
 
@@ -131,7 +155,7 @@ The VS Code extension does not start the server yet. Use the task in [VS Code](#
 2. The language server does not write the CSS file, and it does not update a generated module that exists. Use `watch` or `compile` for that. If a new component has no module, the server writes the module one time, because `gleam lsp` cannot find it in memory.
 3. If the text has an error that gleamfc reports, hover and completion give no answer until you correct it.
 4. The server shows only the errors of component files. The Gleam language server of your editor shows the errors of `.gleam` files.
-5. The server has no rename and no code actions.
+5. The server has no code actions.
 
 <a id="editors-proof"></a>
 ## Proof

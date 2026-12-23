@@ -45,9 +45,25 @@ local function result()
   vim.fn.setline(vim.fn.search('^import gleam/int$', 'cw'), 'import   gleam/int')
   vim.lsp.buf.format({ name = 'gleamfc', timeout_ms = 40000 })
   local formatted = vim.deep_equal(lines, vim.api.nvim_buf_get_lines(buffer, 0, -1, false))
+
+  -- A rename also changes the other file. Neovim opens it and does not save it.
+  at('<panel.view items', 14)
+  vim.lsp.buf.rename('values', { name = 'gleamfc' })
+  local renamed = {}
+  local function has(name, text)
+    local found = vim.fn.bufnr(name)
+    if found < 0 then return false end
+    local all = table.concat(vim.api.nvim_buf_get_lines(found, 0, -1, false), '\n')
+    renamed[name] = all:find(text, 1, true) ~= nil
+    return renamed[name]
+  end
+  wait('rename', function()
+    return has('counter.gleamfc', '<panel.view values') and has('panel.gleamfc', 'values: ')
+  end)
   client:stop()
   return {
     formatted = formatted,
+    renamed = renamed,
     error = { text = text, message = found.message },
     hover = hover and hover.contents,
     definition = place and vim.fs.basename(place.uri),

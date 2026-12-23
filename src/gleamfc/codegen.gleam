@@ -379,6 +379,14 @@ pub fn function_name(name: String, shadowed: List(String)) -> String {
   }
 }
 
+/// The name of a view from the name of its function.
+pub fn without_prefix(function: String) -> String {
+  case function {
+    "gleamfc_" <> name -> name
+    _ -> function
+  }
+}
+
 /// The public function of a view that has its code in a private function.
 fn public_function(view: View, shadowed: List(String)) -> String {
   let parameters =

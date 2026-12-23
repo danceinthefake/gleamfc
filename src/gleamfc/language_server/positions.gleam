@@ -4,6 +4,7 @@
 //// counts a column in UTF-16 code units. The source map counts from 1, and it
 //// counts graphemes. A `Position` here is a position of the protocol.
 
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
@@ -11,8 +12,11 @@ import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/result
 import gleam/string
+import gleamfc/codegen
 import gleamfc/compiler
+import gleamfc/language_server/json_value.{type JsonValue, Int, Object}
 import gleamfc/sourcemap.{type SourceMap}
+import gleamfc/text
 
 pub type Position {
   Position(line: Int, character: Int)
@@ -31,6 +35,7 @@ pub opaque type Positions {
     script: Option(Script),
     source_lines: Dict(Int, String),
     generated_lines: Dict(Int, String),
+    views: List(codegen.View),
   )
 }
 
@@ -85,6 +90,7 @@ pub fn new(
     script:,
     source_lines: numbered(source),
     generated_lines: numbered(generated),
+    views: output.views,
   )
 }
 
@@ -243,6 +249,219 @@ fn between(positions: Positions, from: #(Int, Int), to: #(Int, Int)) -> Range {
 
 fn compare(a: #(Int, Int), b: #(Int, Int)) -> order.Order {
   order.break_tie(int.compare(a.0, b.0), int.compare(a.1, b.1))
+}
+
+// NAMES -----------------------------------------------------------------------
+
+pub fn views(positions: Positions) -> List(codegen.View) {
+  positions.views
+}
+
+/// The lines of the generated module, with the number of each line from 0.
+pub fn generated_text(positions: Positions) -> List(#(Int, String)) {
+  dict.to_list(positions.generated_lines)
+  |> list.map(fn(line) { #(line.0 - 1, line.1) })
+  |> list.sort(fn(a, b) { int.compare(a.0, b.0) })
+}
+
+/// The text of the generated module from a position to the end of its line.
+pub fn generated_after(positions: Positions, at: Position) -> String {
+  let #(line, column) = place(positions, at)
+  string.drop_start(line_text(positions.generated_lines, line), column - 1)
+}
+
+/// The text of a range in one line of the generated module.
+pub fn generated_name_at(positions: Positions, range: Range) -> String {
+  line_text(positions.generated_lines, range.start.line + 1) |> part(range)
+}
+
+/// The text of a range in one line.
+pub fn part(line: String, range: Range) -> String {
+  let start = to_column(line, range.start.character)
+  let end = to_column(line, range.end.character)
+  string.slice(line, start - 1, int.max(0, end - start))
+}
+
+/// True if the character at a position of the generated module comes from the
+/// component file.
+pub fn has_source(positions: Positions, at: Position) -> Bool {
+  let #(line, column) = place(positions, at)
+  source_place(positions, line, column) != Error(Nil)
+}
+
+/// The range in the component file for a name in the generated module. The
+/// text must be equal in both files. If the generated name has a prefix of
+/// gleamfc, the range has the name without it. An empty range is a place where
+/// an edit adds text.
+pub fn exact_range(positions: Positions, range: Range) -> Result(Range, Nil) {
+  use <- bool.lazy_guard(range.start == range.end, fn() {
+    use at <- result.map(source(positions, range.start))
+    Range(at, at)
+  })
+  let #(line, column) = place(positions, range.start)
+  let name = generated_name_at(positions, range)
+  let short = codegen.without_prefix(name)
+  let column = column + string.length(name) - string.length(short)
+  use from <- result.try(source_place(positions, line, column))
+  let text = line_text(positions.source_lines, from.0)
+  let length = string.length(short)
+  case
+    range.start.line == range.end.line
+    && string.slice(text, from.1 - 1, length) == short
+  {
+    True -> Ok(between(positions, from, #(from.0, from.1 + length - 1)))
+    False -> Error(Nil)
+  }
+}
+
+/// The name at a position of the component file. `_` is not a name.
+pub fn word(positions: Positions, at: Position) -> Result(Range, Nil) {
+  let text = line_text(positions.source_lines, at.line + 1)
+  let column = to_column(text, at.character)
+  let #(before, after) = around(text, column, is_name_char)
+  let length = string.length(before)
+  case before <> after {
+    "" | "_" -> Error(Nil)
+    _ ->
+      Ok(Range(
+        from_column(text, at.line + 1, column - length),
+        from_column(text, at.line + 1, column + string.length(after)),
+      ))
+  }
+}
+
+/// The parts of a text directly before and directly after a column that have
+/// only characters that fit.
+fn around(
+  text: String,
+  column: Int,
+  fits: fn(String) -> Bool,
+) -> #(String, String) {
+  let take = fn(chars) { list.take_while(chars, fits) }
+  let #(before, after) = string.to_graphemes(text) |> list.split(column - 1)
+  #(
+    list.reverse(before) |> take |> list.reverse |> string.concat,
+    take(after) |> string.concat,
+  )
+}
+
+/// The tag of a component call that has a column in it, for example
+/// `button.view` or `.pill`, and the column where it starts. `open` is the
+/// text before the tag: `<` or `</`.
+fn tag_at(
+  line: String,
+  column: Int,
+  open: String,
+) -> Result(#(String, Int), Nil) {
+  let #(before, after) = around(line, column, is_tag_char)
+  let start = column - string.length(before)
+  let tag = before <> after
+  let is_open = string.ends_with(string.slice(line, 0, start - 1), open)
+  case is_open && string.contains(tag, ".") {
+    True -> Ok(#(tag, start))
+    False -> Error(Nil)
+  }
+}
+
+fn is_tag_char(char: String) -> Bool {
+  char == "." || is_name_char(char)
+}
+
+/// The name of a type can have uppercase letters.
+fn is_name_char(char: String) -> Bool {
+  text.is_name_char(string.lowercase(char))
+}
+
+/// If a range is in the opening tag of a component call, this gives the same
+/// part of each closing tag that has the same name.
+pub fn in_closing_tags(positions: Positions, range: Range) -> List(Range) {
+  let line = range.start.line + 1
+  let text = line_text(positions.source_lines, line)
+  let column = to_column(text, range.start.character)
+  let end = to_column(text, range.end.character)
+  case tag_at(text, column, "<") {
+    Error(Nil) -> []
+    Ok(#(tag, start)) -> {
+      use #(line, at) <- list.map(tags(positions, "</", tag))
+      let first = at + column - start
+      between(positions, #(line, first), #(line, first + end - column - 1))
+    }
+  }
+}
+
+/// The line and the column of each tag with a name. A tag in a comment, in the
+/// script, or in the style is not a part of the result.
+fn tags(positions: Positions, open: String, tag: String) -> List(#(Int, Int)) {
+  let lines =
+    dict.to_list(positions.source_lines)
+    |> list.sort(fn(a, b) { int.compare(a.0, b.0) })
+    |> list.map(fn(line) { line.1 })
+    |> string.join("\n")
+    |> sourcemap.blank_blocks
+    |> string.split("\n")
+    |> list.index_map(fn(text, index) { #(index + 1, text) })
+  use #(line, text) <- list.flat_map(lines)
+  let parts = string.split(text, open <> tag)
+  let length = string.length(open <> tag)
+  let #(_, found) =
+    list.window_by_2(parts)
+    |> list.fold(#(0, []), fn(state, pair) {
+      let #(before, after) = pair
+      let start = state.0 + string.length(before)
+      let is_complete = !is_tag_char(string.slice(after, 0, 1))
+      let found = case is_complete {
+        True -> [#(line, start + string.length(open) + 1), ..state.1]
+        False -> state.1
+      }
+      #(start + length, found)
+    })
+  list.reverse(found)
+}
+
+/// The position in the generated module for a position in the component file.
+/// For a closing tag, it is the position of the same name in the opening tag.
+pub fn generated_name(
+  positions: Positions,
+  at: Position,
+) -> Result(Position, Nil) {
+  let line = line_text(positions.source_lines, at.line + 1)
+  let column = to_column(line, at.character)
+  case tag_at(line, column, "</") {
+    Error(Nil) -> generated(positions, at)
+    Ok(#(tag, start)) -> {
+      use #(line, first) <- result.try(list.first(tags(positions, "<", tag)))
+      line_text(positions.source_lines, line)
+      |> from_column(line, first + column - start)
+      |> generated(positions, _)
+    }
+  }
+}
+
+// JSON ------------------------------------------------------------------------
+
+pub fn from_json(value: JsonValue) -> Result(Position, Nil) {
+  use line <- result.try(json_value.get_int(value, ["line"]))
+  use character <- result.map(json_value.get_int(value, ["character"]))
+  Position(line, character)
+}
+
+pub fn to_json(position: Position) -> JsonValue {
+  Object([
+    #("line", Int(position.line)),
+    #("character", Int(position.character)),
+  ])
+}
+
+pub fn range_from_json(value: JsonValue) -> Result(Range, Nil) {
+  use start <- result.try(json_value.get(value, ["start"]))
+  use start <- result.try(from_json(start))
+  use end <- result.try(json_value.get(value, ["end"]))
+  use end <- result.map(from_json(end))
+  Range(start, end)
+}
+
+pub fn range_to_json(range: Range) -> JsonValue {
+  Object([#("start", to_json(range.start)), #("end", to_json(range.end))])
 }
 
 // COLUMNS ---------------------------------------------------------------------

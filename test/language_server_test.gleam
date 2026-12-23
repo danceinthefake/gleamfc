@@ -317,3 +317,189 @@ pub fn formatting_of_a_file_with_an_error_gives_null_test() {
   assert format("<script>\nerror\n</script>\n<b />") == "null"
   assert format("<script>\nimport  a\n</script>\n<b>") == "null"
 }
+
+// RENAME ----------------------------------------------------------------------
+
+/// The range of the text between two `|` in `marked`, a part of `text`.
+fn range(text: String, marked: String) -> #(String, String) {
+  let assert [first, name, last] = string.split(marked, "|")
+  let assert Ok(#(before, _)) = string.split_once(text, first <> name <> last)
+  let lines = string.split(before <> first, "\n")
+  let assert Ok(start) = list.last(lines)
+  let line = list.length(lines) - 1
+  let from = string.length(start)
+  #(position(line, from), position(line, from + string.length(name)))
+}
+
+/// Asks for a new name at the start of a marked name.
+fn rename(
+  state: language_server.State,
+  source: String,
+  marked: String,
+) -> #(language_server.State, List(Action)) {
+  language_server.from_editor(
+    state,
+    json("{\"id\":7,\"method\":\"textDocument/rename\"}")
+      |> with_params([
+        #("textDocument", json("{\"uri\":\"" <> file <> "\"}")),
+        #("position", json(range(source, marked).0)),
+        #("newName", json_value.String("fresh")),
+      ]),
+  )
+}
+
+/// The position and the new name of a question to Gleam.
+fn question(message: JsonValue) -> #(positions.Position, String) {
+  let assert Ok(at) = json_value.get(message, ["params", "position"])
+  let assert Ok(at) = positions.from_json(at)
+  let assert Ok(name) = json_value.get_string(message, ["params", "newName"])
+  #(at, name)
+}
+
+fn start_of(text: String, marked: String) -> positions.Position {
+  let assert Ok(at) = positions.from_json(json(range(text, marked).0))
+  at
+}
+
+/// Gives the answer of Gleam to a question: new names for marked names.
+fn gleam_renames(
+  state: language_server.State,
+  question: JsonValue,
+  module_text: String,
+  marked: List(String),
+) -> #(language_server.State, List(Action)) {
+  let assert Ok(id) = json_value.get(question, ["id"])
+  let edits =
+    list.map(marked, fn(marked) { edit_of(module_text, marked) })
+    |> string.join(",")
+  let result = "{\"changes\":{\"" <> module <> "\":[" <> edits <> "]}}"
+  language_server.from_gleam(
+    state,
+    json_value.Object([#("id", id), #("result", json(result))]),
+  )
+}
+
+fn edit_of(text: String, marked: String) -> String {
+  let #(start, end) = range(text, marked)
+  "{\"range\":{\"start\":"
+  <> start
+  <> ",\"end\":"
+  <> end
+  <> "},\"newText\":\"fresh\"}"
+}
+
+fn module_text(actions: List(Action)) -> String {
+  let assert [ToGleam(message), ..] = actions
+  let assert Ok(text) =
+    json_value.get_string(message, ["params", "textDocument", "text"])
+  text
+}
+
+/// The answer that changes marked names of the component file.
+fn renamed(source: String, marked: List(String)) -> List(Action) {
+  let edits = list.map(marked, edit_of(source, _)) |> string.join(",")
+  [
+    ToEditor(json(
+      "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"changes\":{\""
+      <> file
+      <> "\":["
+      <> edits
+      <> "]}}}",
+    )),
+  ]
+  |> same
+}
+
+/// The actions with the fields of each message in the order of their names.
+fn same(actions: List(Action)) -> List(Action) {
+  use action <- list.map(actions)
+  case action {
+    ToEditor(message) -> ToEditor(sorted(message))
+    _ -> action
+  }
+}
+
+fn sorted(value: JsonValue) -> JsonValue {
+  case value {
+    json_value.Object(fields) ->
+      list.map(fields, fn(field) { #(field.0, sorted(field.1)) })
+      |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+      |> json_value.Object
+    json_value.Array(items) -> json_value.Array(list.map(items, sorted))
+    _ -> value
+  }
+}
+
+fn error_of(actions: List(Action)) -> String {
+  let assert [ToEditor(message)] = actions
+  let assert Ok(text) = json_value.get_string(message, ["error", "message"])
+  text
+}
+
+pub fn a_rename_of_an_argument_has_its_label_and_its_default_test() {
+  let source = "<script args='title: String = \"a\"'></script><p>{title}</p>"
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, source, "<p>{|title|}")
+  let assert [ToGleam(first)] = actions
+  assert question(first).1 == "fresh"
+
+  let #(state, actions) =
+    gleam_renames(state, first, text, ["title |title|:", "text(|title|)"])
+  let assert [ToGleam(second)] = actions
+  assert question(second)
+    == #(start_of(text, "fn |default_title|("), "default_fresh")
+
+  let #(state, actions) =
+    gleam_renames(state, second, text, ["fn |default_title|("])
+  let assert [ToGleam(third)] = actions
+  assert question(third) == #(start_of(text, "view(|title| "), "fresh")
+
+  let #(state, actions) = gleam_renames(state, third, text, ["view(|title| "])
+  assert same(actions) == renamed(source, ["'|title|:", "<p>{|title|}"])
+  // The search is complete.
+  assert same(rename(state, "<p>x</p>", "<|p|>").1)
+    == same([ToEditor(json("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":null}"))])
+}
+
+pub fn a_rename_of_a_view_changes_its_closing_tags_test() {
+  let source =
+    "<.pill><!-- </.pill> -->a</.pill>{#view pill(children: List(Element(Int)))}<b>{@render children}</b>{/view}"
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, source, "a</.|pill|>")
+  let assert [ToGleam(message)] = actions
+  let #(_, actions) =
+    gleam_renames(state, message, text, ["fn |pill|(", "|pill|(children: ["])
+  assert same(actions)
+    == renamed(source, ["view |pill|(", "<.|pill|><!", "a</.|pill|>"])
+}
+
+pub fn a_name_that_generated_code_needs_has_no_rename_test() {
+  let source = "<p>{a}</p>"
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, source, "{|a|}")
+  let assert [ToGleam(message)] = actions
+  let #(_, actions) = gleam_renames(state, message, text, ["fn |view|("])
+  assert string.contains(error_of(actions), "for src/ui/a.gleamfc needs it")
+}
+
+pub fn a_file_with_an_error_has_no_rename_test() {
+  let source = "<p>{a}</div>"
+  let #(state, _) = open(source)
+  assert error_of(rename(state, source, "{|a|}").1)
+    == "Correct the error in this file first."
+}
+
+pub fn a_change_stops_a_rename_test() {
+  let source = "<p>{a}</p>"
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, source, "{|a|}")
+  let assert [ToGleam(message)] = actions
+  let #(state, actions) = change(state, "didChange", file, "<p>{b}</p>")
+  let assert [stopped, ..] = actions
+  assert string.contains(error_of([stopped]), "A file changed.")
+  assert gleam_renames(state, message, text, ["(|a|)"]).1 == []
+}

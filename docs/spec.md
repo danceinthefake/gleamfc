@@ -435,7 +435,8 @@ Rules:
 5. The elements in a view get the scope class of the file, so all views of a file share its `<style>`.
 6. Two views cannot have the same name, and the script must not define that name. The names `view` and `element` are errors.
 7. A value can have the name of a view, for example `row` in `{#each rows as row}<.row row={row} />{/each}`. In Gleam, the value then hides the function. The compiler thus puts the code of the view in a private function `gleamfc_row` and calls that one.
-8. If you write `<pill />` with no dot, the compiler reports it. If the name is also an HTML element, for example `label`, `<label>` stays the HTML element.
+8. The white space rules read only the markup of the view. If a call is in a `<pre>`, the text of the view still gets one space for each white space run. This is also true for a component in another file.
+9. If you write `<pill />` with no dot, the compiler reports it. If the name is also an HTML element, for example `label`, `<label>` stays the HTML element.
 
 <a id="spec-template-slots"></a>
 ### Slots

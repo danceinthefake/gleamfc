@@ -477,19 +477,25 @@ fn node_fragments(node: Node, shadowed: List(String)) -> List(Fragment) {
       |> list.flatten
       |> list.append(list.flat_map(otherwise, inner))
     Each(items:, pattern:, index:, key:, body:, otherwise:) -> {
-      // For a pattern that is not a name, the generated code has the index
-      // before the pattern. The map then has no position for the index.
-      let index = case index, text.is_name(pattern) {
-        Some(index), True -> [Fragment(",", index, "")]
-        _, _ -> []
+      let name = Fragment("as", pattern, "")
+      let names = case index {
+        None -> [name]
+        Some(index) -> {
+          let index = Fragment(",", index, "")
+          case text.is_name(pattern) {
+            True -> [name, index]
+            // The generated code has the index before a different pattern.
+            False -> [Swapped(moved: [name], others: [index])]
+          }
+        }
       }
       let key = case key {
         Some(key) -> [Fragment("(", key, ")}")]
         None -> []
       }
       list.flatten([
-        [Fragment("{#each", items, "as"), Fragment("as", pattern, "")],
-        index,
+        [Fragment("{#each", items, "as")],
+        names,
         key,
         list.flat_map(body, inner),
         list.flat_map(otherwise, inner),
@@ -901,7 +907,7 @@ fn is_name_char(char: String) -> Bool {
 /// Replaces the comments and the content of the `<script>` and `<style>`
 /// elements with spaces. The line breaks stay. Thus, a search for markup code
 /// does not find the same text there.
-fn blank_blocks(source: String) -> String {
+pub fn blank_blocks(source: String) -> String {
   blank_loop(source, [])
 }
 

@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
-import { Client, textOf } from "./lsp_client.mjs";
+import { Client, applyEdits, textOf } from "./lsp_client.mjs";
 
 const root = join(import.meta.dirname, "../../examples/counter");
 const file = "src/components/counter.gleamfc";
@@ -81,6 +81,36 @@ for (const target of ["javascript", "erlang"]) {
       assert.equal(lineOf(views, line.range), "{#view line()}<hr>{/view}");
       assert.match((await client.at("hover", file, views, "<b>{te|xt}</b>")).contents, /String/);
 
+      // A rename changes each file that uses the name. The panel is not open.
+      const panelFile = "src/components/panel.gleamfc";
+      const panelText = readFileSync(join(root, panelFile), "utf8");
+      client.change(file, source);
+      const newName = "values";
+      const at = "<panel.view it|ems";
+      const { changes } = await client.at("rename", file, source, at, { newName });
+      assert.deepEqual(Object.keys(changes).sort(), [client.uri(file), client.uri(panelFile)]);
+      const inPanel = applyEdits(panelText, changes[client.uri(panelFile)]);
+      assert.equal(inPanel, panelText.replace(/\bitems\b/g, "values"));
+      const inCounter = applyEdits(source, changes[client.uri(file)]);
+      assert.equal(inCounter, source.replace("<panel.view items", "<panel.view values"));
+
+      const word = await client.at("prepareRename", file, source, "</panel.vi|ew>");
+      assert.equal(textOf(source, word), "view");
+      const refused = await client.answerAt("rename", file, source, "<panel.vi|ew", { newName });
+      assert.match(refused.error.message, /cannot rename this name/);
+      const context = { includeDeclaration: true };
+      const uses = await client.at("references", file, source, at, { context });
+      assert.ok(uses.length >= 3);
+      assert.ok(uses.every((use) => use.uri.endsWith(".gleamfc")));
+
+      // The index comes before the pattern in the generated code.
+      const pairs = edit("{#each [#(1, 2)] as #(a, b), place}{int.to_string(a + b + place)}{/each}");
+      client.change(file, pairs);
+      const place = await client.at("rename", file, pairs, "+ pla|ce", { newName });
+      const inPairs = applyEdits(pairs, place.changes[client.uri(file)]);
+      assert.equal(inPairs, pairs.replace(/\bplace\b/g, "values"));
+      client.change(file, source);
+
       // The formatter changes only the lines of the script that are different.
       const messy = source.replace("import gleam/int\n", "import   gleam/int\n");
       assert.notEqual(messy, source);
@@ -137,4 +167,5 @@ test("Neovim uses the language server", { skip: !has_neovim }, async () => {
   assert.match(JSON.stringify(result.hover), /Int/);
   assert.equal(result.definition, "panel.gleamfc");
   assert.equal(result.formatted, true);
+  assert.deepEqual(result.renamed, { "counter.gleamfc": true, "panel.gleamfc": true });
 });

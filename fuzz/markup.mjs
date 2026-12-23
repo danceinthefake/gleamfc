@@ -418,7 +418,11 @@ function viewCall(scope, place, depth) {
 
 const hasText = (place) => ["phrasing", "flow", "text"].includes(place.kind);
 
-function staticText() {
+/**
+ * Makes static text. If a view has the text and its call is in a `<pre>`, the
+ * browser shows each space, so the value has the spaces of the compiler.
+ */
+function staticText(isCollapsed = false) {
   let source = "";
   let value = "";
   for (let count = 1 + below(3); count > 0; count--) {
@@ -426,7 +430,7 @@ function staticText() {
     const [written, shown] = chance(0.2) ? pick(references) : [word, word];
     const space = count > 1 ? pick([" ", " ", "\n  ", "  "]) : "";
     source += written + space;
-    value += shown + space;
+    value += shown + (isCollapsed && space !== "" ? " " : space);
   }
   return { kind: "text", source, value };
 }
@@ -459,7 +463,7 @@ function content(scope, place, depth, { trimmed = false, noLet = false } = {}) {
     if (kind === "comment") {
       nodes.push({ kind, source: pick(["<!-- c -->", "<!-- {x} <b> -->", "<!--\n-->"]) });
     }
-    if (kind === "text") nodes.push(staticText());
+    if (kind === "text") nodes.push(staticText(!place.preserved && place.ancestors?.includes("pre")));
     if (kind === "expression") {
       const text = string(scope, place.options);
       nodes.push({ kind: "text", source: `{${text.code}}`, value: text.value });
