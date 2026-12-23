@@ -10,6 +10,7 @@ import { Client, textOf } from "./lsp_client.mjs";
 const root = join(import.meta.dirname, "../../examples/counter");
 const file = "src/components/counter.gleamfc";
 const source = readFileSync(join(root, file), "utf8");
+const lineOf = (text, range) => text.split("\n")[range.start.line];
 const count = "Count: {int.to_string(model.count)}";
 const edit = (text) => {
   assert.ok(source.includes(count));
@@ -67,6 +68,19 @@ for (const target of ["javascript", "erlang"]) {
       const int = await client.at("definition", file, source, "int.to_str|ing(step)");
       assert.equal(basename(int.uri), "int.gleam");
 
+      // A small view in the same file, also if a value has its name.
+      const views = source.replace(
+        "</section>",
+        '</section>\n{#view mark(text: String)}<b>{text}</b>{/view}\n{#each ["a"] as mark}<.mark text={mark} />{/each}\n<.line />\n{#view line()}<hr>{/view}\n',
+      );
+      client.change(file, views);
+      const mark = await client.at("definition", file, views, "<.ma|rk text");
+      assert.match(textOf(views, mark.range), /^mark/);
+      assert.equal(lineOf(views, mark.range), "{#view mark(text: String)}<b>{text}</b>{/view}");
+      const line = await client.at("definition", file, views, "<.li|ne");
+      assert.equal(lineOf(views, line.range), "{#view line()}<hr>{/view}");
+      assert.match((await client.at("hover", file, views, "<b>{te|xt}</b>")).contents, /String/);
+
       // Completion after a dot, and a name that needs an import.
       const half = edit("{model.}");
       client.change(file, half);
@@ -87,6 +101,8 @@ for (const target of ["javascript", "erlang"]) {
 
       assert.equal(await client.stop(), 0);
     } finally {
+      // The server stops when its input ends. It is a child of `gleam run`.
+      client.server.stdin.destroy();
       client.server.kill();
     }
   });

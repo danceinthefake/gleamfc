@@ -93,7 +93,7 @@ const checks = {
       const source = componentFile(one, index);
       const module = project.read(`src/fuzz/c_${index}.gleam`);
       const output = compiler.compile_in_project(source, "x", `fuzz/c_${index}`, components)[0];
-      const map = sourcemap.new$(module, source, output.script, output.view);
+      const map = sourcemap.new$(module, source, output.script, output.views);
       for (const { 0: mark, index: place } of source.matchAll(/~\d+~/g)) {
         marks += 1;
         const want = position(source, place);

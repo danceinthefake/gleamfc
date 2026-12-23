@@ -359,7 +359,7 @@ fn compile_file(
                 generated: module,
                 source:,
                 script: output.script,
-                view: output.view,
+                views: output.views,
               ),
             )
           }

@@ -45,7 +45,7 @@ flowchart LR
 
 1. The file parser reads the file like HTML. It takes out the top-level `<script>` and `<style>` blocks and records their line and column, for error messages.
 2. The markup parser changes all other top-level content into a tree of nodes: elements, text, expressions, and control blocks. The file parser and the markup parser use one cursor, so each error has the correct line and column.
-3. The code generator writes the module: a header, the imports, the script, and the view function. Then gleamfc formats the module with `gleam format`.
+3. The code generator writes the module: a header, the imports, the script, and one function for each view. Then gleamfc formats the module with `gleam format`.
 4. The CSS scoper adds the scope class to each selector. gleamfc writes the CSS of all components to one file.
 5. `gleam build` compiles the generated modules with all other Gleam code.
 
@@ -167,7 +167,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 160 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 169 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, and files with errors do not crash the compiler. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |
 | `cd quickstart && node tutorial.mjs` | Each step of the [tutorial](tutorial.md) works, and the messages are the same as in the text. |

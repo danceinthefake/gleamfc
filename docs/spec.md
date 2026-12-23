@@ -102,7 +102,7 @@ The compiler gives each parameter a label that is equal to its name. Thus, a cal
 
 If a parameter name starts with `_`, the compiler does not add a label. The compiler does not add a return type. The Gleam compiler infers it.
 
-The compiler makes the view function if the file has markup or if the script has an `args` attribute. A view function with no markup returns `element.none()`.
+The compiler makes the view function if the file has markup or if the script has an `args` attribute. A view function with no markup returns an empty fragment.
 
 <a id="spec-template-optional"></a>
 ### Optional arguments
@@ -397,6 +397,40 @@ button.view(label: "Add", on_press: Increment)
 
 The view function of a component file has labeled parameters. Thus, a component call works for each component file.
 
+<a id="spec-template-views"></a>
+### Small views in one file
+
+`{#view}` makes a second view in the same file. Use it for markup that is in the file more than one time, or to give a name to a part of a long page.
+
+```html
+<p>Status: <.pill text="Open" /> <.pill text="Late" kind="danger" /></p>
+
+{#view pill(text: String, kind: String = "plain")}
+  <span class="pill {kind}">{text}</span>
+{/view}
+```
+
+The text in the parentheses follows the same rules as [The view arguments](#spec-template-args) and [Optional arguments](#spec-template-optional). The dot in `<.pill />` means "from this file". Each `{#view}` becomes a public function:
+
+```gleam
+pub fn pill(text text: String, kind kind: String) { ... }
+
+pub fn pill_default_kind() -> String { "plain" }
+```
+
+Thus, other files can use the view too. If this file is `src/ui.gleamfc`, they import `ui` and write `<ui.pill text="Open" />`. A file that has only `{#view}` blocks has no function `view`.
+
+Rules:
+
+1. Write `{#view}` at the top level of the file. It can be before or after its calls. The white space around it is layout.
+2. Write the parentheses also for a view with no arguments: `{#view line()}`.
+3. A view sees only its own arguments, the imports, and the names in the script. It does not see the arguments of the file, for example `model`. Give it each value that it needs.
+4. A call follows the rules of [Component calls](#spec-template-components). A view can have slots and `children`, and it can call itself or another view. If two views call each other and the type of the messages is a type variable such as `msg`, Gleam cannot always find their types. If it then reports a type mismatch, use a type such as `Msg`.
+5. The elements in a view get the scope class of the file, so all views of a file share its `<style>`.
+6. Two views cannot have the same name, and the script must not define that name. The names `view` and `element` are errors.
+7. A value can have the name of a view, for example `row` in `{#each rows as row}<.row row={row} />{/each}`. In Gleam, the value then hides the function. The compiler thus puts the code of the view in a private function `gleamfc_row` and calls that one.
+8. If you write `<pill />` with no dot, the compiler reports it. If the name is also an HTML element, for example `label`, `<label>` stays the HTML element.
+
 <a id="spec-template-slots"></a>
 ### Slots
 
@@ -534,7 +568,8 @@ The generated module has these parts, in this order:
 2. The imports that the generated code needs. The compiler uses an alias that starts with `gleamfc_`, for example `gleamfc_element` for `lustre/element`. If the script already imports the module, the compiler uses the alias of the script and adds no import.
 3. The script, without changes.
 4. The view function, if the file has markup or an `args` attribute.
-5. One function for each default of an argument. See [Optional arguments](#spec-template-optional).
+5. One function for each `{#view}`. See [Small views in one file](#spec-template-views).
+6. After each view, one function for each default of its arguments. See [Optional arguments](#spec-template-optional).
 
 The compiler formats the module with `gleam format`. Thus, `gleam format --check` accepts the module. If the formatter fails, the compiler writes the module without formatting, and `gleam build` shows the syntax error.
 

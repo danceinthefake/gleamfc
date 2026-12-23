@@ -43,6 +43,10 @@ pub fn brace() -> String {
     const answer = "js";
   </script>
 </section>
+{#view pill(text: String, size: Int = 41)}
+  <b>{text}</b>
+{/view}
+<.pill text="Open" /><.pill text="b"></.pill>
 <my-element title='x {Title} y'></my-element>
 
 <style>

@@ -50,6 +50,16 @@ pub type Node {
   /// `{@let pattern = expression}`: the text after `let`. Only text that is
   /// white space can be before it in its list of nodes.
   Let(String)
+  /// `{#view name(args)}`: a small view with its own function. It is only at
+  /// the top level of a file. `start` and `end` are the line and the column
+  /// of its first character and of the character after it.
+  Define(
+    name: String,
+    args: String,
+    body: List(Node),
+    start: #(Int, Int),
+    end: #(Int, Int),
+  )
 }
 
 pub type Attribute {
@@ -97,6 +107,8 @@ type Context {
     /// The element around the nodes if an HTML parser reads only text there:
     /// `textarea` or `title`. If not, it is empty.
     text_only: String,
+    /// The names of the `{#view}` blocks of the file.
+    views: List(String),
   )
 }
 
@@ -107,6 +119,7 @@ const root =
     in_call: False,
     continues: False,
     text_only: "",
+    views: [],
   )
 
 /// Parses template text that has no top-level blocks. `line` and `column`
@@ -125,19 +138,44 @@ pub fn parse(
 /// Parses top-level markup of a component file. It stops at the end of the
 /// input or at a top-level `<script>` or `<style>` block, which the cursor
 /// stays on. A text node of one space at either edge is removed. `after` has
-/// the markup that comes before this part of the file.
+/// the markup that comes before this part of the file. `views` has the names
+/// of all `{#view}` blocks of the file. In the result, these blocks come last.
 pub fn segment(
   cur: Cursor,
   after after: List(Node),
+  views views: List(String),
 ) -> Result(#(List(Node), Cursor), Diagnostic) {
-  let context = Context(..root, continues: has_content(after))
+  let context = Context(..root, continues: has_content(after), views:)
   use #(nodes, rest) <- result.try(nodes_loop(cur, context, True, []))
   let nodes = settle_space(nodes)
   use Nil <- result.map(case is_block_start(rest) {
     True -> Ok(Nil)
     False -> check_end(rest)
   })
-  #(trim_space_nodes(nodes), rest)
+  let #(views, others) = list.partition(nodes, is_view)
+  #(list.append(trim_space_nodes(others), views), rest)
+}
+
+/// True for a `{#view}` block.
+pub fn is_view(node: Node) -> Bool {
+  case node {
+    Define(..) -> True
+    _ -> False
+  }
+}
+
+/// All nodes that are directly in a node, from each of its branches.
+pub fn inner_nodes(node: Node) -> List(Node) {
+  case node {
+    Element(children:, ..) | Call(children:, ..) -> children
+    If(branches:, otherwise:) ->
+      list.flat_map(branches, fn(branch) { branch.1 })
+      |> list.append(otherwise)
+    Each(body:, otherwise:, ..) -> list.append(body, otherwise)
+    Case(clauses:, ..) -> list.flat_map(clauses, fn(clause) { clause.1 })
+    Key(body:, ..) | Slot(body:, ..) | Define(body:, ..) -> body
+    Text(_) | Expression(_) | Render(_) | RawText(..) | Let(_) -> []
+  }
 }
 
 /// True if the cursor is on `<script` or `<style`, then white space or `>`.
@@ -223,11 +261,12 @@ fn settle_loop(nodes: List(Node), out: List(Node)) -> List(Node) {
   }
 }
 
-/// True if the content of the element or block starts or ends here. A `{@let}`
-/// and a `{#slot}` are not a part of the content around them.
+/// True if the content of the element or block starts or ends here. A
+/// `{@let}`, a `{#slot}`, and a `{#view}` are not a part of the content around
+/// them.
 fn is_edge(nodes: List(Node)) -> Bool {
   case nodes {
-    [] | [Let(_), ..] | [Slot(..), ..] -> True
+    [] | [Let(_), ..] | [Slot(..), ..] | [Define(..), ..] -> True
     _ -> False
   }
 }
@@ -264,9 +303,10 @@ fn nodes_loop(
         False -> element(cur, context) |> result.map(one_node)
       }
     Ok("{") ->
-      case tag_word(cur, "{@") {
-        "let" -> let_tag(cur, context, found) |> result.map(one_node)
-        _ -> brace(cur, context) |> result.map(one_node)
+      case tag_word(cur, "{@"), tag_word(cur, "{#") {
+        "let", _ -> let_tag(cur, context, found) |> result.map(one_node)
+        _, "view" -> view_block(cur, context, top) |> result.map(one_node)
+        _, _ -> brace(cur, context) |> result.map(one_node)
       }
     _ -> static_text(cur, context)
   }
@@ -292,9 +332,12 @@ fn trim_space_nodes(children: List(Node)) -> List(Node) {
   |> list.reverse
 }
 
-/// True if the nodes have more than white space and `{@let}` tags.
+/// True if the nodes have more than white space, `{@let}` tags, and `{#view}`
+/// blocks.
 fn has_content(nodes: List(Node)) -> Bool {
-  list.any(nodes, fn(node) { !is_blank(node) && !is_let(node) })
+  list.any(nodes, fn(node) {
+    !is_blank(node) && !is_let(node) && !is_view(node)
+  })
 }
 
 fn is_blank(node: Node) -> Bool {
@@ -416,6 +459,7 @@ fn element(
   })
   let #(tag, after_tag) = cursor.take_while(cursor.advance(start), is_tag_char)
   use Nil <- result.try(check_tag(start, tag))
+  use Nil <- result.try(check_dot(start, tag, context))
   use Nil <- result.try(check_text_only(start, context))
   let is_call = string.contains(tag, ".")
   use Nil <- result.try(case is_call {
@@ -466,6 +510,7 @@ fn element(
           in_call: is_call,
           continues: False,
           text_only:,
+          views: context.views,
         )
       children(start, tag, rest, context)
     }
@@ -662,6 +707,49 @@ fn check_tag(start: Cursor, tag: String) -> Result(Nil, Diagnostic) {
   }
 }
 
+/// The HTML elements that have the form of a Gleam name. A `{#view}` can have
+/// the same name, for example `label`.
+const html_names = [
+  "a", "abbr", "address", "area", "article", "aside", "audio", "b", "base",
+  "bdi", "bdo", "blockquote", "body", "br", "button", "canvas", "caption",
+  "cite", "code", "col", "colgroup", "data", "datalist", "dd", "del", "details",
+  "dfn", "dialog", "div", "dl", "dt", "em", "embed", "fieldset", "figcaption",
+  "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "head",
+  "header", "hgroup", "hr", "html", "i", "iframe", "img", "input", "ins", "kbd",
+  "label", "legend", "li", "link", "main", "map", "mark", "math", "menu", "meta",
+  "meter", "nav", "noscript", "object", "ol", "optgroup", "option", "output",
+  "p", "param", "picture", "pre", "progress", "q", "rp", "rt", "ruby", "s",
+  "samp", "script", "search", "section", "select", "slot", "small", "source",
+  "span", "strong", "style", "sub", "summary", "sup", "svg", "table", "tbody",
+  "td", "template", "textarea", "tfoot", "th", "thead", "time", "title", "tr",
+  "track", "u", "ul", "var", "video", "wbr",
+  // SVG and MathML.
+  "animate", "circle", "defs", "desc", "ellipse", "filter", "g", "image", "line",
+  "marker", "mask", "metadata", "mpath", "path", "pattern", "polygon",
+  "polyline", "rect", "set", "stop", "switch", "symbol", "text", "tspan", "use",
+  "view", "mfrac", "mi", "mn", "mo", "mover", "mrow", "msqrt", "msub", "msup",
+  "mtable", "mtd", "mtext", "mtr", "munder",
+]
+
+/// Finds a call of a `{#view}` with no dot. A browser accepts each tag name, so
+/// the page shows nothing useful and gives no error.
+fn check_dot(
+  start: Cursor,
+  tag: String,
+  context: Context,
+) -> Result(Nil, Diagnostic) {
+  case list.contains(context.views, tag) && !list.contains(html_names, tag) {
+    True ->
+      Error(cursor.error(
+        start,
+        "To call the {#view} of this file, write a dot before its name: <."
+          <> tag
+          <> " />.",
+      ))
+    False -> Ok(Nil)
+  }
+}
+
 /// Makes sure that a component call can become a Gleam function call.
 fn check_call(
   start: Cursor,
@@ -669,6 +757,7 @@ fn check_call(
   attributes: List(Attribute),
 ) -> Result(Nil, Diagnostic) {
   let is_function = case string.split(tag, ".") {
+    ["", function] -> text.is_label(function)
     [module, function] -> text.is_label(module) && text.is_label(function)
     _ -> False
   }
@@ -695,7 +784,7 @@ fn check_call(
     False, _, _ ->
       Error(cursor.error(
         start,
-        "A component call needs a module and a function, for example <button.view />.",
+        "A component call needs a module and a function, for example <button.view />. For a {#view} of this file, write <.name />.",
       ))
     True, False, Ok(message) -> Error(cursor.error(start, message))
     True, _, _ -> Ok(Nil)
@@ -975,7 +1064,7 @@ fn milliseconds(text: String) -> Result(Int, Nil) {
 
 /// Reads `{code}` in a tag. A control block is not permitted there.
 fn attribute_expression(cur: Cursor) -> Result(#(String, Cursor), Diagnostic) {
-  let names = ["if", "each", "case", "key", "slot"]
+  let names = ["if", "each", "case", "key", "slot", "view"]
   let tags =
     list.flat_map(names, fn(name) { ["{#" <> name, "{/" <> name] })
     |> list.append(["{:", "{@"])
@@ -1094,7 +1183,7 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
         cur,
         correct_tag(word)
           |> result.unwrap(
-            "Unknown block. Use {#if}, {#each}, {#case}, {#key}, or {#slot}.",
+            "Unknown block. Use {#if}, {#each}, {#case}, {#key}, {#slot}, or {#view}.",
           ),
       ))
     True, False, _ if at_word == "render" -> {
@@ -1129,6 +1218,7 @@ fn correct_tag(word: String) -> Result(String, Nil) {
     "case" -> Ok("{#case value}")
     "key" -> Ok("{#key value}")
     "slot" -> Ok("{#slot name}")
+    "view" | "snippet" -> Ok("{#view name(argument: Type)}")
     "else" -> Ok("{:else} or {:else if condition}")
     "elseif" | "elif" -> Ok("{:else if condition}")
     "is" -> Ok("{:is pattern}")
@@ -1455,6 +1545,57 @@ fn slot_block(
   use #(body, rest) <- result.try(branch(rest, Context(..context, parents: [])))
   use rest <- result.map(expect_end(start, rest, "slot"))
   #(Slot(name:, parameters:, body:), rest)
+}
+
+/// Reads `{#view name(argument: Type)}`. `top` is True at the top level.
+fn view_block(
+  start: Cursor,
+  context: Context,
+  top: Bool,
+) -> Result(#(Node, Cursor), Diagnostic) {
+  let error = fn(message) { Error(cursor.error(start, message)) }
+  use <- bool.lazy_guard(!top, fn() {
+    error(
+      "Put {#view} at the top level of the file, not in an element or a block.",
+    )
+  })
+  let header = cursor.take_expression(cursor.skip(start, "{#view"))
+  use #(header, rest) <- result.try(case header {
+    Ok(#("", _) as empty) -> Ok(empty)
+    _ -> tagged_expression(start, "{#view")
+  })
+  use #(name, args) <- result.try(
+    view_header(header)
+    |> result.replace_error(cursor.error(
+      start,
+      "Expected {#view name(argument: Type)}. With no arguments, write {#view name()}.",
+    )),
+  )
+  use <- bool.lazy_guard(name == "view" || name == "element", fn() {
+    error("A {#view} must not have the name " <> name <> ". gleamfc uses it.")
+  })
+  use #(body, rest) <- result.try(branch(
+    rest,
+    Context(..root, views: context.views),
+  ))
+  use rest <- result.map(expect_end(start, rest, "view"))
+  let start = #(start.line, start.column)
+  #(Define(name:, args:, body:, start:, end: #(rest.line, rest.column)), rest)
+}
+
+/// Splits the text after `{#view` into the name and the arguments.
+pub fn view_header(header: String) -> Result(#(String, String), Nil) {
+  let header = string.trim(header)
+  use #(name, args) <- result.try(string.split_once(header, "("))
+  let name = string.trim_end(name)
+  let is_complete =
+    text.is_label(name)
+    && !string.starts_with(name, "_")
+    && string.ends_with(args, ")")
+  case is_complete {
+    True -> Ok(#(name, string.drop_end(args, 1)))
+    False -> Error(Nil)
+  }
 }
 
 fn expect_end(

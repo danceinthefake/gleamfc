@@ -73,6 +73,16 @@ import gleam/int
 
 The old views can call `price_row.view(name: "Tea", cents: 250, is_new: False)` until you move them too. In a `.gleam` file, you must write all arguments.
 
+If a small view is for one page only, or if you have many small helpers, do not make a file for each one. Put them in one file with `{#view}`:
+
+```html
+{#view price(cents: Int)}
+  <span class="price">{int.to_string(cents)}</span>
+{/view}
+```
+
+In the same file, write `<.price cents={250} />`. In other files, write `<ui.price cents={250} />` if the file is `ui.gleamfc`. See [Small views in one file](spec.md#spec-template-views).
+
 <a id="migrate-table"></a>
 ### What to write
 
@@ -85,6 +95,7 @@ The old views can call `price_row.view(name: "Tea", cents: 250, is_new: False)` 
 | `attribute.style("width", w <> "%")` | `style:width="{w}%"` |
 | `event.on_input(Typed)` | `on:input={Typed}` |
 | `list.map(items, row)`, `list.index_map` | `{#each items as item}`, `{#each items as item, index}` |
+| A private helper function that returns an `Element` | `{#view name(args)}` and `<.name />` |
 | `case items { [] -> ... }` around a list | `{:else}` in `{#each}` |
 | `keyed.ul`, `keyed.div` | `{#each items as item (item.id)}` |
 | `let` before the element | `{@let total = ...}` as the first content of the element |
@@ -107,4 +118,4 @@ Your style sheet continues to work, because gleamfc does not change a class name
 <a id="migrate-proof"></a>
 ## Proof
 
-We moved one open-source Lustre app of another person in this way. It has three pages, SVG charts, and about 1,860 lines of view code. The component files have about 910 lines. A program did the same 400 random clicks and inputs in the old and in the new app. After each one, the elements, the attributes, and the text of both pages were the same. The tests of the app also passed.
+We moved one open-source Lustre app of another person in this way. It has three pages, SVG charts, and about 1,860 lines of view code. With one file for each view, it had 33 component files and about 910 lines. With one file for each part of the app and `{#view}` for the small views, it has 5 files and about 800 lines. A program did the same 400 random clicks and inputs in the old app and in both new versions. After each one, the elements, the attributes, and the text of the pages were the same. The tests of the app also passed.

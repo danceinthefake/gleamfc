@@ -49,7 +49,12 @@ pub fn new(
 ) -> Positions {
   let source = string.replace(source, "\r\n", "\n")
   let map =
-    sourcemap.new(generated:, source:, script: output.script, view: output.view)
+    sourcemap.new(
+      generated:,
+      source:,
+      script: output.script,
+      views: output.views,
+    )
   let to_source = sourcemap.markup_positions(map)
   let to_generated =
     dict.fold(to_source, dict.new(), fn(found, from, to) {

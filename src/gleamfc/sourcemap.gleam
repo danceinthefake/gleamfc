@@ -16,9 +16,9 @@ import gleam/result
 import gleam/string
 import gleamfc/codegen
 import gleamfc/template.{
-  type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Each, Element,
-  Event, Expression, Flag, If, Key, Let, Literal, RawText, Render, Slot, Spread,
-  StyleOf, Text, Value,
+  type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Define, Each,
+  Element, Event, Expression, Flag, If, Key, Let, Literal, RawText, Render, Slot,
+  Spread, StyleOf, Text, Value,
 }
 import gleamfc/text
 
@@ -41,32 +41,43 @@ pub opaque type SourceMap {
 /// - `source` is the text of the component file.
 /// - `script` is the script block: its content and the line of its first
 ///   character in the source, if the file has a script.
-/// - `view` is the view of the file, if it has one.
+/// - `views` has the views of the file, in the order of the generated module.
 pub fn new(
   generated generated: String,
   source source: String,
   script script: Option(#(String, Int)),
-  view view: Option(codegen.View),
+  views views: List(codegen.View),
 ) -> SourceMap {
   let source = string.replace(source, "\r\n", "\n")
   let generated_lines = string.split(generated, "\n")
+  let shadowed = codegen.shadowed(views)
   let view_line =
     generated_lines
-    |> list.take_while(fn(line) { !string.starts_with(line, "pub fn view(") })
+    |> list.take_while(fn(line) {
+      case views {
+        [] -> True
+        [first, ..] -> function_of(line, [first], shadowed) == Error(Nil)
+      }
+    })
     |> list.length
     |> int.add(1)
-  let markup = case view {
-    None -> dict.new()
-    Some(view) -> {
-      let view_code =
+  let markup = case views {
+    [] -> dict.new()
+    _ -> {
+      let code =
         marks(generated, True)
         |> list.drop_while(fn(mark) { mark.line < view_line })
-      // The body starts at the first brace. A parameter has none.
-      let body = list.drop_while(view_code, fn(mark) { mark.char != "{" })
       let source = marks(blank_blocks(source), False)
-      let #(parameters, nodes) = fragments(view)
-      dict.new()
-      |> locate(parameters, view_code, source, view_code, source)
+      let starts = view_starts(generated_lines, view_line, views, shadowed)
+      use found, view <- list.fold(views, dict.new())
+      let code = view_code(code, view, starts)
+      // The body starts at the first brace. A parameter has none.
+      let body = list.drop_while(code, fn(mark) { mark.char != "{" })
+      let source = view_source(source, view, views)
+      let #(parameters, nodes) = fragments(view, shadowed)
+      found
+      |> locate_name(view, code, source, shadowed)
+      |> locate(parameters, code, source, code, source)
       |> locate(nodes, body, source, body, source)
       |> locate_defaults(view, body, source)
     }
@@ -82,6 +93,111 @@ pub fn new(
     script_start_line:,
     view_line:,
   )
+}
+
+/// The view that has its code in the function that starts at a line of the
+/// generated module.
+fn function_of(
+  line: String,
+  views: List(codegen.View),
+  shadowed: List(String),
+) -> Result(String, Nil) {
+  use <- guard(
+    !string.starts_with(line, "pub fn ") && !string.starts_with(line, "fn "),
+    Error(Nil),
+  )
+  list.map(views, fn(view) { view.name })
+  |> list.find(fn(name) {
+    let start = "fn " <> codegen.function_name(name, shadowed) <> "("
+    string.starts_with(line, start) || string.starts_with(line, "pub " <> start)
+  })
+}
+
+/// The line of each view function in the generated module, with its name. A
+/// different function after them is one more start, with no name.
+fn view_starts(
+  lines: List(String),
+  first: Int,
+  views: List(codegen.View),
+  shadowed: List(String),
+) -> List(#(String, Int)) {
+  let #(_, found) =
+    list.drop(lines, first - 1)
+    |> list.fold(#(first, []), fn(state, line) {
+      let #(number, found) = state
+      let is_public =
+        list.any(views, fn(view) {
+          string.starts_with(line, "pub fn " <> view.name <> "(")
+        })
+      case function_of(line, views, shadowed) {
+        Ok(name) -> #(number + 1, [#(name, number), ..found])
+        // The public function of a view that has a different name.
+        Error(Nil) if is_public -> #(number + 1, [#("", number), ..found])
+        Error(Nil) -> #(number + 1, found)
+      }
+    })
+  list.reverse(found)
+}
+
+/// The marks of one view in the generated module, with its defaults.
+fn view_code(
+  code: List(Mark),
+  view: codegen.View,
+  starts: List(#(String, Int)),
+) -> List(Mark) {
+  case list.drop_while(starts, fn(start) { start.0 != view.name }) {
+    [#(_, first), #(_, next), ..] ->
+      list.filter(code, fn(mark) { mark.line >= first && mark.line < next })
+    [#(_, first)] -> list.filter(code, fn(mark) { mark.line >= first })
+    [] -> []
+  }
+}
+
+/// The marks of one view in the component file.
+fn view_source(
+  source: List(Mark),
+  view: codegen.View,
+  views: List(codegen.View),
+) -> List(Mark) {
+  let is_in = fn(mark: Mark, view: codegen.View) {
+    case view.place {
+      None -> False
+      Some(#(start, end)) -> {
+        let at = #(mark.line, mark.column)
+        compare(at, start) != order.Lt && compare(at, end) == order.Lt
+      }
+    }
+  }
+  case view.place, views {
+    Some(_), _ -> list.filter(source, is_in(_, view))
+    None, [_] -> source
+    None, _ ->
+      list.filter(source, fn(mark) { !list.any(views, is_in(mark, _)) })
+  }
+}
+
+/// Finds the name of a `{#view}`, so that an editor can go to it.
+fn locate_name(
+  found: Dict(#(Int, Int), #(Int, Int)),
+  view: codegen.View,
+  code: List(Mark),
+  source: List(Mark),
+  shadowed: List(String),
+) -> Dict(#(Int, Int), #(Int, Int)) {
+  let name = squeeze(view.name)
+  let function = codegen.function_name(view.name, shadowed)
+  let prefix = string.drop_end(function, string.length(view.name))
+  let places = {
+    use from <- result.try(after(code, squeeze("fn" <> prefix)))
+    use #(from, _) <- result.try(take(from, name, []))
+    use to <- result.try(after(source, squeeze("{#view")))
+    use #(to, _) <- result.map(take(to, name, []))
+    #(from, to)
+  }
+  case view.place, places {
+    Some(_), Ok(#(from, to)) -> pair_marks(found, from, to)
+    _, _ -> found
+  }
 }
 
 /// Maps a line and a column of the generated module to a line and a column
@@ -266,6 +382,9 @@ type Fragment {
   /// The name of an argument in a component call. In the generated code, a
   /// colon comes directly after it.
   Label(before: String, code: String)
+  /// A call of a `{#view}` in the same file, and the name of the function in
+  /// the generated code. That name can have a prefix.
+  Function(name: String, function: String)
   /// Fragments that have a different order in the two files. The source has
   /// `moved` and then `others`. The generated code has `others` first.
   Swapped(moved: List(Fragment), others: List(Fragment))
@@ -273,7 +392,10 @@ type Fragment {
 
 /// The parameters of a view and the code of its nodes, in the order that the
 /// code generator writes them.
-fn fragments(view: codegen.View) -> #(List(Fragment), List(Fragment)) {
+fn fragments(
+  view: codegen.View,
+  shadowed: List(String),
+) -> #(List(Fragment), List(Fragment)) {
   let parameters =
     text.split_top_level(view.args, ",")
     |> list.map(fn(parameter) {
@@ -284,12 +406,14 @@ fn fragments(view: codegen.View) -> #(List(Fragment), List(Fragment)) {
         |> result.unwrap(parameter)
       Fragment("", declaration, "")
     })
-  #(parameters, list.flat_map(view.nodes, node_fragments))
+  #(parameters, list.flat_map(view.nodes, node_fragments(_, shadowed)))
 }
 
-fn node_fragments(node: Node) -> List(Fragment) {
+fn node_fragments(node: Node, shadowed: List(String)) -> List(Fragment) {
+  let inner = node_fragments(_, shadowed)
   case node {
-    Text(_) -> []
+    // `fragments` reads each view of the file.
+    Text(_) | Define(..) -> []
     Expression(code) -> [Fragment("{", code, "}")]
     Let(code) -> [Fragment("{@let", code, "}")]
     Render(code) -> [Fragment("{@render", code, "}")]
@@ -307,19 +431,19 @@ fn node_fragments(node: Node) -> List(Fragment) {
         Error(Nil) ->
           list.append(
             list.flat_map(attributes, attribute_fragments),
-            list.flat_map(children, node_fragments),
+            list.flat_map(children, inner),
           )
       }
     Element(attributes:, children:, ..) ->
       list.append(
         list.flat_map(attributes, attribute_fragments),
-        list.flat_map(children, node_fragments),
+        list.flat_map(children, inner),
       )
     Call(function:, attributes:, children:) -> {
       // The generated code has the slots before the children.
       let #(slots, children) = codegen.split_slots(children)
       list.flatten([
-        [Fragment("<", function, "")],
+        [call_fragment(function, shadowed)],
         list.flat_map(attributes, fn(attribute) {
           let fragments = attribute_fragments(attribute)
           case attribute, string.ends_with(function, ".element") {
@@ -331,15 +455,15 @@ fn node_fragments(node: Node) -> List(Fragment) {
           }
         }),
         list.flat_map(slots, fn(slot) {
-          [Label("{#slot", slot.0), ..slot_fragments(slot.1, slot.2)]
+          [Label("{#slot", slot.0), ..slot_fragments(slot.1, slot.2, shadowed)]
         }),
-        list.flat_map(children, node_fragments),
+        list.flat_map(children, inner),
       ])
     }
-    Slot(parameters:, body:, ..) -> slot_fragments(parameters, body)
+    Slot(parameters:, body:, ..) -> slot_fragments(parameters, body, shadowed)
     Key(value:, body:) -> [
       Fragment("{#key", value, "}"),
-      ..list.flat_map(body, node_fragments)
+      ..list.flat_map(body, inner)
     ]
     If(branches:, otherwise:) ->
       branches
@@ -348,13 +472,10 @@ fn node_fragments(node: Node) -> List(Fragment) {
           0 -> "{#if"
           _ -> "{:elseif"
         }
-        [
-          Fragment(before, branch.0, "}"),
-          ..list.flat_map(branch.1, node_fragments)
-        ]
+        [Fragment(before, branch.0, "}"), ..list.flat_map(branch.1, inner)]
       })
       |> list.flatten
-      |> list.append(list.flat_map(otherwise, node_fragments))
+      |> list.append(list.flat_map(otherwise, inner))
     Each(items:, pattern:, index:, key:, body:, otherwise:) -> {
       // For a pattern that is not a name, the generated code has the index
       // before the pattern. The map then has no position for the index.
@@ -370,25 +491,30 @@ fn node_fragments(node: Node) -> List(Fragment) {
         [Fragment("{#each", items, "as"), Fragment("as", pattern, "")],
         index,
         key,
-        list.flat_map(body, node_fragments),
-        list.flat_map(otherwise, node_fragments),
+        list.flat_map(body, inner),
+        list.flat_map(otherwise, inner),
       ])
     }
     Case(subject:, clauses:) -> [
       Fragment("{#case", subject, "}"),
       ..list.flat_map(clauses, fn(clause) {
-        [
-          Fragment("{:is", clause.0, "}"),
-          ..list.flat_map(clause.1, node_fragments)
-        ]
+        [Fragment("{:is", clause.0, "}"), ..list.flat_map(clause.1, inner)]
       })
     ]
+  }
+}
+
+fn call_fragment(function: String, shadowed: List(String)) -> Fragment {
+  case function {
+    "." <> name -> Function(name, codegen.function_name(name, shadowed))
+    _ -> Fragment("<", function, "")
   }
 }
 
 fn slot_fragments(
   parameters: List(String),
   body: List(Node),
+  shadowed: List(String),
 ) -> List(Fragment) {
   parameters
   |> list.index_map(fn(parameter, index) {
@@ -397,7 +523,7 @@ fn slot_fragments(
       _ -> Fragment(",", parameter, "")
     }
   })
-  |> list.append(list.flat_map(body, node_fragments))
+  |> list.append(list.flat_map(body, node_fragments(_, shadowed)))
 }
 
 fn attribute_fragments(attribute: Attribute) -> List(Fragment) {
@@ -513,6 +639,14 @@ fn in_generated(
   case fragment {
     Fragment(code:, ..) -> find(code, False)
     Label(code:, ..) -> find(code, True)
+    Function(name:, function:) -> {
+      let find = find_call(_, squeeze(function <> "("))
+      use #(taken, rest) <- result.map(
+        find(marks) |> result.lazy_or(fn() { find(all) }),
+      )
+      let prefix = string.length(function) - string.length(name)
+      #(list.drop(taken, prefix) |> list.take(string.length(name)), rest)
+    }
     Swapped(..) -> Error(Nil)
   }
 }
@@ -532,6 +666,7 @@ fn in_source(
   case fragment {
     Fragment(before:, code:, after:) -> find(before, code, after, False)
     Label(before:, code:) -> find(before, code, "", True)
+    Function(name:, ..) -> find("<.", name, "", False)
     Swapped(..) -> Error(Nil)
   }
 }
@@ -548,7 +683,7 @@ fn locate_defaults(
   let places = {
     use #(declaration, code) <- result.try(string.split_once(parameter, "="))
     use label <- result.try(codegen.optional_labels(parameter) |> list.first)
-    let start = "pub fn " <> codegen.default_function(label) <> "("
+    let start = "pub fn " <> codegen.default_function(view.name, label) <> "("
     use at_function <- result.try(after(generated, squeeze(start)))
     use at_body <- result.try(after(at_function, ["{"]))
     use #(from, _) <- result.try(take(at_body, squeeze(code), []))
@@ -580,12 +715,35 @@ fn after(marks: List(Mark), wanted: List(String)) -> Result(List(Mark), Nil) {
 /// True if the value of an argument is the default that the code generator
 /// adds, for example `button.default_kind()`.
 fn is_default(value: List(Mark), label: List(String)) -> Bool {
-  let after_module =
-    list.drop_while(value, fn(mark) { is_name_char(mark.char) })
-  let call =
-    list.append(squeeze("." <> codegen.default_function("")), label)
-    |> list.append(["(", ")"])
-  take(after_module, call, []) != Error(Nil)
+  let name = fn(marks) {
+    list.split_while(marks, fn(mark: Mark) { is_name_char(mark.char) })
+  }
+  let #(first, rest) = name(value)
+  // A call in the same file has no module.
+  let #(function, rest) = case rest {
+    [Mark(char: ".", ..), ..rest] -> name(rest)
+    _ -> #(first, rest)
+  }
+  let function = list.map(function, fn(mark) { mark.char }) |> string.concat
+  let default = codegen.default_function("view", string.concat(label))
+  let is_function =
+    function == default || string.ends_with(function, "_" <> default)
+  is_function && take(rest, ["(", ")"], []) != Error(Nil)
+}
+
+/// Finds the call of a function that has no module before it.
+fn find_call(
+  marks: List(Mark),
+  call: List(String),
+) -> Result(#(List(Mark), List(Mark)), Nil) {
+  case marks {
+    [] -> Error(Nil)
+    [first, ..next] ->
+      case first.inside, take(marks, call, []) {
+        False, Ok(found) -> Ok(found)
+        _, _ -> find_call(next, call)
+      }
+  }
 }
 
 /// Finds code in the generated module. Returns its marks and the marks after

@@ -103,32 +103,12 @@ pub fn view(model model: Model) {
       ),
       case model.problem {
         Some(NotSaved) ->
-          gleamfc_element.element(
-            "p",
-            [
-              gleamfc_attribute.attribute("class", "problem"),
-              gleamfc_attribute.attribute("role", "alert"),
-              gleamfc_attribute.class("gleamfc-habits-app"),
-            ],
-            [
-              gleamfc_element.text(
-                "The browser does not save the habits. They are gone when you close the page.",
-              ),
-            ],
+          problem(
+            text: "The browser does not save the habits. They are gone when you close the page.",
           )
         Some(NotReadable) ->
-          gleamfc_element.element(
-            "p",
-            [
-              gleamfc_attribute.attribute("class", "problem"),
-              gleamfc_attribute.attribute("role", "alert"),
-              gleamfc_attribute.class("gleamfc-habits-app"),
-            ],
-            [
-              gleamfc_element.text(
-                "The app cannot read the saved habits. A copy of them stays in the browser.",
-              ),
-            ],
+          problem(
+            text: "The app cannot read the saved habits. A copy of them stays in the browser.",
           )
         None -> gleamfc_element.fragment([])
       },
@@ -384,5 +364,17 @@ pub fn view(model model: Model) {
         ],
       ),
     ],
+  )
+}
+
+pub fn problem(text text: String) {
+  gleamfc_element.element(
+    "p",
+    [
+      gleamfc_attribute.attribute("class", "problem"),
+      gleamfc_attribute.attribute("role", "alert"),
+      gleamfc_attribute.class("gleamfc-habits-app"),
+    ],
+    [gleamfc_element.text(text)],
   )
 }

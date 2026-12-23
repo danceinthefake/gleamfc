@@ -42,9 +42,9 @@ fn days_text(count: Int) -> String {
 
   {#case model.problem}
     {:is Some(NotSaved)}
-      <p class="problem" role="alert">The browser does not save the habits. They are gone when you close the page.</p>
+      <.problem text="The browser does not save the habits. They are gone when you close the page." />
     {:is Some(NotReadable)}
-      <p class="problem" role="alert">The app cannot read the saved habits. A copy of them stays in the browser.</p>
+      <.problem text="The app cannot read the saved habits. A copy of them stays in the browser." />
     {:is None}
   {/case}
 
@@ -121,6 +121,10 @@ fn days_text(count: Int) -> String {
     </dl>
   </details>
 </main>
+
+{#view problem(text: String)}
+  <p class="problem" role="alert">{text}</p>
+{/view}
 
 <style>
 main { box-sizing: border-box; max-width: 560px; margin: 0 auto; padding: 24px 16px; }

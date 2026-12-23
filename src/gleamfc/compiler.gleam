@@ -18,12 +18,12 @@ import gleamfc/unused
 pub type Output {
   /// `module` is the Gleam source of the generated module. `css` is the
   /// style of the component after scoping, if the file has a style block.
-  /// `view` and `script` let `gleamfc/sourcemap` map errors back to the file:
+  /// `views` and `script` let `gleamfc/sourcemap` map errors back to the file:
   /// `script` is the script content and the line where it starts.
   Output(
     module: String,
     css: Option(String),
-    view: Option(codegen.View),
+    views: List(codegen.View),
     script: Option(#(String, Int)),
     /// Problems that do not stop the compiler.
     warnings: List(Diagnostic),
@@ -56,8 +56,18 @@ pub fn compile_in_project(
 ) -> Result(Output, Diagnostic) {
   use component <- result.try(sfc.parse(source))
   use script <- result.try(script(component.script))
-  let view = view(component.script, component.markup)
-  use Nil <- result.try(check_defaults(component.script, view))
+  let #(blocks, markup) = list.partition(component.markup, template.is_view)
+  let view = view(component.script, markup)
+  let views =
+    list.filter_map(blocks, fn(node) {
+      case node {
+        template.Define(name:, args:, body:, start:, end:) ->
+          Ok(codegen.View(name:, args:, nodes: body, place: Some(#(start, end))))
+        _ -> Error(Nil)
+      }
+    })
+    |> list.append(option.values([view]), _)
+  use Nil <- result.try(check_views(component.script, views))
   use style <- result.try(
     check_attributes(component.style, "style", ["global"]),
   )
@@ -81,7 +91,7 @@ pub fn compile_in_project(
     codegen.module(
       source_path: path,
       script:,
-      view:,
+      views:,
       scope_class:,
       stateful:,
       optional: optional_arguments(source, script, components),
@@ -93,7 +103,7 @@ pub fn compile_in_project(
       unused.styles(block.content, block.line, block.column, component.markup)
     _, _ -> []
   }
-  Ok(Output(module:, css: style_css, view:, script: script_position, warnings:))
+  Ok(Output(module:, css: style_css, views:, script: script_position, warnings:))
 }
 
 /// Finds the component calls in the markup and reads the component file of
@@ -103,49 +113,91 @@ fn optional_arguments(
   script: String,
   components: fn(String) -> Result(String, Nil),
 ) -> List(#(String, List(String))) {
-  use #(module, alias) <- list.filter_map(codegen.imports(script))
-  let function = alias <> ".view"
-  use <- bool.guard(!string.contains(source, "<" <> function), Error(Nil))
-  use text <- result.try(components(module))
-  use args <- result.map(sfc.arguments(text))
-  #(function, codegen.optional_labels(args))
+  use #(module, alias) <- list.flat_map(codegen.imports(script))
+  let function = fn(name) { alias <> "." <> name }
+  use <- bool.guard(!string.contains(source, "<" <> function("")), [])
+  let text = components(module) |> result.unwrap("")
+  let main = sfc.arguments(text) |> result.map(fn(args) { [#("view", args)] })
+  use #(name, args) <- list.map(list.append(
+    result.unwrap(main, []),
+    sfc.views(text),
+  ))
+  #(function(name), codegen.optional_labels(args))
 }
 
-/// Makes sure that each default can become a function.
-fn check_defaults(
+/// Makes sure that each view and each default can become a function with its
+/// own name.
+fn check_views(
   script: Option(Block),
-  view: Option(codegen.View),
+  views: List(codegen.View),
 ) -> Result(Nil, Diagnostic) {
-  case script, view {
-    Some(block), Some(view) -> {
-      let error = fn(message) {
-        Error(Diagnostic(message, block.line, block.column))
+  let is_component = case script {
+    Some(block) -> list.key_find(block.attributes, "component") != Error(Nil)
+    None -> False
+  }
+  let used = case is_component {
+    True -> component_names
+    False -> []
+  }
+  use names <- result.try(
+    list.try_fold(views, used, fn(used, view) {
+      let diagnostic = fn(message) {
+        let #(line, column) = case view.place, script {
+          Some(#(start, _)), _ -> start
+          None, Some(block) -> #(block.line, block.column)
+          None, None -> #(1, 1)
+        }
+        Diagnostic(message, line, column)
       }
       let parameters = codegen.parse_parameters(view.args)
-      use Nil <- result.try(
-        list.try_each(parameters, fn(parameter) {
-          case parameter.default, parameter.label {
-            Some(""), _ ->
-              error(
-                "The argument "
-                <> parameter.names
-                <> " has no value after =. Write a Gleam expression.",
-              )
-            Some(_), Error(Nil) ->
-              error(
-                "The argument "
-                <> parameter.names
-                <> " has a default, so it needs a name that does not start with _.",
-              )
-            _, _ -> Ok(Nil)
-          }
-        }),
+      use Nil <- result.try(case list.find_map(parameters, parameter_error) {
+        Ok(message) -> Error(diagnostic(message))
+        Error(Nil) -> Ok(Nil)
+      })
+      let names = [
+        view.name,
+        ..list.map(codegen.optional_labels(view.args), codegen.default_function(
+          view.name,
+          _,
+        ))
+      ]
+      case list.find(names, list.contains(used, _)) {
+        Ok(name) ->
+          Error(diagnostic(
+            "This file has the name "
+            <> name
+            <> " two times. Give this {#view} a different name.",
+          ))
+        Error(Nil) -> Ok(list.append(names, used))
+      }
+    }),
+  )
+  case script {
+    Some(block) ->
+      check_reserved(
+        block,
+        list.filter(names, fn(name) { !list.contains(used, name) }),
       )
-      codegen.optional_labels(view.args)
-      |> list.map(codegen.default_function)
-      |> check_reserved(block, _)
-    }
-    _, _ -> Ok(Nil)
+    None -> Ok(Nil)
+  }
+}
+
+fn parameter_error(parameter: codegen.Parameter) -> Result(String, Nil) {
+  let name = result.unwrap(parameter.label, parameter.names)
+  case parameter.default, parameter.label {
+    Some(""), _ ->
+      Ok(
+        "The argument "
+        <> name
+        <> " has no value after =. Write a Gleam expression.",
+      )
+    Some(_), Error(Nil) ->
+      Ok(
+        "The argument "
+        <> parameter.names
+        <> " has a default, so it needs a name that does not start with _.",
+      )
+    _, _ -> Error(Nil)
   }
 }
 
@@ -315,7 +367,7 @@ fn view(script: Option(Block), markup: List(Node)) -> Option(codegen.View) {
   }
   case args, markup {
     Error(Nil), [] -> None
-    _, _ -> Some(codegen.View(args: result.unwrap(args, ""), nodes: markup))
+    _, _ -> Some(codegen.main_view(result.unwrap(args, ""), markup))
   }
 }
 

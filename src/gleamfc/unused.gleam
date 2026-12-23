@@ -13,8 +13,8 @@ import gleamfc/css
 import gleamfc/cursor.{type Cursor, Cursor}
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/template.{
-  type Attribute, type Node, Call, Case, ClassIf, Each, Element, Flag, If, Key,
-  Literal, Slot, Spread, Value,
+  type Attribute, type Node, Call, ClassIf, Element, Flag, Literal, Spread,
+  Value,
 }
 import gleamfc/text
 
@@ -251,13 +251,7 @@ fn node_targets(node: Node) -> List(Target) {
         True -> [target(None, attributes), ..all(children)]
         False -> all(children)
       }
-    Slot(body:, ..) | Key(body:, ..) -> all(body)
-    If(branches:, otherwise:) ->
-      list.flat_map(branches, fn(branch) { all(branch.1) })
-      |> list.append(all(otherwise))
-    Each(body:, otherwise:, ..) -> list.append(all(body), all(otherwise))
-    Case(clauses:, ..) -> list.flat_map(clauses, fn(clause) { all(clause.1) })
-    _ -> []
+    _ -> all(template.inner_nodes(node))
   }
 }
 

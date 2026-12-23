@@ -162,6 +162,7 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `{@render element}` | Insert an `Element`. |
 | `<button.view label="Add" />` | Call another component. |
 | `<panel.view>{#slot title}...{/slot}</panel.view>` | Give a component more than one piece of markup. |
+| `{#view pill(text: String)}...{/view}`, `<.pill text="New" />` | A small view in the same file. Other files call it as `<ui.pill />`. |
 | `<clicker.element start="3" />` | Use a component with local state. |
 | `<script component="my-clicker">` | Make a component with local state: a Lustre component that works with CSR, SSR, and SSG. |
 

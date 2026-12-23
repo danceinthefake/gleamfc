@@ -105,7 +105,7 @@ pub fn raw_text_element_generates_unsafe_raw_html_test() {
     codegen.module(
       source_path: "x",
       script: "",
-      view: Some(codegen.View("", nodes)),
+      views: [codegen.main_view("", nodes)],
       scope_class: Some("gleamfc-x"),
       stateful: None,
       optional: [],
@@ -382,7 +382,7 @@ pub fn module_reuses_script_imports_test() {
     codegen.module(
       source_path: "src/a.gleamfc",
       script: "import lustre/event as ev\n\npub type Msg {\n  Go\n}",
-      view: Some(codegen.View("", nodes)),
+      views: [codegen.main_view("", nodes)],
       scope_class: None,
       stateful: None,
       optional: [],
@@ -401,13 +401,13 @@ pub fn group_rules_test() {
     codegen.module(
       source_path: "x",
       script: "",
-      view: Some(codegen.View("", nodes)),
+      views: [codegen.main_view("", nodes)],
       scope_class: None,
       stateful: None,
       optional: [],
     )
   }
-  assert string.contains(generate(""), "gleamfc_element.none()")
+  assert string.contains(generate(""), "gleamfc_element.fragment([])")
   assert string.contains(
     generate("a{b}"),
     "gleamfc_element.text(\"a\" <> { b })",
@@ -441,7 +441,7 @@ pub fn scope_class_is_added_to_elements_only_test() {
     codegen.module(
       source_path: "x",
       script: "",
-      view: Some(codegen.View("", nodes)),
+      views: [codegen.main_view("", nodes)],
       scope_class: Some("gleamfc-x"),
       stateful: None,
       optional: [],
@@ -516,7 +516,7 @@ pub fn view_exists_only_with_markup_or_args_test() {
   )
   assert string.contains(
     compile("<script args=\"a: Int\">\n</script>"),
-    "pub fn view(a a: Int) {\ngleamfc_element.none()",
+    "pub fn view(a a: Int) {\ngleamfc_element.fragment([])",
   )
   assert string.contains(compile("<p />"), "pub fn view() {")
 }
@@ -654,7 +654,7 @@ pub fn element_call_takes_html_attributes_test() {
     codegen.module(
       source_path: "x",
       script: "",
-      view: Some(codegen.View("", nodes)),
+      views: [codegen.main_view("", nodes)],
       scope_class: Some("gleamfc-x"),
       stateful: None,
       optional: [],
@@ -687,7 +687,7 @@ fn map_for(source: String) -> #(String, sourcemap.SourceMap) {
       generated: output.module,
       source:,
       script: output.script,
-      view: output.view,
+      views: output.views,
     )
   #(output.module, map)
 }
@@ -1117,7 +1117,7 @@ pub fn source_map_finds_argument_names_test() {
       generated: output.module,
       source:,
       script: output.script,
-      view: output.view,
+      views: output.views,
     )
   let place = fn(text) {
     let assert Ok(#(before, _)) = string.split_once(output.module, text)
@@ -1281,7 +1281,7 @@ pub fn textarea_value_keeps_its_source_position_test() {
       generated: output.module,
       source:,
       script: output.script,
-      view: output.view,
+      views: output.views,
     )
   let place = fn(before, code) {
     let assert Ok(#(start, _)) =
@@ -1528,7 +1528,7 @@ pub fn defaults_have_a_source_position_test() {
         generated: output.module,
         source:,
         script: output.script,
-        view: output.view,
+        views: output.views,
       )
     let assert Ok(#(start, _)) =
       string.split_once(output.module, before <> code)
@@ -1832,7 +1832,12 @@ pub fn view(a a: Int) {
   let assert Ok(output) =
     compiler.compile(source:, path: "src/hello.gleamfc", module_name: "hello")
   let map =
-    sourcemap.new(generated:, source:, script: output.script, view: output.view)
+    sourcemap.new(
+      generated:,
+      source:,
+      script: output.script,
+      views: output.views,
+    )
   let mapped = fn(part) {
     let #(line, column) = last_position(generated, part)
     sourcemap.lookup(map, line, column)
@@ -1851,4 +1856,150 @@ pub fn a_component_can_have_each_svg_element_as_its_root_test() {
     module,
     "namespaced(\"http://www.w3.org/2000/svg\", \"" <> tag <> "\"",
   )
+}
+
+// SMALL VIEWS -----------------------------------------------------------------
+
+pub fn a_view_block_is_a_public_function_test() {
+  let module =
+    module_of(
+      "<p>Status: <.pill text=\"Open\" /></p>
+
+{#view pill(text: String, kind: String = \"plain\")}
+  <b class={kind}>{text}</b>
+{/view}",
+    )
+  assert string.contains(
+    module,
+    "gleamfc_element.text(\"Status: \"), pill(text: \"Open\", kind: pill_default_kind())])\n}",
+  )
+  assert string.contains(
+    module,
+    "pub fn pill(text text: String, kind kind: String) {\ngleamfc_element.element(\"b\",",
+  )
+  assert string.contains(
+    module,
+    "pub fn pill_default_kind() -> String {\n\"plain\"\n}",
+  )
+}
+
+pub fn a_file_can_have_only_view_blocks_test() {
+  let module =
+    module_of("{#view a()}<b />{/view}\n\n{#view b(x: Int)}<i />{/view}")
+  assert string.contains(module, "pub fn a() {")
+  assert string.contains(module, "pub fn b(x x: Int) {")
+  assert !string.contains(module, "pub fn view(")
+}
+
+pub fn a_value_does_not_hide_a_view_test() {
+  let module =
+    module_of(
+      "<script args=\"rows: List(Int)\"></script>
+{#each rows as row}<.row row={row} />{/each}<.line />
+{#view row(row: Int, _x: Int)}<b />{/view}
+{#view line()}<hr>{/view}",
+    )
+  assert string.contains(module, "fn(row) {\ngleamfc_row(row: row)\n}")
+  assert string.contains(module, "\n\nfn gleamfc_row(row row: Int, _x: Int) {")
+  assert string.contains(
+    module,
+    "\n\npub fn row(row gleamfc_0: Int, gleamfc_1: Int) {\ngleamfc_row(row: gleamfc_0, gleamfc_1)\n}",
+  )
+  // No value has this name.
+  assert string.contains(module, " line()")
+  assert !string.contains(module, "gleamfc_line")
+}
+
+pub fn a_view_block_can_have_slots_children_and_bindings_test() {
+  let module =
+    module_of(
+      "<.card><:slot /></.card>
+{#view card(title: Element(msg), children: List(Element(msg)))}
+  {@let x = 1}
+  <b>{@render title}{@render children}</b>
+{/view}"
+      |> string.replace("<:slot />", "{#slot title}A{/slot}<i />"),
+    )
+  assert string.contains(module, "card(title: gleamfc_element.fragment([")
+  assert string.contains(module, "children: [gleamfc_element.element(\"i\"")
+  assert string.contains(module, ") {\nlet x = 1\n")
+  assert string.contains(module, "gleamfc_element.fragment(children)")
+}
+
+pub fn the_space_around_a_view_block_is_layout_test() {
+  let view = "{#view a()}<b />{/view}"
+  assert module_of("one\n" <> view <> "\n") == module_of("one" <> view)
+  assert module_of(view <> "\n\n{@let x = 1}\n<b>{x}</b>")
+    == module_of("{@let x = 1}<b>{x}</b>" <> view)
+}
+
+pub fn mistakes_in_a_view_block_are_errors_test() {
+  let view = "{#view pill()}<b />{/view}"
+  assert module_of("<p>" <> view <> "</p>")
+    == "Put {#view} at the top level of the file, not in an element or a block."
+  assert module_of("{#view pill}<b />{/view}")
+    == "Expected {#view name(argument: Type)}. With no arguments, write {#view name()}."
+  assert module_of("{#view}<b />{/view}")
+    == "Expected {#view name(argument: Type)}. With no arguments, write {#view name()}."
+  assert module_of("{#view view()}<b />{/view}")
+    == "A {#view} must not have the name view. gleamfc uses it."
+  assert module_of("<pill />" <> view)
+    == "To call the {#view} of this file, write a dot before its name: <.pill />."
+  assert module_of("{#snippet pill()}<b />{/snippet}")
+    == "Write {#view name(argument: Type)}."
+  assert module_of("{#view a(b: Int =)}<b />{/view}")
+    == "The argument b has no value after =. Write a Gleam expression."
+  assert module_of(view <> view)
+    == "This file has the name pill two times. Give this {#view} a different name."
+  assert module_of("<script>\nfn pill() { 1 }\n</script>" <> view)
+    == "The script must not define pill. gleamfc generates it for this file."
+  // A view can have the name of an HTML element.
+  assert string.contains(
+    module_of("<label /><.label />{#view label()}<b />{/view}"),
+    "element(\"label\", [], []), label()",
+  )
+}
+
+pub fn a_component_can_call_a_view_of_a_different_file_test() {
+  let components = fn(module) {
+    case module {
+      "ui/kit" ->
+        Ok(
+          "<!-- {#view pill(text: Int = 1)}{/view} -->{#view pill(text: String, kind: String = \"a}\")}<p></b>",
+        )
+      _ -> Error(Nil)
+    }
+  }
+  let assert Ok(output) =
+    compiler.compile_in_project(
+      source: "<script>\nimport ui/kit\n</script><kit.pill text=\"x\" />",
+      path: "src/hello.gleamfc",
+      module_name: "hello",
+      components:,
+    )
+  assert string.contains(
+    output.module,
+    "kit.pill(text: \"x\", kind: kit.pill_default_kind())",
+  )
+}
+
+pub fn code_in_a_view_block_has_a_position_test() {
+  let source =
+    "<script args=\"text: String, pill: Int\"></script>
+<p>{text}<.pill text={text <> \"1\"} /></p>
+{#view pill(text: String, size: Int = 4 + 1)}<b>{text}{ int.to_string(size) }</b>{/view}
+<i>{text}</i>"
+  assert mapped(source, "text <> \"1\"") == Ok(#(2, 23))
+  assert mapped(source, "4 + 1") == Ok(#(3, 39))
+  assert mapped(source, "int.to_string") == Ok(#(3, 57))
+  assert mapped(source, "size: Int") == Ok(#(3, 27))
+  // The argument with the same name hides the view.
+  assert mapped(source, "pill(text: text") == Ok(#(2, 12))
+}
+
+pub fn the_style_of_a_file_is_for_its_view_blocks_too_test() {
+  let source =
+    "{#view pill()}<b class=\"pill\" />{/view}<style>.pill { top: 0 } .gone { top: 0 }</style>"
+  assert string.contains(module_of(source), "class(\"gleamfc-a\")")
+  assert unused(source) == [#(".gone", 1, 64)]
 }

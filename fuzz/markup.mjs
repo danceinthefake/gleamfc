@@ -32,13 +32,21 @@ const escape = (text) =>
 /**
  * Makes the markup of one component. Options:
  * - `calls`: call the component `box`, with slots.
+ * - `views`: put parts of the markup in `{#view}` blocks and call them.
  * - `inlineStyles`: use `style` and `style:name`.
  * - `events`: use `on:click`. The attributes `data-message`, `data-stop`, and
  *   `data-prevent` tell the test what a click must do.
  * - `marks`: give each string of an expression its own mark.
  */
 export function markup(options) {
-  return content({}, { kind: "flow", options }, 0, { trimmed: true });
+  const views = [];
+  const place = { kind: "flow", options: { ...options, views } };
+  const { source, html } = content({}, place, 0, { trimmed: true });
+  const blocks = views.map((view) => ({ view, isFirst: chance(0.5) }));
+  const join = (first) => blocks.filter((block) => block.isFirst === first).map((block) => block.view);
+  // The space around a view is layout.
+  const parts = [...join(true), source, ...join(false)];
+  return { source: parts.join(pick(["\n", "\n\n"])), html };
 }
 
 // ATTRIBUTES ------------------------------------------------------------------
@@ -264,7 +272,9 @@ const block = (source, html) => ({ kind: "tag", source, html });
 
 function control(scope, place, depth) {
   const branch = (names = {}) => content({ ...scope, ...names }, place, depth + 1);
-  switch (below(6)) {
+  switch (below(place.options.calls ? 7 : 6)) {
+    case 6:
+      return viewCall(scope, place, depth);
     case 0:
     case 1:
       return ifBlock(branch);
@@ -366,6 +376,42 @@ function call(scope, place, depth, branch) {
       children: hasChildren ? children.html : "",
     }),
   );
+}
+
+/**
+ * Puts markup in a `{#view}` and calls it. The view can use only its own
+ * arguments. Sometimes the call is in a place where the name of the view is
+ * also the name of a value.
+ */
+function viewCall(scope, place, depth) {
+  const [name, label] = [unique("part"), attributeValue(scope, place.options)];
+  const isHidden = chance(0.4);
+  const text = isHidden && chance(0.5) ? name : unique("text");
+  const [more, isDefault] = [unique("more"), chance(0.5)];
+  const inside = { ...place, preserved: false };
+  const body = content({ [text]: label.value, [more]: isDefault ? "d}" : "own" }, inside, depth + 1);
+  const hasChildren = place.kind === "flow" && chance(0.4);
+  const children = hasChildren
+    ? content({ ...scope }, place, depth + 1, { trimmed: true, noLet: true })
+    : { source: "", html: "" };
+  const parameters = [`${text}: String`, `${more}: String = "d}"`];
+  if (hasChildren) parameters.push("children: List(element.Element(msg)) = []");
+  if (chance(0.5)) parameters.reverse();
+  // The block and the element keep the space of the two parts apart.
+  const [viewSource, viewHtml] = hasChildren
+    ? [`{#if True}${body.source}{/if}<i>{@render children}</i>`, `${body.html}<i>${children.html}</i>`]
+    : [body.source, body.html];
+  const { views } = place.options;
+  // An `{#each}` makes its body one time for each item, with the same view.
+  const view = `{#view ${name}(${parameters.join(", ")})}${viewSource}{/view}`;
+  if (!views.includes(view)) views.push(view);
+
+  const attributes = `${text}=${label.source}${isDefault ? "" : ` ${more}="own"`}`;
+  const isEmpty = children.source.trim() === "";
+  const source = isEmpty ? `<.${name} ${attributes} />` : `<.${name} ${attributes}>${children.source}</.${name}>`;
+  return isHidden
+    ? block(`{#each ["a", "b"] as ${name}}${source}{/each}`, viewHtml + viewHtml)
+    : block(source, viewHtml);
 }
 
 // CONTENT ---------------------------------------------------------------------

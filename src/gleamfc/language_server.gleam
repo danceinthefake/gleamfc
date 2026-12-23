@@ -53,8 +53,9 @@ type Document {
     /// has an error that gleamfc reports.
     positions: Option(Positions),
     error: Option(Diagnostic),
-    /// The view arguments of the last text with no gleamfc error.
-    args: String,
+    /// The names and the arguments of the views of the last text with no
+    /// gleamfc error.
+    views: List(#(String, String)),
     /// The warnings of gleamfc for the text.
     warnings: List(Diagnostic),
     /// The number of versions that `gleam lsp` got. 0 means that the module
@@ -212,7 +213,7 @@ fn change(
         source: "",
         positions: None,
         error: None,
-        args: "",
+        views: [],
         warnings: [],
         version: 0,
         gleam_diagnostics: [],
@@ -238,9 +239,7 @@ fn change(
           source:,
           positions: Some(positions),
           error: None,
-          args: output.view
-            |> option.map(fn(view) { view.args })
-            |> option.unwrap(""),
+          views: list.map(output.views, fn(view) { #(view.name, view.args) }),
           warnings: output.warnings,
           version:,
         ),
@@ -262,7 +261,7 @@ fn change(
     True -> list.append(actions, [ToEditor(report(file, document))])
     False -> actions
   }
-  case document.args == previous.args {
+  case document.views == previous.views {
     True -> #(state, actions)
     False -> change_callers(state, file, actions)
   }
@@ -283,8 +282,7 @@ fn change_callers(
   let callers =
     dict.to_list(state.documents)
     |> list.filter(fn(pair) {
-      pair.0 != file
-      && string.contains({ pair.1 }.source, "<" <> name <> ".view")
+      pair.0 != file && string.contains({ pair.1 }.source, "<" <> name <> ".")
     })
   use #(state, actions), #(caller, document) <- list.fold(callers, #(
     state,

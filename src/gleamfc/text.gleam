@@ -124,14 +124,18 @@ pub fn is_name(text: String) -> Bool {
   case string.to_graphemes(text) {
     [] -> False
     [first, ..] as chars ->
-      { is_lower(first) || first == "_" }
-      && list.all(chars, fn(c) { is_lower(c) || is_digit(c) || c == "_" })
+      { is_lower(first) || first == "_" } && list.all(chars, is_name_char)
   }
 }
 
 /// True if `name` can be one part of a Gleam module name.
 pub fn is_module_segment(name: String) -> Bool {
   is_label(name) && !string.starts_with(name, "_")
+}
+
+/// True if a Gleam name can have this character.
+pub fn is_name_char(char: String) -> Bool {
+  is_lower(char) || is_digit(char) || char == "_"
 }
 
 fn is_lower(char: String) -> Bool {

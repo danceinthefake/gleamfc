@@ -29,7 +29,37 @@ pub type Block {
 
 pub fn parse(source: String) -> Result(Component, Diagnostic) {
   let source = string.replace(source, "\r\n", "\n")
-  file(cursor.new(source, 1, 1), Component(None, None, []))
+  let views = views(source) |> list.map(fn(view) { view.0 })
+  file(cursor.new(source, 1, 1), views, Component(None, None, []))
+}
+
+/// Reads only the names and the arguments of the `{#view}` blocks. As
+/// `arguments`, it also works if the markup has an error.
+pub fn views(source: String) -> List(#(String, String)) {
+  use <- bool.guard(!string.contains(source, "{#view"), [])
+  without_comments(source)
+  |> string.split("{#view")
+  |> list.drop(1)
+  |> list.filter_map(fn(text) {
+    use #(header, _) <- result.try(
+      cursor.take_expression(cursor.new(text, 1, 1)),
+    )
+    template.view_header(header)
+  })
+}
+
+fn without_comments(source: String) -> String {
+  case string.split(source, "<!--") {
+    [first, ..rest] ->
+      list.map(rest, fn(text) {
+        string.split_once(text, "-->")
+        |> result.map(fn(pair) { pair.1 })
+        |> result.unwrap("")
+      })
+      |> list.prepend(first)
+      |> string.concat
+    [] -> source
+  }
 }
 
 /// Reads only the `args` attribute of the script block. This is much faster
@@ -56,8 +86,16 @@ pub fn arguments(source: String) -> Result(String, Nil) {
   result.lazy_or(found, fn() { arguments(after) })
 }
 
-fn file(cur: Cursor, found: Component) -> Result(Component, Diagnostic) {
-  use #(nodes, rest) <- result.try(template.segment(cur, after: found.markup))
+fn file(
+  cur: Cursor,
+  views: List(String),
+  found: Component,
+) -> Result(Component, Diagnostic) {
+  use #(nodes, rest) <- result.try(template.segment(
+    cur,
+    after: found.markup,
+    views:,
+  ))
   let found = Component(..found, markup: list.append(found.markup, nodes))
   case cursor.is_end(rest) {
     True -> Ok(found)
@@ -66,7 +104,7 @@ fn file(cur: Cursor, found: Component) -> Result(Component, Diagnostic) {
         cursor.take_while(cursor.advance(rest), is_name_char)
       use #(block, after) <- result.try(block(name, rest, after_name))
       use found <- result.try(store(found, name, block, rest))
-      file(after, found)
+      file(after, views, found)
     }
   }
 }
