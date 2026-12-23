@@ -8,9 +8,9 @@ import gleam/result
 import gleam/string
 import gleamfc/template.{
   type Attribute, type Modifier, type Node, type Part, Call, Case, ClassIf, Code,
-  Debounce, Decode, Each, Element, Event, Expression, Flag, If, Let, Literal,
-  PreventDefault, RawText, Render, Slot, Spread, StopPropagation, StyleOf, Text,
-  Throttle, Value,
+  Debounce, Decode, Each, Element, Event, Expression, Flag, If, Key, Let,
+  Literal, PreventDefault, RawText, Render, Slot, Spread, StopPropagation,
+  StyleOf, Text, Throttle, Value,
 }
 import gleamfc/text
 
@@ -42,6 +42,7 @@ type Aliases {
     html: String,
     modifiers: String,
     decode: String,
+    string: String,
     /// The view parameters that are lists, for example `children`.
     lists: List(String),
     /// The arguments that a call can omit, for example `kind` for
@@ -64,6 +65,7 @@ const used_modules = [
   #("lustre/element/html", "gleamfc_html"),
   #("gleamfc/event", "gleamfc_modifiers"),
   #("gleam/dynamic/decode", "gleamfc_decode"),
+  #("gleam/string", "gleamfc_string"),
 ]
 
 /// Writes the module. `source_path` is the path of the component file, for
@@ -98,6 +100,7 @@ pub fn module(
       html: alias("lustre/element/html", "gleamfc_html"),
       modifiers: alias("gleamfc/event", "gleamfc_modifiers"),
       decode: alias("gleam/dynamic/decode", "gleamfc_decode"),
+      string: alias("gleam/string", "gleamfc_string"),
       lists: option.map(view, fn(view) { list_parameters(view.args) })
         |> option.unwrap([]),
       optional:,
@@ -160,7 +163,7 @@ fn stateful_code(stateful: Stateful, aliases: Aliases) -> String {
   <> view_name
   <> ", options: "
   <> options
-  <> ")\n}\n\n/// Defines the custom element in the browser. Call it before the app starts.\npub fn register() {\n"
+  <> ")\n}\n\n/// Defines the custom element in the browser. `element` does this too. Call it\n/// only if the browser shows the element without a call of `element`.\npub fn register() {\n"
   <> aliases.lustre
   <> ".register(component(), tag_name)\n}\n\n/// Renders the custom element. On a server or in a build, it also renders\n/// the view in a declarative shadow root, for SSR and SSG.\npub fn element(attributes, children) {\n"
   <> aliases.component
@@ -569,15 +572,7 @@ fn generate_node(
       let body = branch_group(nodes, aliases, scope)
       let #(fragment, body) = case key {
         None -> #(aliases.element, body)
-        // With the type, an error about the key is at the key.
-        Some(key) -> #(
-          aliases.keyed,
-          "{\nlet gleamfc_key: String = "
-            <> key
-            <> "\n#(gleamfc_key, "
-            <> body
-            <> ")\n}",
-        )
+        Some(key) -> #(aliases.keyed, keyed(key, body, aliases))
       }
       let #(parameter, body) = case text.is_name(pattern) {
         True -> #(pattern, body)
@@ -592,9 +587,7 @@ fn generate_node(
       }
       let function = case key, text.is_name(pattern) {
         None, True -> braces(nodes, body)
-        // The code of the key is a block already.
-        Some(_), True -> body
-        _, False -> braces([], body)
+        _, _ -> braces([], body)
       }
       let elements =
         aliases.list
@@ -626,9 +619,20 @@ fn generate_node(
         })
       "case " <> subject <> " {\n" <> string.join(clauses, "\n") <> "\n}"
     }
+    Key(value:, body:) ->
+      aliases.keyed
+      <> ".fragment(["
+      <> keyed(value, branch_group(body, aliases, scope), aliases)
+      <> "])"
     // `labeled_call` and `with_bindings` take these nodes out of each list.
     Slot(..) | Let(_) -> ""
   }
+}
+
+/// An item of a keyed list. Lustre needs a `String` as the key, and `inspect`
+/// makes a different one for each different value of any type.
+fn keyed(key: String, body: String, aliases: Aliases) -> String {
+  "#(" <> aliases.string <> ".inspect(" <> argument(key) <> "), " <> body <> ")"
 }
 
 fn element(

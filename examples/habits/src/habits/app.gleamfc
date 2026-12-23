@@ -63,7 +63,7 @@ fn days_text(count: Int) -> String {
   {/if}
 
   <ol>
-    {#each model.habits as item, index (int.to_string(item.id))}
+    {#each model.habits as item, index (item.id)}
       <li>
         {#if model.is_editing}
           <edit_row.view

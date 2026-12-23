@@ -264,10 +264,12 @@ const block = (source, html) => ({ kind: "tag", source, html });
 
 function control(scope, place, depth) {
   const branch = (names = {}) => content({ ...scope, ...names }, place, depth + 1);
-  switch (below(5)) {
+  switch (below(6)) {
     case 0:
     case 1:
       return ifBlock(branch);
+    case 5:
+      return keyBlock(branch);
     case 2:
       return eachBlock(branch);
     case 3:
@@ -317,7 +319,7 @@ function eachBlock(branch) {
   );
   const list = items.length > 0 ? `[${values.join(", ")}]` : isPair ? "no_pairs()" : "no_names()";
   const pattern = isPair ? `#(${item}, ${second})` : item;
-  const header = `${list} as ${pattern}${hasIndex ? `, ${index}` : ""}${hasKey ? ` (${item})` : ""}`;
+  const header = `${list} as ${pattern}${hasIndex ? `, ${index}` : ""}${hasKey ? ` (${hasIndex && chance(0.5) ? index : item})` : ""}`;
   let source = `{#each ${header}}${bodies[0].source}`;
   let html = items.map((_, position) => bodies[position].html).join("");
   if (chance(0.4)) {
@@ -326,6 +328,12 @@ function eachBlock(branch) {
     if (items.length === 0) html = body.html;
   }
   return block(`${source}{/each}`, html);
+}
+
+function keyBlock(branch) {
+  const body = branch();
+  const value = pick(['"a"', "1", "Some(2)", "#(1, True)", "[]"]);
+  return block(`{#key ${value}}${body.source}{/key}`, body.html);
 }
 
 function caseBlock(branch) {

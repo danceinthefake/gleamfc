@@ -8,7 +8,7 @@ import habits/ui/icon
 </script>
 
 <div class="week" role="group" aria-label="Days of {habit.name}">
-  {#each days as day (int.to_string(day))}
+  {#each days as day (day)}
     {@let is_done = habit.is_done(habit, day)}
     <button
       type="button"

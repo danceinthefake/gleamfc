@@ -1,0 +1,21 @@
+<script args='label: String, on_press: msg, kind: String = "plain"'></script>
+
+<button type="button" class={kind} on:click={on_press}>{label}</button>
+
+<style>
+button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover { border-color: var(--accent); }
+}
+
+.main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+</style>

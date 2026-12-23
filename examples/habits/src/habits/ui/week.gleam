@@ -2,6 +2,7 @@
 //// Do not edit it. Edit the .gleamfc file and run gleamfc again.
 
 import gleam/list as gleamfc_list
+import gleam/string as gleamfc_string
 import lustre/attribute as gleamfc_attribute
 import lustre/element as gleamfc_element
 import lustre/element/keyed as gleamfc_keyed
@@ -25,8 +26,7 @@ pub fn view(habit habit: Habit, days days: List(Int), today today: Int) {
     [
       gleamfc_keyed.fragment(
         gleamfc_list.map(days, fn(day) {
-          let gleamfc_key: String = int.to_string(day)
-          #(gleamfc_key, {
+          #(gleamfc_string.inspect(day), {
             let is_done = habit.is_done(habit, day)
             gleamfc_element.element(
               "button",

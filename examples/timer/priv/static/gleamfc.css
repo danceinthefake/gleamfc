@@ -1,0 +1,203 @@
+/* src/timer/app.gleamfc */
+main.gleamfc-timer-app {
+  display: grid;
+  gap: 24px;
+  box-sizing: border-box;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+h1.gleamfc-timer-app {
+  margin: 0;
+  font-size: 28px;
+  line-height: 36px;
+  text-align: center;
+}
+h2.gleamfc-timer-app {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+}
+.kinds.gleamfc-timer-app {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--card);
+}
+.kinds button.gleamfc-timer-app {
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.kinds [aria-pressed="true"].gleamfc-timer-app {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.task.gleamfc-timer-app {
+  display: grid;
+  gap: 4px;
+}
+.task input.gleamfc-timer-app {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+.total.gleamfc-timer-app, small.gleamfc-timer-app {
+  margin: 0;
+  color: var(--quiet);
+}
+ul.gleamfc-timer-app {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+li.gleamfc-timer-app {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+small.gleamfc-timer-app {
+  display: block;
+  font-size: 14px;
+}
+/* src/timer/clock.gleamfc */
+:host {
+  display: block;
+}
+.clock.gleamfc-timer-clock {
+  position: relative;
+  width: 240px;
+  margin: 0 auto;
+}
+svg.gleamfc-timer-clock {
+  display: block;
+  transform: rotate(-90deg);
+}
+circle.gleamfc-timer-clock {
+  fill: none;
+  stroke-width: 6;
+}
+.track.gleamfc-timer-clock {
+  stroke: var(--card);
+}
+.left.gleamfc-timer-clock {
+  stroke: var(--accent);
+  stroke-dasharray: 100;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 250ms linear;
+}
+p.gleamfc-timer-clock {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 56px;
+  font-variant-numeric: tabular-nums;
+}
+.buttons.gleamfc-timer-clock {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 24px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .left.gleamfc-timer-clock {
+    transition: none;
+  }
+}
+/* src/timer/ui/button.gleamfc */
+button.gleamfc-timer-ui-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  &:hover {
+    border-color: var(--accent);
+  }
+}
+.main.gleamfc-timer-ui-button {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+/* src/timer/ui/settings.gleamfc */
+summary.gleamfc-timer-ui-settings {
+  min-height: 44px;
+  line-height: 44px;
+  cursor: pointer;
+}
+.fields.gleamfc-timer-ui-settings {
+  display: grid;
+  gap: 12px;
+}
+label.gleamfc-timer-ui-settings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+}
+.check.gleamfc-timer-ui-settings {
+  justify-content: flex-start;
+}
+input.gleamfc-timer-ui-settings {
+  accent-color: var(--accent);
+  font: inherit;
+}
+input[type="number"].gleamfc-timer-ui-settings {
+  box-sizing: border-box;
+  width: 88px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+}
+input[type="checkbox"].gleamfc-timer-ui-settings {
+  width: 20px;
+  height: 20px;
+}
+/* src/timer/ui/theme.gleamfc */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f3f5f2, #151a17);
+  --card: light-dark(#ffffff, #1f2622);
+  --text: light-dark(#1d2620, #e6ede8);
+  --quiet: light-dark(#52605a, #a5b3ab);
+  --line: light-dark(#7a8a82, #75857c);
+  --accent: light-dark(#176b43, #7bd6a4);
+  --on-accent: light-dark(#ffffff, #10261a);
+  --danger: light-dark(#a3261d, #ffaaa1);
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

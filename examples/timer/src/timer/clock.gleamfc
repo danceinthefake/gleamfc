@@ -1,0 +1,165 @@
+<!--
+  The clock. It has local state, because it changes four times each second
+  and the app needs only the "finished" event.
+-->
+<script component="focus-clock" args="model: Model">
+import gleam/int
+import gleam/json
+import gleam/result
+import gleam/string
+import lustre/component
+import lustre/effect.{type Effect}
+import lustre/event
+import timer/browser
+import timer/ui/button
+
+pub type Model {
+  Model(label: String, length: Int, left: Int, status: Status)
+}
+
+pub type Status {
+  Ready
+  /// The time in milliseconds when the clock is done.
+  Running(end: Int)
+  Paused
+}
+
+pub type Msg {
+  LabelChanged(String)
+  MinutesChanged(Int)
+  StartPressed
+  Started(now: Int)
+  Ticked(end: Int, now: Int)
+  PausePressed
+  ResetPressed
+}
+
+pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
+  #(Model(label: "", length: 0, left: 0, status: Ready), effect.none())
+}
+
+pub fn options() -> List(component.Option(Msg)) {
+  [
+    component.on_attribute_change("label", fn(label) { Ok(LabelChanged(label)) }),
+    component.on_attribute_change("minutes", fn(value) {
+      int.parse(value) |> result.map(MinutesChanged)
+    }),
+    // A clock that the page removes must stop.
+    component.on_disconnect(PausePressed),
+  ]
+}
+
+pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
+  case msg {
+    LabelChanged(label) -> #(Model(..model, label:), effect.none())
+    MinutesChanged(minutes) -> {
+      let length = minutes * 60_000
+      case model.status {
+        // A new length has no effect on a clock that runs.
+        Ready -> show_title(Model(..model, length:, left: length))
+        _ -> #(Model(..model, length:), effect.none())
+      }
+    }
+    StartPressed -> #(
+      model,
+      effect.batch([browser.prepare_sound(), browser.now(Started)]),
+    )
+    Started(now) -> {
+      let end = now + model.left
+      #(Model(..model, status: Running(end)), tick(end))
+    }
+    Ticked(end:, now:) if model.status == Running(end) ->
+      case end - now {
+        left if left > 0 -> {
+          let #(model, title) = show_title(Model(..model, left:))
+          #(model, effect.batch([title, tick(end)]))
+        }
+        _ -> #(
+          Model(..model, left: 0, status: Ready),
+          event.emit("finished", json.null()),
+        )
+      }
+    // This tick is from before a pause.
+    Ticked(..) -> #(model, effect.none())
+    PausePressed -> #(Model(..model, status: Paused), effect.none())
+    ResetPressed ->
+      show_title(Model(..model, left: model.length, status: Ready))
+  }
+}
+
+fn tick(end: Int) -> Effect(Msg) {
+  browser.after(250, Ticked(end, _))
+}
+
+fn show_title(model: Model) -> #(Model, Effect(Msg)) {
+  #(model, browser.title(time_text(model.left) <> " " <> model.label))
+}
+
+/// The time as minutes and seconds, for example `04:59`.
+pub fn time_text(left: Int) -> String {
+  let seconds = { left + 999 } / 1000
+  let part = fn(number) { int.to_string(number) |> string.pad_start(2, "0") }
+  part(seconds / 60) <> ":" <> part(seconds % 60)
+}
+
+/// The part of the time that is left, from 0 to 100.
+fn percent(model: Model) -> Int {
+  case model.length {
+    0 -> 0
+    length -> int.min(100, model.left * 100 / length)
+  }
+}
+</script>
+
+<div class="clock">
+  <svg viewBox="0 0 120 120" aria-hidden="true">
+    <circle class="track" cx="60" cy="60" r="54" />
+    <circle class="left" cx="60" cy="60" r="54" pathLength="100" style:stroke-dashoffset="{int.to_string(100 - percent(model))}" />
+  </svg>
+  <p role="timer" aria-label={model.label}>{time_text(model.left)}</p>
+</div>
+
+<div class="buttons">
+  {#case model.status}
+    {:is Ready}
+      <button.view label="Start" kind="main" on_press={StartPressed} />
+    {:is Running(_)}
+      <button.view label="Pause" on_press={PausePressed} />
+    {:is Paused}
+      <button.view label="Continue" kind="main" on_press={StartPressed} />
+      <button.view label="Reset" on_press={ResetPressed} />
+  {/case}
+</div>
+
+<style>
+:host { display: block; }
+
+.clock { position: relative; width: 240px; margin: 0 auto; }
+
+svg { display: block; transform: rotate(-90deg); }
+
+circle { fill: none; stroke-width: 6; }
+.track { stroke: var(--card); }
+.left {
+  stroke: var(--accent);
+  stroke-dasharray: 100;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 250ms linear;
+}
+
+p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 56px;
+  font-variant-numeric: tabular-nums;
+}
+
+.buttons { display: flex; justify-content: center; gap: 8px; margin-top: 24px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .left { transition: none; }
+}
+</style>

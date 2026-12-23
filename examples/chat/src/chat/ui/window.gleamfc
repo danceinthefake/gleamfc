@@ -46,7 +46,7 @@ fn typing_text(names: List(String), own: String) -> String {
         </p>
       </header>
       <ol class="messages" aria-live="polite">
-        {#each view.messages as message (int.to_string(message.id))}
+        {#each view.messages as message (message.id)}
           <entry.view message={message} name={name} />
         {:else}
           <li class="empty">No messages yet. Say hello!</li>

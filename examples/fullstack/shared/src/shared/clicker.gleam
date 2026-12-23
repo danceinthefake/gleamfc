@@ -65,7 +65,8 @@ pub fn component() {
   )
 }
 
-/// Defines the custom element in the browser. Call it before the app starts.
+/// Defines the custom element in the browser. `element` does this too. Call it
+/// only if the browser shows the element without a call of `element`.
 pub fn register() {
   gleamfc_lustre.register(component(), tag_name)
 }

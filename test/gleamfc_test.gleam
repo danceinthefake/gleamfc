@@ -303,7 +303,7 @@ pub fn keyed_each_generates_a_keyed_fragment_test() {
   )
   assert string.contains(
     output.module,
-    "gleamfc_keyed.fragment(gleamfc_list.map(todos, fn(todo) {\nlet gleamfc_key: String = todo.id\n#(gleamfc_key, ",
+    "gleamfc_keyed.fragment(gleamfc_list.map(todos, fn(todo) {\n#(gleamfc_string.inspect(todo.id), ",
   )
 }
 
@@ -1777,4 +1777,25 @@ pub fn a_function_as_a_message_has_a_hint_test() {
     "-> Msg)\n\nHint: An event handler in this markup is a function, not a message. Give it\nits arguments. If it gets the value of the event, write _ there, for\nexample on:submit={Sent(_)}.\n\n",
   )
   assert !string.contains(output("a.Element(Msg)"), "Hint")
+}
+
+// KEYS ------------------------------------------------------------------------
+
+pub fn a_key_block_is_a_keyed_list_of_one_item_test() {
+  let module = module_of("<p>{#key a.round}<b />{a.name}{/key}</p>")
+  assert string.contains(
+    module,
+    "[gleamfc_keyed.fragment([#(gleamfc_string.inspect(a.round), gleamfc_element.fragment([gleamfc_element.element(\"b\", [], []), ",
+  )
+  assert string.contains(module, "import gleam/string as gleamfc_string")
+  assert module_of("{#key a}<b />{:else}<i />{/key}")
+    == "Expected {/key} to close the {#key} on line 1."
+  assert module_of("{#key}<b />{/key}")
+    == "Expected a Gleam expression in the braces."
+  assert module_of("{key a}") == "Write {#key value}."
+  assert mapped(
+      "<script args=\"a: Int\"></script>{#key a + 1}<b />{/key}",
+      "a + 1",
+    )
+    == Ok(#(1, 38))
 }

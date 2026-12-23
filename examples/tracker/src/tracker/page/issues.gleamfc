@@ -56,7 +56,7 @@ fn sorted(sort: Sort, column: Column) -> String {
     </tr>
   </thead>
   <tbody>
-    {#each shown as item (int.to_string(item.id))}
+    {#each shown as item (item.id)}
       <tr>
         <td>{int.to_string(item.id)}</td>
         <td>

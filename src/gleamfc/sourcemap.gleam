@@ -16,7 +16,7 @@ import gleam/string
 import gleamfc/codegen
 import gleamfc/template.{
   type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Each, Element,
-  Event, Expression, Flag, If, Let, Literal, RawText, Render, Slot, Spread,
+  Event, Expression, Flag, If, Key, Let, Literal, RawText, Render, Slot, Spread,
   StyleOf, Text, Value,
 }
 import gleamfc/text
@@ -222,6 +222,10 @@ fn node_fragments(node: Node) -> List(Fragment) {
       ])
     }
     Slot(parameters:, body:, ..) -> slot_fragments(parameters, body)
+    Key(value:, body:) -> [
+      Fragment("{#key", value, "}"),
+      ..list.flat_map(body, node_fragments)
+    ]
     If(branches:, otherwise:) ->
       branches
       |> list.index_map(fn(branch, index) {

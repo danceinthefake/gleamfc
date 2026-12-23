@@ -63,6 +63,8 @@ export const cases = [
   ["{#slot", "#slot", "keyword.control.block.gleamfc", "gleamfcKeyword"],
   ["{#slot", "as", "keyword.control.gleam", "gleamKeyword"],
   ["{#slot", "/slot", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{#key", "#key", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{#key", "/key", "keyword.control.block.gleamfc", "gleamfcKeyword"],
   ["{@let", "@let", "keyword.control.render.gleamfc", "gleamfcKeyword"],
   ["{@let", "41", "constant.numeric.decimal.gleam", "gleamNumber"],
   ["<input on:input", "input.", "entity.other.attribute-name.event.gleamfc", "gleamfcEvent"],

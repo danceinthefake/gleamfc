@@ -235,7 +235,7 @@
     "block-tag": {
       "patterns": [
         {
-          "match": "(\\{)(/(?:if|each|case|slot))\\s*(\\})",
+          "match": "(\\{)(/(?:if|each|case|key|slot))\\s*(\\})",
           "captures": {
             "1": { "name": "punctuation.section.embedded.begin.gleamfc" },
             "2": { "name": "keyword.control.block.gleamfc" },
@@ -245,7 +245,7 @@
         {
           "name": "meta.block.gleamfc",
           "contentName": "meta.embedded.expression.gleam source.gleam",
-          "begin": "(\\{)(#(?:if|each|case|slot)|:else if|:else|:is)\\b",
+          "begin": "(\\{)(#(?:if|each|case|key|slot)|:else if|:else|:is)\\b",
           "beginCaptures": {
             "1": { "name": "punctuation.section.embedded.begin.gleamfc" },
             "2": { "name": "keyword.control.block.gleamfc" }

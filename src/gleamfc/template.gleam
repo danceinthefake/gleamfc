@@ -42,6 +42,8 @@ pub type Node {
   )
   /// `{#case subject}` with its `{:is pattern}` clauses.
   Case(subject: String, clauses: List(#(String, List(Node))))
+  /// `{#key value}`: markup that starts again if the value changes.
+  Key(value: String, body: List(Node))
   /// `{#slot name as parameter, parameter}`: markup for one argument of a
   /// component call. It is only in the children of a `Call`.
   Slot(name: String, parameters: List(String), body: List(Node))
@@ -973,7 +975,7 @@ fn milliseconds(text: String) -> Result(Int, Nil) {
 
 /// Reads `{code}` in a tag. A control block is not permitted there.
 fn attribute_expression(cur: Cursor) -> Result(#(String, Cursor), Diagnostic) {
-  let names = ["if", "each", "case", "slot"]
+  let names = ["if", "each", "case", "key", "slot"]
   let tags =
     list.flat_map(names, fn(name) { ["{#" <> name, "{/" <> name] })
     |> list.append(["{:", "{@"])
@@ -1085,13 +1087,14 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     True, True, "if" -> if_block(cur, context)
     True, True, "each" -> each_block(cur, context)
     True, True, "case" -> case_block(cur, context)
+    True, True, "key" -> key_block(cur, context)
     True, True, "slot" -> slot_block(cur, context)
     True, True, _ ->
       Error(cursor.error(
         cur,
         correct_tag(word)
           |> result.unwrap(
-            "Unknown block. Use {#if}, {#each}, {#case}, or {#slot}.",
+            "Unknown block. Use {#if}, {#each}, {#case}, {#key}, or {#slot}.",
           ),
       ))
     True, False, _ if at_word == "render" -> {
@@ -1124,6 +1127,7 @@ fn correct_tag(word: String) -> Result(String, Nil) {
     "if" -> Ok("{#if condition}")
     "each" -> Ok("{#each items as item}")
     "case" -> Ok("{#case value}")
+    "key" -> Ok("{#key value}")
     "slot" -> Ok("{#slot name}")
     "else" -> Ok("{:else} or {:else if condition}")
     "elseif" | "elif" -> Ok("{:else if condition}")
@@ -1397,6 +1401,16 @@ fn case_clauses(
     End("case") -> Ok(#(Case(subject, list.reverse(clauses)), rest))
     _ -> Error(block_error(start, cur, "{:is pattern} or {/case}", "case"))
   }
+}
+
+fn key_block(
+  start: Cursor,
+  context: Context,
+) -> Result(#(Node, Cursor), Diagnostic) {
+  use #(value, rest) <- result.try(tagged_expression(start, "{#key"))
+  use #(body, rest) <- result.try(branch(rest, context))
+  use rest <- result.map(expect_end(start, rest, "key"))
+  #(Key(value:, body:), rest)
 }
 
 /// Reads `{#slot name}` or `{#slot name as parameter, parameter}`.

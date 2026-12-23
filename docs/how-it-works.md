@@ -165,7 +165,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 145 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 146 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, and files with errors do not crash the compiler. |
 | `cd editors/test && npm test` | The editors highlight the syntax, and the language server gives correct positions on both targets and in Neovim. |
 | `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the three example components. |
@@ -176,4 +176,5 @@ These commands show that the pipeline works. Run them from the repository root.
 | `cd examples/counter && node browser_test.mjs` | In Chromium, the buttons, the input, the slots, and the scoped styles work. Start `python3 -m http.server 8000` first. |
 | `cd examples/chat && gleam test && node e2e.mjs` | Two windows use one chat. The state is on the server, and a page of another web site cannot connect. |
 | `cd examples/habits && gleam test && node browser_test.mjs` | The browser keeps the data after a reload. The mouse and the keyboard change the order of a list, and the focus stays. Start the server first. |
+| `cd examples/timer && gleam test && node browser_test.mjs` | A component with local state sends an event to the app. A new clock starts again, and the old one stops. Start the server first. |
 | `cd examples/tracker && gleam test && node browser_test.mjs` | A larger app works: page links, loaded data, search, sort, forms, a dialog, and a chart. Start the server first. |

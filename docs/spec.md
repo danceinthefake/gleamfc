@@ -357,8 +357,9 @@ The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character refe
 | `{#each xs as x}A{/each}` | `element.fragment(list.map(xs, fn(x) { A }))` |
 | `{#each xs as x, i}A{/each}` | `element.fragment(list.index_map(xs, fn(x, i) { A }))` |
 | `{#each xs as x}A{:else}B{/each}` | `case list.map(xs, fn(x) { A }) { [] -> B items -> element.fragment(items) }` |
-| `{#each xs as x (k)}A{/each}` | `keyed.fragment(list.map(xs, fn(x) { let key: String = k #(key, A) }))` |
+| `{#each xs as x (k)}A{/each}` | `keyed.fragment(list.map(xs, fn(x) { #(string.inspect(k), A) }))` |
 | `{#case v}{:is P}A{/case}` | `case v { P -> A }` |
+| `{#key v}A{/key}` | `keyed.fragment([#(string.inspect(v), A)])` |
 
 Rules:
 
@@ -367,9 +368,10 @@ Rules:
 
 The compiler does not use `element.none()` for an empty branch. On a server, `none()` renders nothing, but in a browser it is an empty text node. That difference moves the siblings that follow, and hydration then replaces them. An empty fragment renders comment markers that Lustre reads back during hydration.
 3. The `as` part of `{#each}` can be any Gleam pattern. If the pattern is not one name, the compiler matches it with a `case` expression.
-4. A key (a value that identifies one item of a list) is optional. Write it in parentheses at the end of the `{#each}` header, after a space. The key must be a `String`, and each item must have a different key. With a key, Lustre moves the element of an item when the order changes. Without a key, Lustre compares the items by position. Thus, a component with local state in a list that changes order must have a key.
+4. A key (a value that identifies one item of a list) is optional. Write it in parentheses at the end of the `{#each}` header, after a space. The key can have any type, for example `Int`, and each item must have a different key. With a key, Lustre moves the element of an item when the order changes. Without a key, Lustre compares the items by position. Thus, a component with local state in a list that changes order must have a key.
 5. A `{:is}` clause can have a guard, for example `{:is Some(n) if n > 0}`.
 6. In a `{#case}` block, only white space is permitted before the first `{:is}` clause.
+7. If the value of a `{#key}` block changes, Lustre removes its content and makes new elements. Thus, a component with local state in the block starts again with a new state. The value can have any type.
 7. The `{:else}` branch of an `{#each}` block shows if the list is empty. The compiler reads the list only once.
 
 <a id="spec-template-components"></a>
@@ -494,8 +496,10 @@ The compiler adds this public API:
 | --- | --- |
 | `tag_name` | The tag name, as a constant. |
 | `component()` | The Lustre component app. |
-| `register()` | Defines the custom element in the browser. Call it before the app starts. |
+| `register()` | Defines the custom element in the browser. `element` does this too. Call `register` only if you write the tag of the custom element by hand, or if the page has the element but the app in the browser does not. |
 | `element(attributes, children)` | Renders the custom element. Outside a browser, it also renders the view in a declarative shadow root. Thus, SSR and SSG pages show the component before JavaScript runs, and the browser hydrates it. |
+
+A component does not stop its effects when the page removes it. For example, a timer continues. If a component has such an effect, add `component.on_disconnect(message)` to `options`, and stop the effect in `update`. See `examples/timer/src/timer/clock.gleamfc`.
 
 The app from `component()` also runs on a server. See [Server components](rendering-modes.md#modes-live).
 
@@ -527,7 +531,7 @@ Version 0 does not add the CSS to the generated module. The `gleamfc build` comm
 The generated module has these parts, in this order:
 
 1. A header comment that names the component file and tells the reader not to edit the module.
-2. The imports that the generated code needs. The compiler uses the alias `gleamfc_element`, `gleamfc_attribute`, `gleamfc_event`, `gleamfc_list`, or `gleamfc_keyed` (for `lustre/element/keyed`). If the script already imports the module, the compiler uses the alias of the script and adds no import.
+2. The imports that the generated code needs. The compiler uses an alias that starts with `gleamfc_`, for example `gleamfc_element` for `lustre/element`. If the script already imports the module, the compiler uses the alias of the script and adds no import.
 3. The script, without changes.
 4. The view function, if the file has markup or an `args` attribute.
 5. One function for each default of an argument. See [Optional arguments](#spec-template-optional).
@@ -574,10 +578,7 @@ The map also has the positions of the defaults in `args` and of the argument nam
 
 Gleam sometimes marks a range that starts in generated code. The location then goes to the first code in that range that comes from the component file. If the range has no such code, the map has no source position. The output then keeps the generated location and adds the path of the component file.
 
-Two messages need more than a new location:
-
-1. If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`.
-2. If the key of an `{#each}` is not a `String`, the first message is at the key. Gleam then adds a second message about the generated list. It goes away when the key is correct.
+If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`.
 
 If the type of the messages in some markup is a function, an event handler has no arguments. Gleam often reports the markup around the handler. gleamfc then adds a hint to the message.
 

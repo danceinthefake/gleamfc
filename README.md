@@ -129,6 +129,7 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `{#each items as item}...{:else}...{/each}` | A list, with markup for an empty list. |
 | `{#each items as item (item.id)}...{/each}` | Keyed lists. Use a key if the items can change order. |
 | `{#case value}{:is Some(x)}...{:is None}...{/case}` | Gleam pattern matching. |
+| `{#key value}...{/key}` | Markup that starts again if the value changes. |
 | `{@let total = price * count}` | A name for a value in the markup. |
 | `{@render element}` | Insert an `Element`. |
 | `<button.view label="Add" />` | Call another component. |
@@ -151,6 +152,7 @@ The [spec](docs/spec.md) gives the full rules.
 | [examples/counter](examples/counter) | A Lustre app with three components (CSR). |
 | [examples/tracker](examples/tracker) | An issue tracker: a larger app with pages, loaded data, forms, a dialog, and a chart (CSR). |
 | [examples/habits](examples/habits) | A habit tracker: data that stays in the browser, items that you move with the mouse, and keyboard shortcuts (CSR). |
+| [examples/timer](examples/timer) | A focus timer: a clock with its own state, a sound, and a chart (CSR). |
 | [examples/chat](examples/chat) | A chat for more than one person: a Lustre server component on Erlang, with no compiled JavaScript. |
 | [examples/fullstack](examples/fullstack) | One component in CSR, SSR, and SSG, and server components, with a server on the BEAM. |
 

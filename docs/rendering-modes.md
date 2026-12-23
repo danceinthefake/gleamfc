@@ -138,7 +138,7 @@ If you use `{@render ...}` in an SSR page, follow the same rules in your own cod
 <a id="modes-stateful"></a>
 ### Components with local state
 
-A component file with `<script component="tag-name">` is a Lustre component. Its `element` function renders the custom element. Outside a browser, it also renders the view of the component in a declarative shadow root, with the CSS of the component. Thus, SSR and SSG pages show the component, with styles, before JavaScript runs. In the browser, call `register()` before the app starts. Lustre then hydrates the shadow root.
+A component file with `<script component="tag-name">` is a Lustre component. Its `element` function renders the custom element. Outside a browser, it also renders the view of the component in a declarative shadow root, with the CSS of the component. Thus, SSR and SSG pages show the component, with styles, before JavaScript runs. In the browser, the first call of `element` defines the custom element, and Lustre hydrates the shadow root. If the app in the browser does not render the element, call `register()` when the page starts.
 
 ```html
 <clicker.element start="3" />

@@ -2,6 +2,7 @@
 //// Do not edit it. Edit the .gleamfc file and run gleamfc again.
 
 import gleam/list as gleamfc_list
+import gleam/string as gleamfc_string
 import lustre/attribute as gleamfc_attribute
 import lustre/element as gleamfc_element
 import lustre/element/keyed as gleamfc_keyed
@@ -89,9 +90,8 @@ pub fn view(model model: Model) {
         [
           gleamfc_keyed.fragment(
             gleamfc_list.map(state.clicker_names(model), fn(name) {
-              let gleamfc_key: String = name
               #(
-                gleamfc_key,
+                gleamfc_string.inspect(name),
                 gleamfc_element.element(
                   "li",
                   [gleamfc_attribute.class("gleamfc-shared-counter")],

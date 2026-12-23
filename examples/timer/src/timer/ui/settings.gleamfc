@@ -1,0 +1,63 @@
+<!-- The lengths and the sound. -->
+<script args="model: Model">
+import gleam/int
+import timer/state.{type Model, Focus, LengthChanged, LongBreak, ShortBreak, SoundToggled, VolumeChanged}
+</script>
+
+<details>
+  <summary>Configuration</summary>
+  <div class="fields">
+    {#each [
+      #(Focus, "Focus"),
+      #(ShortBreak, "Short break"),
+      #(LongBreak, "Long break"),
+    ] as #(kind, name)}
+      <label>
+        {name} (minutes)
+        <input
+          type="number"
+          min="1"
+          max="90"
+          value={int.to_string(state.minutes(model, kind))}
+          on:change={LengthChanged(kind, _)}
+        />
+      </label>
+    {/each}
+    <label class="check">
+      <input type="checkbox" checked={model.has_sound} on:check={SoundToggled} />
+      Play a sound at the end
+    </label>
+    <label>
+      Volume
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="10"
+        value={int.to_string(model.volume)}
+        disabled={!model.has_sound}
+        on:input={VolumeChanged}
+      />
+    </label>
+  </div>
+</details>
+
+<style>
+summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+.fields { display: grid; gap: 12px; }
+label { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+.check { justify-content: flex-start; }
+
+input { accent-color: var(--accent); font: inherit; }
+input[type="number"] {
+  box-sizing: border-box;
+  width: 88px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+}
+input[type="checkbox"] { width: 20px; height: 20px; }
+</style>
