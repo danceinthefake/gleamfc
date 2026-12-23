@@ -725,9 +725,9 @@ const svg_elements = [
   "feFuncR", "feGaussianBlur", "feImage", "feMerge", "feMergeNode",
   "feMorphology", "feOffset", "fePointLight", "feSpecularLighting",
   "feSpotLight", "feTile", "feTurbulence", "filter", "foreignObject", "g",
-  "line", "linearGradient", "marker", "mask", "metadata", "mpath", "path",
-  "pattern", "polygon", "polyline", "radialGradient", "rect", "stop", "symbol",
-  "textPath", "tspan", "use",
+  "image", "line", "linearGradient", "marker", "mask", "metadata", "mpath",
+  "path", "pattern", "polygon", "polyline", "radialGradient", "rect", "set",
+  "stop", "switch", "symbol", "text", "textPath", "tspan", "use", "view",
 ]
 
 /// The namespace of an element. A browser draws an SVG element only if the

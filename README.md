@@ -117,7 +117,7 @@ gleam run -m lustre/dev build
 
 You can use the same steps. `init` does not change your code, but it adds packages and configuration to `gleam.toml`. If you have your own page or server, do not use `init`:
 
-1. Add gleamfc and `lustre` to `[dependencies]`.
+1. Add gleamfc and `lustre` to `[dependencies]`. gleamfc needs Lustre 5.6 or later.
 2. Write a `.gleamfc` file in `src`.
 3. Compile the components and the app. `watch` does the same each time you save a file.
 
@@ -132,6 +132,8 @@ You can use the same steps. `init` does not change your code, but it adds packag
    [tools.gleamfc]
    css = "assets/gleamfc.css"
    ```
+
+If you have Lustre views already, see [Move a Lustre app to gleamfc](docs/migrate.md).
 
 Commit the generated `.gleam` files. In CI, run `gleam run -m gleamfc -- check` to make sure that they are current.
 
@@ -171,6 +173,7 @@ The [spec](docs/spec.md) gives the full rules.
 | Document | Content |
 | --- | --- |
 | [docs/tutorial.md](docs/tutorial.md) | Make a small app, step by step. Start here. |
+| [docs/migrate.md](docs/migrate.md) | Move an existing Lustre app, one view at a time. |
 | [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. |
 | [docs/spec.md](docs/spec.md) | The `.gleamfc` format, version 0. |
 | [docs/rendering-modes.md](docs/rendering-modes.md) | CSR, SSR, and SSG with one component, and server components. |

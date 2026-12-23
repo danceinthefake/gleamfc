@@ -605,7 +605,7 @@ The Gleam compiler reports a type error at a line and a column of the generated 
 A source map (a table from positions in one file to positions in another) does this. gleamfc makes it for each module in two parts:
 
 1. Markup code. The compiler copies each Gleam expression of the markup into the module without changes. Only `gleam format` changes the white space and the trailing commas. Thus, the map finds each expression in both files, in the order of the code generator, with these ignored. It then maps a position character by character.
-2. Script code. gleamfc copies the script without changes. The map finds the generated line by its text, with white space at the start and at the end ignored. If the same text is on more than one line, the map uses the same occurrence in both files.
+2. Script code. gleamfc copies the script without changes. The map finds the generated line by its text, with white space at the start and at the end ignored. If the same text is on more than one line, the map uses the same occurrence in both files. The formatter can also change the line breaks of a statement and sort the names of an import. The map then finds the statement by its start and compares its characters. In an import, it finds each name.
 
 The map also has the positions of the defaults in `args` and of the argument names of a component call. Thus, an error for a wrong attribute or slot name shows that name.
 

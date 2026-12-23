@@ -4,7 +4,8 @@
 //// module, but `gleam format` can change the white space and the trailing
 //// commas. Thus, the map finds each expression in both files with these
 //// ignored, and maps a position character by character. A position in the
-//// script maps by the text of its line.
+//// script maps by the text of its line, or by its statement if the formatter
+//// changed the line breaks.
 
 import gleam/dict.{type Dict}
 import gleam/int
@@ -91,7 +92,9 @@ pub fn lookup(
   column: Int,
 ) -> Result(#(Int, Int), Nil) {
   case line < map.view_line {
-    True -> lookup_script(map, line, column)
+    True ->
+      lookup_script(map, line, column)
+      |> result.lazy_or(fn() { lookup_statement(map, line, column) })
     False -> dict.get(map.markup, #(line, column))
   }
 }
@@ -125,6 +128,118 @@ fn lookup_script(
   )
   let column = column - indent_of(generated_line) + indent_of(source_line)
   Ok(#(map.script_start_line + index, int.max(column, 1)))
+}
+
+/// Maps a position in a script statement that has different line breaks in the
+/// two files, for example a long import. A statement starts at a line with no
+/// indent. The first line of the generated statement finds it in the source.
+fn lookup_statement(
+  map: SourceMap,
+  line: Int,
+  column: Int,
+) -> Result(#(Int, Int), Nil) {
+  let lines = list.take(map.generated_lines, line)
+  let inner =
+    list.reverse(lines) |> list.take_while(fn(line) { !is_statement(line) })
+  let start = line - list.length(inner)
+  use first <- result.try(nth(lines, start - 1))
+  use <- result.lazy_or(lookup_import(map, start, line, column))
+  let generated =
+    list.drop(lines, start - 1) |> string.join("\n") |> marks(True)
+  use #(source, index) <- result.try(find_statement(
+    map.script_lines,
+    squeeze(first),
+    0,
+  ))
+  use #(_, to) <- result.map(
+    list.strict_zip(generated, list.take(source, list.length(generated)))
+    |> result.unwrap([])
+    |> list.take_while(fn(pair) { { pair.0 }.char == { pair.1 }.char })
+    |> list.find(fn(pair) {
+      { pair.0 }.line == line - start + 1 && { pair.0 }.column >= column
+    }),
+  )
+  #(map.script_start_line + index + to.line - 1, to.column)
+}
+
+/// Maps a position in the names of an import. The formatter sorts the names, so
+/// this compares each name.
+fn lookup_import(
+  map: SourceMap,
+  start: Int,
+  line: Int,
+  column: Int,
+) -> Result(#(Int, Int), Nil) {
+  let generated = list.drop(map.generated_lines, start - 1)
+  use first <- result.try(list.first(generated))
+  use <- guard(!string.starts_with(first, "import "), Error(Nil))
+  use #(module, _) <- result.try(string.split_once(first, "{"))
+  let place = fn(mark: Mark) {
+    mark.line == line - start + 1 && mark.column >= column
+  }
+  use item <- result.try(
+    import_items(generated) |> list.find(list.any(_, place)),
+  )
+  let index = list.take_while(item, fn(mark) { !place(mark) }) |> list.length
+  let chars = list.map(item, fn(mark) { mark.char })
+  use #(_, source_index) <- result.try(find_statement(
+    map.script_lines,
+    squeeze(module <> "{"),
+    0,
+  ))
+  use source <- result.try(
+    list.drop(map.script_lines, source_index)
+    |> import_items
+    |> list.find(fn(item) { list.map(item, fn(mark) { mark.char }) == chars }),
+  )
+  use mark <- result.map(nth(source, index))
+  #(map.script_start_line + source_index + mark.line - 1, mark.column)
+}
+
+/// The marks of each name in the braces of the import at the first line.
+fn import_items(lines: List(String)) -> List(List(Mark)) {
+  let text = string.join(lines, "\n")
+  let text = case string.split_once(text, "}") {
+    Ok(#(names, _)) -> names
+    Error(Nil) -> text
+  }
+  marks(text, True)
+  |> list.drop_while(fn(mark) { mark.char != "{" })
+  |> list.drop(1)
+  |> list.chunk(fn(mark) { mark.char == "," })
+}
+
+fn is_statement(line: String) -> Bool {
+  case line {
+    "" | " " <> _ | "\t" <> _ | "}" <> _ | ")" <> _ | "]" <> _ -> False
+    _ -> True
+  }
+}
+
+/// The marks of the source from the statement that starts with `first`, and
+/// the index of its line.
+fn find_statement(
+  lines: List(String),
+  first: List(String),
+  index: Int,
+) -> Result(#(List(Mark), Int), Nil) {
+  case lines {
+    [] -> Error(Nil)
+    [line, ..rest] -> {
+      let found = {
+        // Most lines start differently. Look at the rest only if this one fits.
+        let start = list.zip(squeeze(line), first)
+        let fits = start != [] && list.all(start, fn(pair) { pair.0 == pair.1 })
+        use <- guard(!fits, Error(Nil))
+        let source = marks(string.join(lines, "\n"), True)
+        take(source, first, []) |> result.replace(source)
+      }
+      case found {
+        Ok(source) -> Ok(#(source, index))
+        Error(Nil) -> find_statement(rest, first, index + 1)
+      }
+    }
+  }
 }
 
 fn guard(condition: Bool, otherwise: a, next: fn() -> a) -> a {

@@ -1799,3 +1799,56 @@ pub fn a_key_block_is_a_keyed_list_of_one_item_test() {
     )
     == Ok(#(1, 38))
 }
+
+// CODE OF OTHER PEOPLE --------------------------------------------------------
+
+pub fn a_script_statement_with_new_line_breaks_has_a_position_test() {
+  let source =
+    "<script args=\"a: Int\">
+import gleam/list
+import some/module/with_a_long_name.{type First, type Second, Third, Fourth, Fifth}
+
+pub fn sum(items: List(Int),
+  start: Int) -> Int { list.fold(items, start, fn(total, item) { total + item }) }
+</script>
+<p>{first(a)}</p>"
+  // The text of the module after gleam format.
+  let generated =
+    "import lustre/element as gleamfc_element
+
+import gleam/list
+import some/module/with_a_long_name.{
+  type First, type Second, Fifth, Fourth, Third,
+}
+
+pub fn sum(items: List(Int), start: Int) -> Int {
+  list.fold(items, start, fn(total, item) { total + item })
+}
+
+pub fn view(a a: Int) {
+  gleamfc_element.element(\"p\", [], [gleamfc_element.text(first(a))])
+}
+"
+  let assert Ok(output) =
+    compiler.compile(source:, path: "src/hello.gleamfc", module_name: "hello")
+  let map =
+    sourcemap.new(generated:, source:, script: output.script, view: output.view)
+  let mapped = fn(part) {
+    let #(line, column) = last_position(generated, part)
+    sourcemap.lookup(map, line, column)
+  }
+  assert mapped("type Second") == Ok(#(3, 50))
+  assert mapped("total + item") == Ok(#(6, 66))
+  // The formatter sorts the names of an import.
+  assert mapped("Fourth") == Ok(#(3, 70))
+  assert mapped("First") == Ok(#(3, 43))
+}
+
+pub fn a_component_can_have_each_svg_element_as_its_root_test() {
+  use tag <- list.each(["text", "image", "switch", "set", "view"])
+  let module = module_of("<" <> tag <> " x=\"1\"></" <> tag <> ">")
+  assert string.contains(
+    module,
+    "namespaced(\"http://www.w3.org/2000/svg\", \"" <> tag <> "\"",
+  )
+}

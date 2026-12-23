@@ -30,7 +30,12 @@ check("a second init changes nothing", second.status === 0 && files() === before
 let dev = startDev();
 const browser = await chromium.launch();
 try {
-  check("the server starts", await until(isServed, 90), dev.output);
+  const isStarted = await Promise.race([until(isServed, 90), dev.exit.then(() => false)]);
+  check("the server starts", isStarted, dev.output.slice(-1500));
+  if (!isStarted) {
+    dev.stop();
+    process.exit(1);
+  }
   const page = await browser.newPage();
   await page.goto(url);
   await page.getByRole("button", { name: "Count: 0" }).click();

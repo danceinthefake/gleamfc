@@ -61,7 +61,11 @@ export function follow({ document, name, target, port }) {
   function startDev() {
     const [program, ...args] = words("gleam run -m gleamfc -- dev");
     const child = spawn(program, args, { cwd: project, detached: true });
-    const dev = { output: "", exit: new Promise((done) => child.on("close", done)), stop: () => process.kill(-child.pid, "SIGKILL") };
+    function stop() {
+      // The process is already gone if dev stopped with an error.
+      if (child.exitCode === null) process.kill(-child.pid, "SIGKILL");
+    }
+    const dev = { output: "", exit: new Promise((done) => child.on("close", done)), stop };
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => (dev.output += data));
     return dev;
   }

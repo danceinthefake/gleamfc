@@ -52,7 +52,12 @@ if (failures.length) process.exit(1);
 const dev = startDev();
 const browser = await chromium.launch();
 try {
-  check("the server starts", await until(isServed, 90), dev.output);
+  const isStarted = await Promise.race([until(isServed, 90), dev.exit.then(() => false)]);
+  check("the server starts", isStarted, dev.output.slice(-1500));
+  if (!isStarted) {
+    dev.stop();
+    process.exit(1);
+  }
   const page = await browser.newPage();
   await page.goto(url);
   const isVisible = (locator) => locator.waitFor({ timeout: 5000 }).then(() => true, () => false);

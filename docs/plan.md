@@ -40,6 +40,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8k. Short forms | The habit tracker and `examples/timer` showed code that was long or easy to get wrong. A form or a drag event takes a message, an ARIA attribute takes a `Bool`, a key has any type, `{#key}` starts markup again, and `element` registers its component. See [Events](spec.md#spec-template-events). | Done |
 | 8l. The first hour of a new user | `init` prepares a project, and `dev` shows each change and each error in the browser. The program in `quickstart/` follows the README from an empty folder. See [A new project](spec.md#spec-cli-init). | Done |
 | 8m. A tutorial | [Tutorial](tutorial.md): a shopping list in eight steps. A program in `quickstart/` does each step and compares the result with the text. | Done |
+| 8n. An app of another person | We moved an open-source Lustre app with three pages to component files, and both versions gave the same pages. The work found SVG elements without their namespace, imports with a wrong position, and a Lustre version that was too new. See [Move a Lustre app to gleamfc](migrate.md). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

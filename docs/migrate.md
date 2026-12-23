@@ -1,0 +1,110 @@
+# Move a Lustre app to gleamfc
+
+<a id="migrate-problem"></a>
+## Problem
+
+You have a Lustre app, and its views are nested function calls. You want to use component files, but you do not want to write the app again. You can move one view at a time, because a component file becomes an ordinary Gleam module with a `view` function.
+
+<a id="migrate-concepts"></a>
+## Concepts
+
+What stays
+: `init`, `update`, the effects, the tests, and the style sheet. gleamfc changes nothing in them.
+
+What moves
+: The functions that return an `Element`. Each one that has its own markup can become a component file.
+
+Import cycle
+: Two modules that import each other. Gleam does not permit it. This is the one point to plan before you start. See [Move the types first](#migrate-types).
+
+<a id="migrate-mechanism"></a>
+## Mechanism
+
+<a id="migrate-types"></a>
+### Move the types first
+
+In many Lustre apps, one module has the `Model` type, the `Msg` type, `update`, and `view`. A component needs `Model` and `Msg`, and the module needs the component. That is an import cycle.
+
+Thus, put the types, `init`, and `update` into their own module, for example `src/shop/state.gleam`. Make the types public. Then the main module imports both:
+
+```gleam
+import lustre
+import shop/page
+import shop/state
+
+pub fn main() -> Nil {
+  let app = lustre.simple(state.init, state.update, page.view)
+  let assert Ok(_) = lustre.start(app, "#app", Nil)
+  Nil
+}
+```
+
+If the module is small, you can also change the file name from `.gleam` to `.gleamfc` and put all the code in the `<script>`. The name of the module stays the same. `src/shopping/app.gleamfc` in the [tutorial](tutorial.md) has this form.
+
+<a id="migrate-views"></a>
+### Move one view
+
+Start with a small view that other views use. Its parameters become `args`:
+
+```gleam
+fn price_row(name: String, cents: Int, is_new: Bool) -> Element(msg) {
+  html.li([attribute.class("row")], [
+    html.span([], [html.text(name)]),
+    html.text(int.to_string(cents)),
+    case is_new {
+      True -> html.em([], [html.text("New")])
+      False -> element.none()
+    },
+  ])
+}
+```
+
+`src/shop/price_row.gleamfc`:
+
+```html
+<script args="name: String, cents: Int, is_new: Bool = False">
+import gleam/int
+</script>
+
+<li class="row">
+  <span>{name}</span>{int.to_string(cents)}{#if is_new}<em>New</em>{/if}
+</li>
+```
+
+The old views can call `price_row.view(name: "Tea", cents: 250, is_new: False)` until you move them too. In a `.gleam` file, you must write all arguments.
+
+<a id="migrate-table"></a>
+### What to write
+
+| Lustre | gleamfc |
+| --- | --- |
+| `html.text(name)` | `{name}` |
+| `attribute.class("row " <> kind)` | `class="row {kind}"` |
+| `attribute.attribute("aria-pressed", ...)` with a `case` | `aria-pressed={is_on}` with a `Bool` |
+| A `case` that adds a class | `class:active={is_on}` |
+| `attribute.style("width", w <> "%")` | `style:width="{w}%"` |
+| `event.on_input(Typed)` | `on:input={Typed}` |
+| `list.map(items, row)`, `list.index_map` | `{#each items as item}`, `{#each items as item, index}` |
+| `case items { [] -> ... }` around a list | `{:else}` in `{#each}` |
+| `keyed.ul`, `keyed.div` | `{#each items as item (item.id)}` |
+| `let` before the element | `{@let total = ...}` as the first content of the element |
+| `element.map(page.view(model.page), PageMsg)` | `{@render element.map(page.view(model.page), PageMsg)}` |
+| `svg.circle(...)`, `element.namespaced(...)` | `<circle />` |
+| An attribute that is not always there | `{attribute}` with an expression that can be `attribute.none()` |
+
+If a page converts many numbers, import the function with a short name: `import gleam/int.{to_string as n}`. Then write `{n(count)}`.
+
+<a id="migrate-space"></a>
+### Spaces next to text
+
+In Lustre, there is no space between two elements. In a component file, a line break next to text is one space, as in HTML. If the page must have no space there, put the text and the tag on one line, as in `price_row.gleamfc` above.
+
+<a id="migrate-styles"></a>
+### Styles
+
+Your style sheet continues to work, because gleamfc does not change a class name. You can move the rules of a component into its `<style>` later. There, a rule has an effect only on the elements of that file. See [The style block](spec.md#spec-style).
+
+<a id="migrate-proof"></a>
+## Proof
+
+We moved one open-source Lustre app of another person in this way. It has three pages, SVG charts, and about 1,860 lines of view code. The component files have about 910 lines. A program did the same 400 random clicks and inputs in the old and in the new app. After each one, the elements, the attributes, and the text of both pages were the same. The tests of the app also passed.
