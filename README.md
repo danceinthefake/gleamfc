@@ -165,6 +165,8 @@ python3 -m http.server 8000                  # serve the example page
 
 Then open <http://localhost:8000/>.
 
+After a change in the compiler, run `node run.mjs` in [fuzz](fuzz). It compares random components with plain HTML and CSS in Chromium.
+
 <a id="readme-status"></a>
 ## Status
 

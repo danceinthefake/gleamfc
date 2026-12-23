@@ -166,6 +166,7 @@ These commands show that the pipeline works. Run them from the repository root.
 | Command | What it shows |
 | --- | --- |
 | `gleam test` and `gleam test --target erlang` | 136 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, and files with errors do not crash the compiler. |
 | `cd editors/test && npm test` | The editors highlight the syntax, and the language server gives correct positions on both targets and in Neovim. |
 | `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the three example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |

@@ -585,7 +585,7 @@ Invariants:
 6. Unit tests of `gleamfc/sourcemap` map a markup position, a view parameter, and a script position. They also rewrite a Gleam error, and keep a location in another module.
 7. The browser test in `examples/fullstack` proves invariant 4. It counts the DOM changes in `#app` from the end of HTML parsing until hydration is done. The count must be 0 for SSR and SSG. It also proves that a component with local state renders in each mode and keeps its server-rendered button. A keyed list of two such components changes order, and each component keeps its element and its state. Without the key, these checks fail.
 8. The nesting rules were compared with the HTML parser of Chromium for 222,495 chains of three elements. The compiler accepted no chain that Chromium changes.
-9. Random components were compared with plain HTML in Chromium. The server HTML, the client render, and the page after hydration had the same elements, attributes, and text. For random styles, each element had the same computed style as with the original CSS. The only differences came from `[class]`. See rule 11 of [The style block](#spec-style).
+9. The program in `fuzz/` writes random components and compares them with plain HTML in Chromium. The server HTML, the client render, and the page after hydration must have the same elements, attributes, and text. Each click must send the correct messages. Each element must have the same computed style as with the original CSS. The program does not use `[class]`. See rule 11 of [The style block](#spec-style).
 10. Unit tests play the editor and `gleam lsp` against the language server. A test in `editors/test` starts the real server on both targets and in Neovim, and compares each position.
 
 <a id="spec-open"></a>

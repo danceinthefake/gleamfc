@@ -1,5 +1,6 @@
 // Side effects that the Gleam standard library does not give on JavaScript.
 // src/gleamfc_ffi.erl has the same functions for Erlang.
+import { writeSync } from "node:fs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { Result$Ok, Result$Error } from "./gleam.mjs";
 
@@ -15,6 +16,24 @@ export function run_command(executable, args) {
   } catch (error) {
     const output = `${error.stdout ?? ""}${error.stderr ?? ""}`;
     return Result$Error(output || String(error.message ?? error));
+  }
+}
+
+export const print = (text) => write(1, text);
+export const print_error = (text) => write(2, text);
+
+// Writes all of the text before it returns. A pipe can be full, so wait for
+// the program that reads it.
+function write(output, text) {
+  let bytes = Buffer.from(text);
+  while (bytes.length > 0) {
+    try {
+      bytes = bytes.subarray(writeSync(output, bytes));
+    } catch (error) {
+      if (error.code === "EPIPE") process.exit(0);
+      if (error.code !== "EAGAIN") throw error;
+      sleep(5);
+    }
   }
 }
 

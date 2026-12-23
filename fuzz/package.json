@@ -1,0 +1,12 @@
+{
+  "name": "gleamfc-fuzz",
+  "private": true,
+  "type": "module",
+  "description": "Compares random gleamfc components with plain HTML and CSS in Chromium.",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.0"
+  }
+}
