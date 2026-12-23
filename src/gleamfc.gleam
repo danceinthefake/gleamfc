@@ -235,12 +235,16 @@ fn run(mode: Mode, root: String, css_path: String) -> Bool {
       let results = list.map(files, compile_file(source_dir, scratch, _))
       let compiled = result.values(results)
       let failed = list.length(compiled) < list.length(results)
+      // Without the styles of a component that failed, the CSS file is not
+      // complete. Keep the previous one.
+      //
+      // Write the styles before the modules. If more than one file changes, the
+      // server of `dev` looks only at the last one. After a style sheet, it
+      // does not load the page again.
+      let css_ok = failed || emit_css(mode, root, css_path, compiled)
       // Handle each module, also if there is an error in one of them.
       let modules_ok =
         compiled |> list.map(emit_module(mode, _)) |> list.all(fn(ok) { ok })
-      // Without the styles of a component that failed, the CSS file is not
-      // complete. Keep the previous one.
-      let css_ok = failed || emit_css(mode, root, css_path, compiled)
       let orphans_ok = report_orphans(mode, source_dir, files)
       let gleamfc_ok = !failed && modules_ok && css_ok && orphans_ok
       case mode {

@@ -103,6 +103,8 @@ You need [Gleam](https://gleam.run/getting-started/installing/) 1.19 or later, N
 
 5. Open <http://localhost:1234>. Change `src/my_app/app.gleamfc` and save it. The browser shows the change. If the file has an error, the browser and the terminal show its place.
 
+The [tutorial](docs/tutorial.md) continues from here and makes a small app, step by step.
+
 To publish the app, make the `dist` folder. It has the page, the JavaScript, and the styles:
 
 ```sh
@@ -168,7 +170,8 @@ The [spec](docs/spec.md) gives the full rules.
 
 | Document | Content |
 | --- | --- |
-| [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. Start here. |
+| [docs/tutorial.md](docs/tutorial.md) | Make a small app, step by step. Start here. |
+| [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. |
 | [docs/spec.md](docs/spec.md) | The `.gleamfc` format, version 0. |
 | [docs/rendering-modes.md](docs/rendering-modes.md) | CSR, SSR, and SSG with one component, and server components. |
 | [docs/editors.md](docs/editors.md) | Set up VS Code, Vim, or Neovim. |
@@ -196,7 +199,7 @@ Then open <http://localhost:8000/>.
 
 This repository pins its tools in `mise.toml`. Run `mise install` to get them.
 
-After a change in the compiler, run `node run.mjs` in [fuzz](fuzz). It compares random components with plain HTML and CSS in Chromium. After a change in the command line, run `node run.mjs` in [quickstart](quickstart). It follows the steps for a new project in an empty folder.
+After a change in the compiler, run `node run.mjs` in [fuzz](fuzz). It compares random components with plain HTML and CSS in Chromium. After a change in the command line, run `node run.mjs` in [quickstart](quickstart). It follows the steps for a new project in an empty folder. After a change in the tutorial, run `node tutorial.mjs` there.
 
 <a id="readme-status"></a>
 ## Status
