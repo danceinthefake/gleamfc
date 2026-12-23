@@ -117,7 +117,7 @@ gleam run -m lustre/dev build
 
 You can use the same steps. `init` does not change your code, but it adds packages and configuration to `gleam.toml`. If you have your own page or server, do not use `init`:
 
-1. Add gleamfc and `lustre` to `[dependencies]`. gleamfc needs Lustre 5.6 or later.
+1. Add gleamfc and `lustre` to `[dependencies]`. gleamfc needs Lustre 5.6 or later. If the project has an older version, run `gleam deps update lustre gleam_otp`.
 2. Write a `.gleamfc` file in `src`.
 3. Compile the components and the app. `watch` does the same each time you save a file.
 

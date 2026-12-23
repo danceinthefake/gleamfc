@@ -4,7 +4,6 @@
 -->
 <script args="title: Element(msg), items: List(item), row: fn(item, Int) -> Element(msg), children: List(Element(msg))">
 import gleam/list
-import lustre/element.{type Element}
 </script>
 
 {@let shown = list.take(items, 5)}

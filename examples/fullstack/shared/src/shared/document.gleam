@@ -2,8 +2,10 @@
 //// Do not edit it. Edit the .gleamfc file and run gleamfc again.
 
 import lustre/attribute as gleamfc_attribute
+import lustre/element as gleamfc_element
 
-import lustre/element.{type Element}
+type Element(msg) =
+  gleamfc_element.Element(msg)
 
 pub fn view(
   title title: String,
@@ -11,14 +13,14 @@ pub fn view(
   content content: Element(msg),
   data data: Element(msg),
 ) {
-  element.element("html", [gleamfc_attribute.attribute("lang", "en")], [
-    element.element("head", [], [
-      element.element(
+  gleamfc_element.element("html", [gleamfc_attribute.attribute("lang", "en")], [
+    gleamfc_element.element("head", [], [
+      gleamfc_element.element(
         "meta",
         [gleamfc_attribute.attribute("charset", "utf-8")],
         [],
       ),
-      element.element(
+      gleamfc_element.element(
         "meta",
         [
           gleamfc_attribute.attribute("name", "viewport"),
@@ -29,8 +31,8 @@ pub fn view(
         ],
         [],
       ),
-      element.element("title", [], [element.text(title)]),
-      element.element(
+      gleamfc_element.element("title", [], [gleamfc_element.text(title)]),
+      gleamfc_element.element(
         "link",
         [
           gleamfc_attribute.attribute("rel", "stylesheet"),
@@ -38,37 +40,46 @@ pub fn view(
         ],
         [],
       ),
-      element.unsafe_raw_html(
+      gleamfc_element.unsafe_raw_html(
         "",
         "style",
         [],
         "\n      body { margin: 0; font-family: system-ui, sans-serif; background: #ffffff; }\n    ",
       ),
     ]),
-    element.element("body", [gleamfc_attribute.attribute("data-mode", mode)], [
-      element.element("div", [gleamfc_attribute.attribute("id", "app")], [
-        content,
-      ]),
-      data,
-      case mode == "live" {
-        True ->
-          element.unsafe_raw_html(
-            "",
-            "script",
-            [
-              gleamfc_attribute.attribute("type", "module"),
-              gleamfc_attribute.attribute("src", "/lustre-server-component.mjs"),
-            ],
-            "",
-          )
-        False ->
-          element.unsafe_raw_html(
-            "",
-            "script",
-            [gleamfc_attribute.attribute("type", "module")],
-            "\n        import { main } from \"/js/client/client.mjs\";\n        main();\n      ",
-          )
-      },
-    ]),
+    gleamfc_element.element(
+      "body",
+      [gleamfc_attribute.attribute("data-mode", mode)],
+      [
+        gleamfc_element.element(
+          "div",
+          [gleamfc_attribute.attribute("id", "app")],
+          [content],
+        ),
+        data,
+        case mode == "live" {
+          True ->
+            gleamfc_element.unsafe_raw_html(
+              "",
+              "script",
+              [
+                gleamfc_attribute.attribute("type", "module"),
+                gleamfc_attribute.attribute(
+                  "src",
+                  "/lustre-server-component.mjs",
+                ),
+              ],
+              "",
+            )
+          False ->
+            gleamfc_element.unsafe_raw_html(
+              "",
+              "script",
+              [gleamfc_attribute.attribute("type", "module")],
+              "\n        import { main } from \"/js/client/client.mjs\";\n        main();\n      ",
+            )
+        },
+      ],
+    ),
   ])
 }

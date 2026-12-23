@@ -2,40 +2,52 @@
 //// Do not edit it. Edit the .gleamfc file and run gleamfc again.
 
 import lustre/attribute as gleamfc_attribute
+import lustre/element as gleamfc_element
 
-import lustre/element.{type Element}
+type Element(msg) =
+  gleamfc_element.Element(msg)
 
 pub fn view(own own: Element(msg)) {
-  element.element(
+  gleamfc_element.element(
     "section",
     [
       gleamfc_attribute.attribute("class", "live"),
       gleamfc_attribute.class("gleamfc-shared-live"),
     ],
     [
-      element.element("h1", [gleamfc_attribute.class("gleamfc-shared-live")], [
-        element.text("Server components"),
-      ]),
-      element.element("h2", [gleamfc_attribute.class("gleamfc-shared-live")], [
-        element.text("Your own counter"),
-      ]),
+      gleamfc_element.element(
+        "h1",
+        [gleamfc_attribute.class("gleamfc-shared-live")],
+        [gleamfc_element.text("Server components")],
+      ),
+      gleamfc_element.element(
+        "h2",
+        [gleamfc_attribute.class("gleamfc-shared-live")],
+        [gleamfc_element.text("Your own counter")],
+      ),
       own,
-      element.element("h2", [gleamfc_attribute.class("gleamfc-shared-live")], [
-        element.text("One counter for all visitors"),
-      ]),
-      element.element("p", [gleamfc_attribute.class("gleamfc-shared-live")], [
-        element.text(
-          "Open this page in two windows. A click in one window changes both.",
-        ),
-      ]),
-      element.element(
+      gleamfc_element.element(
+        "h2",
+        [gleamfc_attribute.class("gleamfc-shared-live")],
+        [gleamfc_element.text("One counter for all visitors")],
+      ),
+      gleamfc_element.element(
+        "p",
+        [gleamfc_attribute.class("gleamfc-shared-live")],
+        [
+          gleamfc_element.text(
+            "Open this page in two windows. A click in one window changes both.",
+          ),
+        ],
+      ),
+      gleamfc_element.element(
         "lustre-server-component",
         [
           gleamfc_attribute.attribute("id", "shared"),
           gleamfc_attribute.attribute("route", "/live/shared"),
           gleamfc_attribute.class("gleamfc-shared-live"),
         ],
-        [element.text("Connecting...")],
+        [gleamfc_element.text("Connecting...")],
       ),
     ],
   )

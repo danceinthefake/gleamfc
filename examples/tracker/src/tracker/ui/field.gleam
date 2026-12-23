@@ -2,9 +2,12 @@
 //// Do not edit it. Edit the .gleamfc file and run gleamfc again.
 
 import lustre/attribute as gleamfc_attribute
+import lustre/element as gleamfc_element
 
 import gleam/option.{type Option, None, Some}
-import lustre/element.{type Element}
+
+type Element(msg) =
+  gleamfc_element.Element(msg)
 
 pub fn view(
   id id: String,
@@ -12,25 +15,25 @@ pub fn view(
   error error: Option(String),
   children children: List(Element(msg)),
 ) {
-  element.element(
+  gleamfc_element.element(
     "div",
     [
       gleamfc_attribute.attribute("class", "field"),
       gleamfc_attribute.class("gleamfc-tracker-ui-field"),
     ],
     [
-      element.element(
+      gleamfc_element.element(
         "label",
         [
           gleamfc_attribute.attribute("for", id),
           gleamfc_attribute.class("gleamfc-tracker-ui-field"),
         ],
-        [element.text(label)],
+        [gleamfc_element.text(label)],
       ),
-      element.fragment(children),
+      gleamfc_element.fragment(children),
       case error {
         Some(message) ->
-          element.element(
+          gleamfc_element.element(
             "p",
             [
               gleamfc_attribute.attribute("id", { id } <> "-error"),
@@ -38,9 +41,9 @@ pub fn view(
               gleamfc_attribute.attribute("role", "alert"),
               gleamfc_attribute.class("gleamfc-tracker-ui-field"),
             ],
-            [element.text(message)],
+            [gleamfc_element.text(message)],
           )
-        None -> element.fragment([])
+        None -> gleamfc_element.fragment([])
       },
     ],
   )

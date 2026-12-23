@@ -133,6 +133,14 @@ pub fn module(
       |> list.map(public_function(_, aliases.shadowed)),
     )
     |> string.join("\n\n")
+  let view_code = case needs_element_type(views, script) {
+    True ->
+      "type Element(msg) =\n  "
+      <> aliases.element
+      <> ".Element(msg)\n\n"
+      <> view_code
+    False -> view_code
+  }
   let view_code = case stateful {
     None -> view_code
     Some(stateful) -> view_code <> "\n\n" <> stateful_code(stateful, aliases)
@@ -153,6 +161,27 @@ pub fn module(
   |> list.filter(fn(part) { part != "" })
   |> string.join("\n\n")
   |> string.append("\n")
+}
+
+/// True if the arguments of a view use the type `Element`, and the script does
+/// not import or define it. The module then gets a name for the type, because
+/// each view with `children` or a slot needs it.
+fn needs_element_type(views: List(View), script: String) -> Bool {
+  let is_used = {
+    use view <- list.any(views)
+    use #(before, name) <- list.any(list.window_by_2(names_in(view.args)))
+    name == "Element" && !string.ends_with(before, ".")
+  }
+  use <- bool.guard(!is_used, False)
+  !{
+    use line <- list.any(string.split(script, "\n"))
+    let code = string.split(line, "//") |> list.first |> result.unwrap("")
+    use names <- list.any(list.window(names_in(code), 3))
+    case names {
+      ["type", _, "Element"] | ["as", _, "Element"] -> True
+      _ -> False
+    }
+  }
 }
 
 /// The public API of a component with local state.
@@ -332,7 +361,7 @@ fn bound_code(node: Node) -> List(String) {
 
 fn names_in(code: String) -> List(String) {
   string.to_graphemes(code)
-  |> list.chunk(text.is_name_char)
+  |> list.chunk(fn(c) { text.is_name_char(string.lowercase(c)) })
   |> list.map(string.concat)
 }
 

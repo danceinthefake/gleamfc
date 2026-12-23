@@ -3,9 +3,7 @@
   server. The tag <lustre-server-component> is the browser part of Lustre: it
   connects to `route`, sends the events, and shows the new view.
 -->
-<script args="own: Element(msg)">
-import lustre/element.{type Element}
-</script>
+<script args="own: Element(msg)"></script>
 
 <section class="live">
   <h1>Server components</h1>

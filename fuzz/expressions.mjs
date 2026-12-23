@@ -119,9 +119,7 @@ fn none() -> Option(String) {
 `;
 
 /** The component that the other components call. `boxHtml` is its HTML. */
-export const boxSource = `<script args='label: String, kind: String = "plain", title: Element(msg), row: fn(String) -> Element(msg), children: List(Element(msg)) = []'>
-import lustre/element.{type Element}
-</script>
+export const boxSource = `<script args='label: String, kind: String = "plain", title: Element(msg), row: fn(String) -> Element(msg), children: List(Element(msg)) = []'></script>
 
 <section title={label} data-kind={kind}>
   <header>{@render title}</header>

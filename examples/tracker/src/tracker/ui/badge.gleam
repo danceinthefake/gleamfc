@@ -2,11 +2,13 @@
 //// Do not edit it. Edit the .gleamfc file and run gleamfc again.
 
 import lustre/attribute as gleamfc_attribute
+import lustre/element as gleamfc_element
 
-import lustre/element.{type Element}
+type Element(msg) =
+  gleamfc_element.Element(msg)
 
 pub fn view(kind kind: String, children children: List(Element(msg))) {
-  element.element(
+  gleamfc_element.element(
     "span",
     [
       gleamfc_attribute.attribute("class", "badge"),
@@ -14,7 +16,7 @@ pub fn view(kind kind: String, children children: List(Element(msg))) {
       gleamfc_attribute.classes([#("done", kind == "done")]),
       gleamfc_attribute.class("gleamfc-tracker-ui-badge"),
     ],
-    [element.fragment(children)],
+    [gleamfc_element.fragment(children)],
   )
 }
 

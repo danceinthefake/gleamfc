@@ -395,7 +395,7 @@ function viewCall(scope, place, depth) {
     ? content({ ...scope }, place, depth + 1, { trimmed: true, noLet: true })
     : { source: "", html: "" };
   const parameters = [`${text}: String`, `${more}: String = "d}"`];
-  if (hasChildren) parameters.push("children: List(element.Element(msg)) = []");
+  if (hasChildren) parameters.push("children: List(Element(String)) = []");
   if (chance(0.5)) parameters.reverse();
   // The block and the element keep the space of the two parts apart.
   const [viewSource, viewHtml] = hasChildren

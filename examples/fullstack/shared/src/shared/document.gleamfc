@@ -3,9 +3,7 @@
   it with element.to_document_string. The nested <style> and <script> are
   ordinary elements: gleamfc copies their content without changes.
 -->
-<script args="title: String, mode: String, content: Element(msg), data: Element(msg)">
-import lustre/element.{type Element}
-</script>
+<script args="title: String, mode: String, content: Element(msg), data: Element(msg)"></script>
 
 <html lang="en">
   <head>

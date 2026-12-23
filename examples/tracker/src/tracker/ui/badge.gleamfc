@@ -1,6 +1,4 @@
-<script args='kind: String = "", children: List(Element(msg))'>
-import lustre/element.{type Element}
-</script>
+<script args='kind: String = "", children: List(Element(msg))'></script>
 
 <span class="badge" class:high={kind == "high"} class:done={kind == "done"}>{@render children}</span>
 

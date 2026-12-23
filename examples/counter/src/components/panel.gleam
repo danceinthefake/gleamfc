@@ -2,9 +2,12 @@
 //// Do not edit it. Edit the .gleamfc file and run gleamfc again.
 
 import lustre/attribute as gleamfc_attribute
+import lustre/element as gleamfc_element
 
 import gleam/list
-import lustre/element.{type Element}
+
+type Element(msg) =
+  gleamfc_element.Element(msg)
 
 pub fn view(
   title title: Element(msg),
@@ -13,28 +16,28 @@ pub fn view(
   children children: List(Element(msg)),
 ) {
   let shown = list.take(items, 5)
-  element.element(
+  gleamfc_element.element(
     "section",
     [
       gleamfc_attribute.attribute("class", "panel"),
       gleamfc_attribute.class("gleamfc-components-panel"),
     ],
     [
-      element.element(
+      gleamfc_element.element(
         "header",
         [gleamfc_attribute.class("gleamfc-components-panel")],
         [title],
       ),
       case shown == [] {
-        True -> element.fragment([element.fragment(children)])
+        True -> gleamfc_element.fragment([gleamfc_element.fragment(children)])
         False ->
-          element.element(
+          gleamfc_element.element(
             "ol",
             [gleamfc_attribute.class("gleamfc-components-panel")],
             [
-              element.fragment(
+              gleamfc_element.fragment(
                 list.index_map(shown, fn(item, index) {
-                  element.element(
+                  gleamfc_element.element(
                     "li",
                     [gleamfc_attribute.class("gleamfc-components-panel")],
                     [row(item, index + 1)],

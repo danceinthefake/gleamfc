@@ -2003,3 +2003,55 @@ pub fn the_style_of_a_file_is_for_its_view_blocks_too_test() {
   assert string.contains(module_of(source), "class(\"gleamfc-a\")")
   assert unused(source) == [#(".gone", 1, 64)]
 }
+
+// THE TYPE ELEMENT ------------------------------------------------------------
+
+const element_type = "type Element(msg) =\n  "
+
+pub fn arguments_can_use_the_type_element_with_no_import_test() {
+  let module =
+    module_of(
+      "{#view box(children: List(Element(msg)))}<b>{@render children}</b>{/view}",
+    )
+  assert string.contains(module, "import lustre/element as gleamfc_element\n")
+  assert string.contains(
+    module,
+    element_type <> "gleamfc_element.Element(msg)\n",
+  )
+}
+
+pub fn the_type_element_uses_the_import_of_the_script_test() {
+  let module =
+    module_of(
+      "<script args=\"title: Element(msg)\">
+import lustre/element as el
+</script>
+<b>{@render title}</b>",
+    )
+  assert string.contains(module, element_type <> "el.Element(msg)\n")
+}
+
+pub fn gleamfc_does_not_define_element_a_second_time_test() {
+  use #(argument, script) <- list.each([
+    #("title: Element(msg)", "import lustre/element.{type Element, text}"),
+    #("title: Element(msg)", "import lustre/element.{\n  type Element,\n}"),
+    #("title: Element(msg)", "import app/types.{type Node as Element}"),
+    #("title: Element", "pub type Element {\n  Fire\n}"),
+    #("title: element.Element(msg)", "import lustre/element"),
+    #("title: ElementName", "import app/types.{type ElementName}"),
+    #("title: String", ""),
+  ])
+  let module =
+    module_of(
+      "<script args=\"" <> argument <> "\">\n" <> script <> "\n</script>\n<b />",
+    )
+  assert !string.contains(module, element_type)
+}
+
+pub fn a_comment_does_not_define_element_test() {
+  let module =
+    module_of(
+      "<script args=\"title: Element(msg)\">\n// See the type Element.\n</script>\n<b />",
+    )
+  assert string.contains(module, element_type)
+}

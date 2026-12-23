@@ -20,6 +20,17 @@ Import cycle
 <a id="migrate-mechanism"></a>
 ## Mechanism
 
+<a id="migrate-packages"></a>
+### Update Lustre
+
+gleamfc needs Lustre 5.6 or later. If Gleam reports that there is no compatible version of `lustre`, update only these two packages:
+
+```sh
+gleam deps update lustre gleam_otp
+```
+
+Lustre needs a new version of `gleam_otp`, but some versions of Lustre do not tell this to Gleam. An update of all packages can bring other problems into an old project, so do it later.
+
 <a id="migrate-types"></a>
 ### Move the types first
 
@@ -83,6 +94,34 @@ If a small view is for one page only, or if you have many small helpers, do not 
 
 In the same file, write `<.price cents={250} />`. In other files, write `<ui.price cents={250} />` if the file is `ui.gleamfc`. See [Small views in one file](spec.md#spec-template-views).
 
+<a id="migrate-callbacks"></a>
+### Remove the callbacks
+
+In some apps, the main module gives each message to a page as an argument, because the page cannot import the main module. After you moved the types, the page can import `Msg` from the state module. Then the page needs only its data, and you can remove these arguments. Keep them in the small views that more than one page uses.
+
+<a id="migrate-forms"></a>
+### Forms
+
+Put the label and the class names of a field into one small view, and give it the control as `children`:
+
+```html
+{#view field(label: String, children: List(Element(msg)))}
+  <div><label class="label">{label}</label>{@render children}</div>
+{/view}
+```
+
+If a message needs a number, write the conversion in the handler:
+
+```html
+<.field label="Project">
+  <select on:input={fn(value) { ProjectChosen(int.parse(value) |> result.unwrap(0)) }}>
+    {#each projects as project}
+      <option value={int.to_string(project.id)} selected={project.id == form.project_id}>{project.name}</option>
+    {/each}
+  </select>
+</.field>
+```
+
 <a id="migrate-table"></a>
 ### What to write
 
@@ -119,3 +158,5 @@ Your style sheet continues to work, because gleamfc does not change a class name
 ## Proof
 
 We moved one open-source Lustre app of another person in this way. It has three pages, SVG charts, and about 1,860 lines of view code. With one file for each view, it had 33 component files and about 910 lines. With one file for each part of the app and `{#view}` for the small views, it has 5 files and about 800 lines. A program did the same 400 random clicks and inputs in the old app and in both new versions. After each one, the elements, the attributes, and the text of the pages were the same. The tests of the app also passed.
+
+Then we moved a second app, for the management of projects, with two large forms and about 2,170 lines of view code. It has 6 component files and about 660 lines now. A part of this difference comes from the removed callbacks and from one view for all fields, and you can do both in Lustre too. After each of 600 random actions, the pages and the requests to the server were the same as in the old app.

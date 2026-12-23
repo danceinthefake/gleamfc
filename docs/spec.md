@@ -102,6 +102,8 @@ The compiler gives each parameter a label that is equal to its name. Thus, a cal
 
 If a parameter name starts with `_`, the compiler does not add a label. The compiler does not add a return type. The Gleam compiler infers it.
 
+The arguments of a view can use the type `Element` of Lustre with no import. If the script does not import or define a type with this name, the compiler adds a private `type Element(msg)` to the module. This applies only to the arguments. If a function in the script uses the type, import it.
+
 The compiler makes the view function if the file has markup or if the script has an `args` attribute. A view function with no markup returns an empty fragment.
 
 <a id="spec-template-optional"></a>
@@ -111,7 +113,7 @@ An argument can have a default. A component call can then omit it:
 
 ```html
 <script args='label: String, kind: String = "plain", footer: Element(msg) = element.fragment([])'>
-import lustre/element.{type Element}
+import lustre/element
 </script>
 ```
 
@@ -452,9 +454,7 @@ A slot gives markup to an argument of the component. Write `{#slot name}` direct
 The component gets a slot as an ordinary argument. It shows the slot with `{@render}`:
 
 ```html
-<script args="title: Element(msg), items: List(item), row: fn(item, Int) -> Element(msg), children: List(Element(msg))">
-import lustre/element.{type Element}
-</script>
+<script args="title: Element(msg), items: List(item), row: fn(item, Int) -> Element(msg), children: List(Element(msg))"></script>
 
 <header>{@render title}</header>
 {#each items as item, index}<div>{@render row(item, index)}</div>{/each}
