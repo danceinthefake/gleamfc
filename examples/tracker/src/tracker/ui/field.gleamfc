@@ -1,5 +1,10 @@
 <!-- A label, a control, and an optional error. -->
-<script args="id: String, label: String, error: Option(String) = None, children: List(Element(msg))">
+<script args="
+  id: String,
+  label: String,
+  error: Option(String) = None,
+  children: List(Element(msg)),
+">
 import gleam/option.{type Option, None, Some}
 </script>
 

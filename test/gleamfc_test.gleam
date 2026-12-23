@@ -5,6 +5,7 @@ import gleamfc/codegen
 import gleamfc/compiler
 import gleamfc/css
 import gleamfc/diagnostic.{Diagnostic}
+import gleamfc/formatter
 import gleamfc/hydration
 import gleamfc/sfc
 import gleamfc/sourcemap
@@ -2054,4 +2055,81 @@ pub fn a_comment_does_not_define_element_test() {
       "<script args=\"title: Element(msg)\">\n// See the type Element.\n</script>\n<b />",
     )
   assert string.contains(module, element_type)
+}
+
+// THE FORMATTER ---------------------------------------------------------------
+
+/// Formats a file. The Gleam code stays the same.
+fn formatted(source: String) -> String {
+  let format = fn(code) { Ok(string.trim(code) <> "\n") }
+  let assert Ok(text) = formatter.component(source, "a.gleamfc", format)
+  // A second run changes nothing.
+  assert formatter.component(text, "a.gleamfc", format) == Ok(text)
+  text
+}
+
+const long_args =
+  "label: String, kind: String = \"a, b\", row: fn(item, Int) -> Element(msg)"
+
+const long_lines =
+  "
+  label: String,
+  kind: String = \"a, b\",
+  row: fn(item, Int) -> Element(msg),
+"
+
+pub fn the_formatter_breaks_long_arguments_test() {
+  assert formatted("<script args='" <> long_args <> "'></script>\n<b />")
+    == "<script args='" <> long_lines <> "'></script>\n<b />"
+  assert formatted("{#view a_name(" <> long_args <> ")}<b />{/view}")
+    == "{#view a_name(" <> long_lines <> ")}<b />{/view}"
+}
+
+pub fn the_formatter_joins_short_arguments_test() {
+  assert formatted(
+      "<script args=\"\n  a: Int,\n  b: Int,\n\">\n\n</script>\n<b />",
+    )
+    == "<script args=\"a: Int, b: Int\">\n\n</script>\n<b />"
+  assert formatted("{#view b(\n  a: Int,\n  b: Int,\n)}<b />{/view}")
+    == "{#view b(a: Int, b: Int)}<b />{/view}"
+}
+
+pub fn the_formatter_uses_eighty_columns_test() {
+  // The line has 80 columns with `<script args="` and `">`.
+  let fits = "a: Int, " <> string.repeat("b", 51) <> ": Int"
+  let source = fn(args) { "<script args=\"" <> args <> "\"></script>\n<b />" }
+  assert formatted(source(fits)) == source(fits)
+  assert formatted(source("a" <> fits)) != source("a" <> fits)
+}
+
+pub fn the_formatter_keeps_the_rest_of_the_tag_test() {
+  let source = fn(args) {
+    "<!-- <script args='x'> --><b />\n<script\n  lang=\"gleam\"\n  args='"
+    <> args
+    <> "'\n>\nimport a\n</script>"
+  }
+  assert formatted(source(long_args))
+    == source(string.replace(long_lines, "\n", "\n  "))
+  assert formatted(source("a:  Int ,b: Int")) == source("a:  Int, b: Int")
+}
+
+pub fn the_formatter_changes_each_part_of_a_file_test() {
+  let file = fn(args, code) {
+    "{#view a("
+    <> args
+    <> ")}<b>é</b>{/view}<script args='"
+    <> args
+    <> "'>"
+    <> code
+    <> "</script>\n{#view b()}<i />{/view}\n{#view c("
+    <> args
+    <> ")}<i />{/view}\n"
+  }
+  assert formatted(file("x: Int,y: Int", "import a"))
+    == file("x: Int, y: Int", "\nimport a\n")
+}
+
+pub fn the_formatter_keeps_arguments_with_a_comment_test() {
+  let source = "{#view a(\n  x: Int, // The width.\n  y: Int,\n)}<b />{/view}"
+  assert formatted(source) == source
 }

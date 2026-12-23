@@ -1,5 +1,9 @@
 <!-- A file with the hard cases. The tests read it. It is not a component to run. -->
-<script args='model: Model, kind: String = "big", on_save: fn(String) -> msg' lang="gleam">
+<script args='
+  model: Model,
+  kind: String = "big",
+  on_save: fn(String) -> msg,
+' lang="gleam">
 import gleam/int
 
 pub fn brace() -> String {
@@ -45,6 +49,12 @@ pub fn brace() -> String {
 </section>
 {#view pill(text: String, size: Int = 41)}
   <b>{text}</b>
+{/view}
+{#view wide(
+  label: String,
+  width: Float = 4.5,
+)}
+  <i>{label}</i>
 {/view}
 <.pill text="Open" /><.pill text="b"></.pill>
 <my-element title='x {Title} y'></my-element>

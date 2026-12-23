@@ -2,7 +2,12 @@
   A panel with slots. The caller gives the title as markup. It also gives the
   row as markup with parameters: the panel calls row once for each item.
 -->
-<script args="title: Element(msg), items: List(item), row: fn(item, Int) -> Element(msg), children: List(Element(msg))">
+<script args="
+  title: Element(msg),
+  items: List(item),
+  row: fn(item, Int) -> Element(msg),
+  children: List(Element(msg)),
+">
 import gleam/list
 </script>
 

@@ -1,19 +1,26 @@
 //// Formats Gleam code with `gleam format`. gleamfc uses it for each generated
-//// module, and for the script of a component file.
+//// module, and for the script of a component file. It also formats the
+//// arguments of the views.
 
 import filepath
 import gleam/bool
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/order
 import gleam/result
 import gleam/string
+import gleamfc/cursor
 import gleamfc/diagnostic
 import gleamfc/sfc
+import gleamfc/template
+import gleamfc/text
 import simplifile
 
-/// Formats the script of a component file and returns the new text of the
-/// file. The arguments, the markup, and the style stay as they are. `path` is
-/// the name of the file in an error. `format` formats a Gleam module.
+/// Formats the script and the arguments of the views of a component file, and
+/// returns the new text of the file. The markup and the style stay as they
+/// are. `path` is the name of the file in an error. `format` formats a Gleam
+/// module.
 pub fn component(
   source: String,
   path: String,
@@ -23,41 +30,155 @@ pub fn component(
     sfc.parse(source)
     |> result.map_error(diagnostic.to_string(_, path, source)),
   )
-  case component.script {
-    Some(block) ->
-      case string.trim(block.content) {
-        "" -> Ok(source)
-        _ -> script(source, block, format)
+  let views =
+    list.filter_map(component.markup, fn(node) {
+      case node {
+        template.Define(start: #(line, column), ..) ->
+          Ok(Place(line, column, ViewHeader))
+        _ -> Error(Nil)
       }
-    None -> Ok(source)
+    })
+  let script = case component.script {
+    Some(block) -> [Place(block.line, block.column, Script(block))]
+    None -> []
+  }
+  let text = string.replace(source, "\r\n", "\n")
+  // From the end to the start, a change does not move the other places.
+  let places =
+    list.append(script, views)
+    |> list.sort(fn(a, b) {
+      int.compare(b.line, a.line)
+      |> order.break_tie(int.compare(b.column, a.column))
+    })
+  use text <- result.map(
+    list.try_fold(places, text, fn(text, place) {
+      let #(before, after) = split_at(text, place.line, place.column)
+      case place.part {
+        ViewHeader -> Ok(before <> view_header(before, after))
+        Script(block) -> {
+          let after = string.drop_start(after, string.length(block.content))
+          use code <- result.map(script_code(block, format))
+          script_tag(before, block.attributes) <> code <> after
+        }
+      }
+    }),
+  )
+  case string.contains(source, "\r\n") {
+    True -> string.replace(text, "\n", "\r\n")
+    False -> text
   }
 }
 
-fn script(
-  source: String,
+/// A part of the file that this module changes.
+type Place {
+  Place(line: Int, column: Int, part: Part)
+}
+
+type Part {
+  /// The place is the start of `{#view name(arguments)}`.
+  ViewHeader
+  /// The place is the start of the code, after the `<script>` tag.
+  Script(sfc.Block)
+}
+
+fn split_at(text: String, line: Int, column: Int) -> #(String, String) {
+  let #(lines, rest) = list.split(string.split(text, "\n"), line - 1)
+  let last =
+    list.first(rest) |> result.unwrap("") |> string.slice(0, column - 1)
+  let before = string.join(list.append(lines, [last]), "\n")
+  #(before, string.drop_start(text, string.length(before)))
+}
+
+fn script_code(
   block: sfc.Block,
   format: fn(String) -> Result(String, String),
 ) -> Result(String, String) {
-  let has_crlf = string.contains(source, "\r\n")
-  let text = string.replace(source, "\r\n", "\n")
-  let #(lines, rest) = list.split(string.split(text, "\n"), block.line - 1)
-  let last =
-    list.first(rest)
-    |> result.unwrap("")
-    |> string.slice(0, block.column - 1)
-  let before = string.join(list.append(lines, [last]), "\n")
-  let after =
-    string.drop_start(
-      text,
-      string.length(before) + string.length(block.content),
-    )
+  use <- bool.guard(string.trim(block.content) == "", Ok(block.content))
   // With the empty lines, an error has the line number of the component file.
-  let code = string.repeat("\n", block.line - 1) <> block.content
-  use code <- result.map(format(code))
-  let text = before <> "\n" <> code <> after
-  use <- bool.guard(!has_crlf, text)
-  string.replace(text, "\n", "\r\n")
+  format(string.repeat("\n", block.line - 1) <> block.content)
+  |> result.map(string.append("\n", _))
 }
+
+// ARGUMENTS -------------------------------------------------------------------
+
+/// `gleam format` uses the same width.
+const max_width = 80
+
+/// Formats the value of `args` in the `<script>` tag at the end of `before`.
+fn script_tag(before: String, attributes: List(#(String, String))) -> String {
+  let formatted = {
+    use args <- result.try(list.key_find(attributes, "args"))
+    use quote <- list.find_map(["\"", "'"])
+    let name = "args=" <> quote
+    let tag = last_part(before, "<script")
+    use #(start, end) <- result.try(string.split_once(
+      tag,
+      name <> args <> quote,
+    ))
+    // The end of a different name, for example `data-args=`.
+    use <- bool.guard(string.trim_end(start) == start, Error(Nil))
+    let start = string.drop_end(before, string.length(tag)) <> start <> name
+    let end = quote <> end
+    Ok(start <> arguments(args, start, first_line(end)) <> end)
+  }
+  result.unwrap(formatted, before)
+}
+
+/// Formats the arguments of the `{#view}` at the start of `after`.
+fn view_header(before: String, after: String) -> String {
+  let formatted = {
+    let start = cursor.new(string.drop_start(after, 1), 1, 1)
+    use #(header, rest) <- result.try(cursor.take_expression(start))
+    use #(name, args) <- result.map(string.split_once(header, "("))
+    let args = string.drop_end(string.trim_end(args), 1)
+    let start = "{" <> name <> "("
+    start
+    <> arguments(args, last_part(before, "\n") <> start, ")}")
+    <> ")}"
+    <> string.concat(rest.chars)
+  }
+  result.unwrap(formatted, after)
+}
+
+/// Writes the arguments on one line, or each one on its own line if the line
+/// is too long. `start` is the text before them, and `end` is the text after
+/// them on the same line.
+fn arguments(args: String, start: String, end: String) -> String {
+  let start = last_part(start, "\n")
+  let parameters =
+    text.split_top_level(args, ",")
+    |> list.map(string.trim)
+    |> list.filter(fn(parameter) { parameter != "" })
+  let line = string.join(parameters, ", ")
+  let has_comment = list.length(text.split_top_level(args, "//")) > 1
+  let is_short =
+    !string.contains(line, "\n")
+    && string.length(start <> line <> end) <= max_width
+  case parameters {
+    [] -> args
+    _ if has_comment -> args
+    _ if is_short -> line
+    _ -> {
+      let indent =
+        string.drop_end(start, string.length(string.trim_start(start)))
+      let lines =
+        list.map(parameters, fn(parameter) {
+          indent <> "  " <> parameter <> ",\n"
+        })
+      "\n" <> string.concat(lines) <> indent
+    }
+  }
+}
+
+fn first_line(text: String) -> String {
+  string.split(text, "\n") |> list.first |> result.unwrap("")
+}
+
+fn last_part(text: String, separator: String) -> String {
+  string.split(text, separator) |> list.last |> result.unwrap("")
+}
+
+// GLEAM FORMAT ----------------------------------------------------------------
 
 /// Formats a module. The code goes through the file `scratch`, so the same
 /// code works on JavaScript and on Erlang. The error is the output of

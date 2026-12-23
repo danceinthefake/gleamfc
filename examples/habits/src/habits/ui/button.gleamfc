@@ -1,5 +1,11 @@
 <!-- A button with a text, or with an icon that has a label. -->
-<script args='label: String, on_press: msg, kind: String = "plain", icon: String = "", is_disabled: Bool = False'>
+<script args='
+  label: String,
+  on_press: msg,
+  kind: String = "plain",
+  icon: String = "",
+  is_disabled: Bool = False,
+'>
 import habits/ui/icon
 </script>
 

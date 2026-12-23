@@ -112,7 +112,11 @@ The compiler makes the view function if the file has markup or if the script has
 An argument can have a default. A component call can then omit it:
 
 ```html
-<script args='label: String, kind: String = "plain", footer: Element(msg) = element.fragment([])'>
+<script args='
+  label: String,
+  kind: String = "plain",
+  footer: Element(msg) = element.fragment([]),
+'>
 import lustre/element
 </script>
 ```
@@ -454,7 +458,12 @@ A slot gives markup to an argument of the component. Write `{#slot name}` direct
 The component gets a slot as an ordinary argument. It shows the slot with `{@render}`:
 
 ```html
-<script args="title: Element(msg), items: List(item), row: fn(item, Int) -> Element(msg), children: List(Element(msg))"></script>
+<script args="
+  title: Element(msg),
+  items: List(item),
+  row: fn(item, Int) -> Element(msg),
+  children: List(Element(msg)),
+"></script>
 
 <header>{@render title}</header>
 {#each items as item, index}<div>{@render row(item, index)}</div>{/each}
@@ -590,7 +599,7 @@ If a component file has an error, the compiler keeps the previous CSS file. If a
 | `gleam run -m gleamfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
 | `gleam run -m gleamfc -- compile [root]` | Do `build`, then run `gleam build`. Show each error and warning in a generated module at its place in the component file. Exit with the code of `gleam build`. |
 | `gleam run -m gleamfc -- watch [root]` | Do `compile`, then do it again each time a file in `root/src` changes. |
-| `gleam run -m gleamfc -- format [root]` | Format the script of each `.gleamfc` file in `root/src`. See [Format the scripts](#spec-cli-format). |
+| `gleam run -m gleamfc -- format [root]` | Format the script and the arguments of each `.gleamfc` file in `root/src`. See [Format the component files](#spec-cli-format). |
 | `gleam run -m gleamfc -- lsp` | Start the language server. An editor runs this command. See [Language server](editors.md#editors-lsp). |
 | `gleam run -m gleamfc -- help` | Show the usage. |
 
@@ -652,15 +661,26 @@ If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `Tru
 If the type of the messages in some markup is a function, an event handler has no arguments. Gleam often reports the markup around the handler. gleamfc then adds a hint to the message.
 
 <a id="spec-cli-format"></a>
-### Format the scripts
+### Format the component files
 
-`gleam format` does not read `.gleamfc` files. The command `format` gives the code in each `<script>` to `gleam format` and writes the result into the file.
+`gleam format` does not read `.gleamfc` files. The command `format` gives the code in each `<script>` to `gleam format` and writes the result into the file. It also formats the value of `args` and the arguments of each `{#view}`:
+
+```html
+<script args="
+  tasks: List(Task),
+  projects: List(Project),
+  filter: Option(Int) = None,
+  is_loading: Bool,
+">
+```
 
 1. The code starts at the first column, on the line after the `<script>` tag.
-2. The value of `args`, the markup, and the style stay as they are. An empty script also stays as it is.
-3. If a file has an error, the command shows the error, does not change the file, and exits with code 1. It still formats the other files.
-4. The line endings of the file stay the same, LF or CRLF.
-5. With the option `--check`, the command writes no files. It exits with code 1 if a script is not formatted. Use this in CI.
+2. If the arguments do not fit in one line of 80 columns, each argument goes on its own line. If they fit, they go on one line. The text of each argument stays as it is.
+3. Arguments with a comment stay as they are.
+4. The markup and the style stay as they are. A line break in the markup can add a space to the page.
+5. If a file has an error, the command shows the error, does not change the file, and exits with code 1. It still formats the other files.
+6. The line endings of the file stay the same, LF or CRLF.
+7. With the option `--check`, the command writes no files. It exits with code 1 if a file is not formatted. Use this in CI.
 
 The command does not change the meaning of a component, so the generated modules stay current.
 

@@ -135,7 +135,7 @@ You can use the same steps. `init` does not change your code, but it adds packag
 
 If you have Lustre views already, see [Move a Lustre app to gleamfc](docs/migrate.md).
 
-Commit the generated `.gleam` files. In CI, run `gleam run -m gleamfc -- check` to make sure that they are current. `gleam run -m gleamfc -- format` formats the script of each component file, and `format --check` examines it in CI.
+Commit the generated `.gleam` files. In CI, run `gleam run -m gleamfc -- check` to make sure that they are current. `gleam run -m gleamfc -- format` formats the script and the arguments of each component file, and `format --check` examines it in CI.
 
 <a id="readme-syntax"></a>
 ## Markup syntax

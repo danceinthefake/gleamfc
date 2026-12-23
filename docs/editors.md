@@ -81,7 +81,7 @@ The command `gleam run -m gleamfc -- lsp` starts the language server of gleamfc.
 - go to definition, also from a tag such as `<panel.view>` to its component file
 - completion, with the import that a name needs
 - the parameters of the function that you call
-- formatting of the `<script>`, see [Format the scripts](spec.md#spec-cli-format)
+- formatting of the script and the arguments, see [Format the component files](spec.md#spec-cli-format)
 
 The server compiles the text of the editor in memory. It gives the generated module to `gleam lsp` and changes each position in the answers. Thus, all types and errors come from the Gleam compiler.
 
@@ -108,7 +108,7 @@ vim.lsp.enable('gleamfc')
 
 4. Open a component file.
 
-To format the script each time you save a component file, add this too:
+To format a component file each time you save it, add this too:
 
 ```lua
 vim.api.nvim_create_autocmd('BufWritePre', {

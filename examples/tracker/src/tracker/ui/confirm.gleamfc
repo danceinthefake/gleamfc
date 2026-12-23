@@ -1,5 +1,10 @@
 <!-- A dialog that asks before an action that you cannot undo. -->
-<script args="question: String, action: String, on_confirm: msg, on_cancel: msg">
+<script args="
+  question: String,
+  action: String,
+  on_confirm: msg,
+  on_cancel: msg,
+">
 import tracker/ui/button
 </script>
 

@@ -50,8 +50,8 @@ Commands:
           module at its line and column in the .gleamfc file.
   watch   Do compile, then do it again each time a file in root/src
           changes. Press Ctrl+C to stop.
-  format  Format the <script> of each .gleamfc file with gleam format. The
-          markup and the styles stay as they are.
+  format  Format the <script> of each .gleamfc file with gleam format, and
+          break long arguments. The markup and the styles stay as they are.
   lsp     Start the language server. An editor runs this command.
 
 Options:
@@ -61,7 +61,7 @@ Options:
   --target=TARGET
                 The target for gleam build: erlang or javascript. The default
                 is the target of the project.
-  --check       For format: write no files. Exit with code 1 if a script is
+  --check       For format: write no files. Exit with code 1 if a file is
                 not formatted.
 On the Erlang target, press Ctrl+C two times to stop."
 

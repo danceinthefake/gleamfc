@@ -5,10 +5,10 @@
 export const cases = [
   // The comment and the script tag.
   ["<!-- A file", "hard", "comment.block.html.gleamfc", "gleamfcComment"],
-  ["<script args='model", "script", "entity.name.tag.script.html.gleamfc", "gleamfcTagName"],
-  ["<script args='model", "Model", "entity.name.type.gleam", "gleamIdentifier"],
-  ["<script args='model", '"big"', "string.quoted.double.gleam", "gleamString"],
-  ["<script args='model", "->", "keyword.operator.arrow.gleam", "gleamOperator"],
+  ["<script args='", "script", "entity.name.tag.script.html.gleamfc", "gleamfcTagName"],
+  ["  model: Model,", "Model", "entity.name.type.gleam", "gleamIdentifier"],
+  ["  kind: String", '"big"', "string.quoted.double.gleam", "gleamString"],
+  ["  on_save: fn", "->", "keyword.operator.arrow.gleam", "gleamOperator"],
   ['lang="gleam"', "lang", "entity.other.attribute-name.html.gleamfc", "gleamfcAttribute"],
 
   // Gleam in the script. The text "}</p>" in a string does not end it.
@@ -66,6 +66,10 @@ export const cases = [
   ["{#view", "pill", "entity.name.function.gleam", "gleamFunction"],
   ["{#view", "String", "entity.name.type.gleam", "gleamIdentifier"],
   ["{#view", "41", "constant.numeric.decimal.gleam", "gleamNumber"],
+  ["{#view wide(", "wide", "entity.name.function.gleam", "gleamFunction"],
+  ["  width: Float", "Float", "entity.name.type.gleam", "gleamIdentifier"],
+  ["  width: Float", "4.5", "constant.numeric.decimal.gleam", "gleamFloat"],
+  ["  <i>{label}</i>", "label", "source.gleam", "gleamfcExpression"],
   ["{/view}", "/view", "keyword.control.block.gleamfc", "gleamfcKeyword"],
   ["<.pill", "pill", "entity.name.function.gleam", "gleamfcComponent"],
   ["<.pill", "text", "entity.other.attribute-name.html.gleamfc", "gleamfcAttribute"],
