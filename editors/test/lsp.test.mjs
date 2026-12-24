@@ -51,7 +51,9 @@ for (const target of ["javascript", "erlang"]) {
       const unused = source.replace(".badge.warn {", ".badge .wran {");
       client.change(file, unused);
       const [warning] = await client.waitFor(file, (items) => items[0]?.severity === 2);
-      assert.match(warning.message, /matches the selector \.badge \.wran\./);
+      assert.match(warning.message, /for the class warn, but it has a rule for wran\./);
+      const second = client.diagnostics.get(client.uri(file))[1];
+      assert.match(second.message, /matches the selector \.badge \.wran\./);
       client.change(file, source);
       await client.waitFor(file, (items) => items.length === 0);
 
@@ -187,6 +189,13 @@ for (const target of ["javascript", "erlang"]) {
       assert.equal(withName, source);
       client.change(file, withName);
       await client.waitFor(file, (items) => items.every((item) => item.severity !== 1));
+      const typo = source.replace('class="count"', 'class="coutn"');
+      client.change(file, typo);
+      const [similar] = await client.waitFor(file, (items) => /has a rule for count\./.test(items[0]?.message));
+      assert.equal(textOf(typo, similar.range), "coutn");
+      assert.equal(await act(typo, 'class="cou|tn"', "Change `coutn` to `count`"), source);
+      const wrongRule = source.replace(/^\.count\b/gm, ".coutn");
+      assert.equal(await act(wrongRule, 'class="cou|nt"', "Change the rule `.coutn` to `.count`"), source);
       const noPattern = edit("{#case model.count == 1}{:is True}one{/case}");
       const complete = await act(noPattern, "{#case mod|el.count", "Add missing patterns");
       assert.equal(complete, noPattern.replace("one{/case}", "one{:is False}{/case}"));

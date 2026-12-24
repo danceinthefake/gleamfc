@@ -2149,7 +2149,7 @@ fn misspelled_classes(source: String) -> List(#(String, Int, Int)) {
 pub fn a_misspelled_class_has_a_warning_test() {
   let style =
     "<style>.card { &.active { x: y; } } i.box-title { x: y; }</style>"
-  let message = "crad. Did you mean card?"
+  let message = "crad, but it has a rule for card."
   assert misspelled_classes(
       "<!-- class=\"crad\" -->\n<p class=\"card a\n  crad\" class:actve={x}><i class='crad {b}' />{crad}</p>\n"
       <> style,
@@ -2157,10 +2157,10 @@ pub fn a_misspelled_class_has_a_warning_test() {
     == [
       #(message, 3, 3),
       #(message, 3, 35),
-      #("actve. Did you mean active?", 3, 15),
+      #("actve, but it has a rule for active.", 3, 15),
     ]
   assert misspelled_classes("<i class=\"box-tilte\" />" <> style)
-    == [#("box-tilte. Did you mean box-title?", 1, 11)]
+    == [#("box-tilte, but it has a rule for box-title.", 1, 11)]
 }
 
 pub fn a_different_class_has_no_warning_test() {

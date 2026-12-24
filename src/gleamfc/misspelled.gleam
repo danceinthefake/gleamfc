@@ -1,5 +1,6 @@
 //// Finds a class in the markup that is probably a misspelled class of the
-//// style, for example `crad` for `.card`.
+//// style, for example `crad` for `.card`. The error can also be in the style,
+//// so the warning gives the two names and does not select one.
 ////
 //// A class with no rule is usually correct, for example a class of Tailwind.
 //// Thus, there is a warning only if one typing error makes the class from a
@@ -42,13 +43,20 @@ pub fn classes(
   let markup = sourcemap.blank_blocks(source)
   use #(class, correct) <- list.flat_map(wrong)
   use #(line, column) <- list.map(places(markup, class))
-  let message =
-    "The style of this file has no rule for the class "
-    <> class
-    <> ". Did you mean "
-    <> correct
-    <> "?"
+  let message = start <> class <> middle <> correct <> "."
   Diagnostic(message:, line:, column:)
+}
+
+const start = "The style of this file has no rule for the class "
+
+const middle = ", but it has a rule for "
+
+/// Reads the class and the correct class from a warning of this module.
+pub fn correction(message: String) -> Result(#(String, String), Nil) {
+  use <- bool.guard(!string.starts_with(message, start), Error(Nil))
+  string.drop_start(message, string.length(start))
+  |> string.drop_end(1)
+  |> string.split_once(middle)
 }
 
 // SIMILAR NAMES ---------------------------------------------------------------

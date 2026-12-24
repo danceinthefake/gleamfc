@@ -41,6 +41,7 @@ import gleamfc/language_server/positions.{
 import gleamfc/language_server/search.{type Search}
 import gleamfc/language_server/style
 import gleamfc/language_server/tokens
+import gleamfc/misspelled
 import gleamfc/sourcemap
 import simplifile
 import tom
@@ -800,15 +801,97 @@ fn ask_actions(
       ]),
     )
   }
+  let range = json_value.get(message, ["params", "range"])
   case request {
     // The answer also gets the actions of gleamfc for the range.
     Ok(request) -> {
-      let range = json_value.get(message, ["params", "range"])
       let file = file <> "#" <> json_value.to_string(result.unwrap(range, Null))
       #(expect(state, id, code_action, file), [ToGleam(request)])
     }
-    Error(Nil) -> #(state, [ToEditor(answer(id, Array([])))])
+    Error(Nil) -> {
+      let actions =
+        own_actions(state, file, result.try(range, positions.range_from_json))
+      #(state, [ToEditor(answer(id, Array(actions)))])
+    }
   }
+}
+
+/// The actions of gleamfc for a range of a component file.
+fn own_actions(
+  state: State,
+  file: String,
+  range: Result(Range, Nil),
+) -> List(JsonValue) {
+  let actions = {
+    use range <- result.try(range)
+    use document <- result.try(dict.get(state.documents, file))
+    use positions <- result.map(option.to_result(document.positions, Nil))
+    list.append(
+      class_actions(file, document, range),
+      import_actions(state, file, document, positions, range),
+    )
+  }
+  result.unwrap(actions, [])
+}
+
+/// The actions that correct a misspelled class. If no element uses the class of
+/// the rule, the error can also be in the rule.
+fn class_actions(
+  file: String,
+  document: Document,
+  range: Range,
+) -> List(JsonValue) {
+  use warning <- list.flat_map(document.warnings)
+  let found = {
+    use names <- result.try(misspelled.correction(warning.message))
+    let place = place_of(document.source, warning)
+    case tokens.touches(place, range) {
+      True -> Ok(#(names.0, names.1, place))
+      False -> Error(Nil)
+    }
+  }
+  case found {
+    Error(Nil) -> []
+    Ok(#(class, similar, place)) -> {
+      let source = document.source
+      let can_change_rule =
+        classes.uses(source, similar) == [] && !style.is_global(source, similar)
+      let title = "Change `" <> class <> "` to `" <> similar <> "`"
+      let in_markup =
+        new_name(file, title, [place], similar, is_only: !can_change_rule)
+      let title = "Change the rule `." <> similar <> "` to `." <> class <> "`"
+      let places = style.all_places_of(source, similar)
+      case can_change_rule {
+        True -> [
+          in_markup,
+          new_name(file, title, places, class, is_only: False),
+        ]
+        False -> [in_markup]
+      }
+    }
+  }
+}
+
+fn new_name(
+  file: String,
+  title: String,
+  places: List(Range),
+  name: String,
+  is_only is_only: Bool,
+) -> JsonValue {
+  let edits =
+    list.map(places, fn(place) {
+      Object([
+        #("range", positions.range_to_json(place)),
+        #("newText", String(name)),
+      ])
+    })
+  Object([
+    #("title", String(title)),
+    #("kind", String("quickfix")),
+    #("isPreferred", Bool(is_only)),
+    #("edit", Object([#("changes", Object([#(file, Array(edits))]))])),
+  ])
 }
 
 /// The actions that import a missing name in a range of a component file.
@@ -1097,23 +1180,18 @@ fn answered(
     "textDocument/completion", Ok(positions) ->
       completion(positions, at, result)
     "textDocument/signatureHelp", _ -> result
-    "textDocument/codeAction", Ok(positions) -> {
+    "textDocument/codeAction", Ok(_) -> {
       let has_error = list.contains(state.syntax_errors, module_uri(file))
-      use <- bool.guard(has_error, Array([]))
+      let own = own_actions(state, file, range)
+      use <- bool.guard(has_error, Array(own))
       let changed =
         actions.changed(result, module_at(state, _), fn(file, source) {
           compile(state, source, file) |> result.is_ok
         })
-      let imports = {
-        use range <- result.try(range)
-        use document <- result.map(dict.get(state.documents, file))
-        import_actions(state, file, document, positions, range)
-      }
-      case imports, changed {
-        Ok([_, ..] as imports), Array(changed) ->
-          Array(list.append(imports, changed))
-        Ok([_, ..] as imports), _ -> Array(imports)
-        _, _ -> changed
+      case own, changed {
+        [], _ -> changed
+        _, Array(changed) -> Array(list.append(own, changed))
+        _, _ -> Array(own)
       }
     }
     _, _ -> Null
@@ -1472,6 +1550,16 @@ fn gleamfc_diagnostic(
   error: Diagnostic,
   severity: Int,
 ) -> JsonValue {
+  Object([
+    #("range", positions.range_to_json(place_of(source, error))),
+    #("severity", Int(severity)),
+    #("source", String("gleamfc")),
+    #("message", String(error.message)),
+  ])
+}
+
+/// The range of a misspelled class, or the first character for another message.
+fn place_of(source: String, error: Diagnostic) -> Range {
   let text =
     string.split(source, "\n")
     |> list.drop(error.line - 1)
@@ -1482,12 +1570,10 @@ fn gleamfc_diagnostic(
   let column = int.min(error.column, int.max(1, length))
   let start = positions.from_column(text, error.line, column)
   let end = positions.from_column(text, error.line, int.min(column, length) + 1)
-  Object([
-    #("range", positions.range_to_json(Range(start, end))),
-    #("severity", Int(severity)),
-    #("source", String("gleamfc")),
-    #("message", String(error.message)),
-  ])
+  case misspelled.correction(error.message) {
+    Ok(#(class, _)) -> Range(start, positions.after(start, class))
+    Error(Nil) -> Range(start, end)
+  }
 }
 
 fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {

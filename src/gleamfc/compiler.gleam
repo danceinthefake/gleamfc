@@ -100,9 +100,12 @@ pub fn compile_in_project(
   let script_position =
     option.map(component.script, fn(block) { #(block.content, block.line) })
   let warnings = case style, scope_class {
+    // A misspelled class is often the cause of a rule with no element.
     Some(block), Some(_) ->
-      unused.styles(block.content, block.line, block.column, component.markup)
-      |> list.append(misspelled.classes(source, block.content, component.markup))
+      list.append(
+        misspelled.classes(source, block.content, component.markup),
+        unused.styles(block.content, block.line, block.column, component.markup),
+      )
     _, _ -> []
   }
   Ok(Output(module:, css: style_css, views:, script: script_position, warnings:))

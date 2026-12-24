@@ -1018,3 +1018,50 @@ pub fn no_import_of_a_hidden_name_or_of_a_cycle_test() {
   assert titles("Box", unknown_type("Box")) == ["Import type `Box` from `box`"]
   assert titles("Box", "Another error") == []
 }
+
+pub fn correct_a_misspelled_class_test() {
+  let source =
+    "<p title=\"é😀\" class=\"a crad\">{x}</p>\n<style>.card { x: y; }</style>"
+  let #(state, _) = open(source)
+  // The answer of Gleam for a cursor that also has a place in the module, or
+  // the answer of gleamfc alone.
+  let actions = fn(marked) {
+    let #(at, _) = range(source, marked)
+    let #(state, actions) =
+      language_server.from_editor(
+        state,
+        json(
+          "{\"id\":8,\"method\":\"textDocument/codeAction\",\"params\":{\"textDocument\":{\"uri\":\""
+          <> file
+          <> "\"},\"range\":{\"start\":"
+          <> at
+          <> ",\"end\":"
+          <> at
+          <> "},\"context\":{\"diagnostics\":[]}}}",
+        ),
+      )
+    let answer = case actions {
+      [ToGleam(_)] ->
+        language_server.from_gleam(state, json("{\"id\":8,\"result\":null}")).1
+      _ -> actions
+    }
+    let assert [ToEditor(message)] = answer
+    let assert Ok(result) = json_value.get(message, ["result"])
+    json_value.to_string(result)
+  }
+  let answer = actions("cr||ad")
+  assert string.contains(answer, "Change `crad` to `card`")
+  // No element has the class `card`, so the rule can also be wrong.
+  assert string.contains(answer, "Change the rule `.card` to `.crad`")
+  assert string.contains(
+    answer,
+    "\"range\":{\"start\":{\"line\":1,\"character\":8},\"end\":{\"line\":1,\"character\":12}}",
+  )
+  assert string.contains(answer, "\"newText\":\"card\"")
+  assert string.contains(
+    answer,
+    "\"range\":{\"start\":{\"line\":0,\"character\":24},\"end\":{\"line\":0,\"character\":28}}",
+  )
+  assert !string.contains(actions("ti||tle"), "Change")
+  assert !string.contains(actions("{|x|}"), "Change")
+}
