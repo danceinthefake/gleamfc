@@ -131,6 +131,21 @@ for (const target of ["javascript", "erlang"]) {
       client.change(file, source);
       assert.deepEqual(await client.format(file), []);
 
+      // An action adds an import that is not there, and one adds a pattern.
+      const act = async (text, cursor, title) => {
+        client.change(file, text);
+        const { edit } = await client.action(file, text, cursor, title);
+        return applyEdits(text, edit.changes[client.uri(file)]);
+      };
+      const lines = (text) => text.split("\n").sort();
+      const noImport = source.replace("import gleam/int\n", "");
+      const imported = await act(noImport, "{i|nt.to_string(model.count)", "Import `gleam/int`");
+      assert.deepEqual(lines(imported), lines(source));
+      const noPattern = edit("{#case model.count == 1}{:is True}one{/case}");
+      const complete = await act(noPattern, "{#case mod|el.count", "Add missing patterns");
+      assert.equal(complete, noPattern.replace("one{/case}", "one{:is False}{/case}"));
+      client.change(file, source);
+
       // Completion after a dot, and a name that needs an import.
       const half = edit("{model.}");
       client.change(file, half);
@@ -176,5 +191,6 @@ test("Neovim uses the language server", { skip: !has_neovim }, async () => {
   assert.match(JSON.stringify(result.hover), /Int/);
   assert.equal(result.definition, "panel.gleamfc");
   assert.equal(result.formatted, true);
+  assert.equal(result.imported, true);
   assert.deepEqual(result.renamed, { "counter.gleamfc": true, "panel.gleamfc": true });
 });

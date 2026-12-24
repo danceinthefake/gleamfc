@@ -630,3 +630,125 @@ pub fn a_keyword_and_a_directory_have_no_rename_test() {
   assert same(rename(state, source, "|import| app").1) == none
   assert same(rename(state, source, "import |app|/").1) == none
 }
+
+// CODE ACTIONS ----------------------------------------------------------------
+
+/// Asks for the actions at the start of a marked text. Gleam answers with one
+/// action. The result has the new text of the file, or an error if the editor
+/// gets no action.
+fn after_action(
+  source: String,
+  marked: String,
+  edit: fn(String) -> #(String, String),
+) -> Result(String, Nil) {
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let #(at, _) = range(source, marked)
+  let #(state, actions) =
+    language_server.from_editor(
+      state,
+      json(
+        "{\"id\":8,\"method\":\"textDocument/codeAction\",\"params\":{\"textDocument\":{\"uri\":\""
+        <> file
+        <> "\"},\"range\":{\"start\":"
+        <> at
+        <> ",\"end\":"
+        <> at
+        <> "},\"context\":{\"diagnostics\":[]}}}",
+      ),
+    )
+  let assert [ToGleam(message)] = actions
+  assert json_value.get_string(message, ["params", "textDocument", "uri"])
+    == Ok(module)
+  let #(place, new_text) = edit(text)
+  let #(start, end) = range(text, place)
+  let new_text = json_value.to_string(json_value.String(new_text))
+  let answer =
+    "{\"id\":8,\"result\":[{\"title\":\"a\",\"edit\":{\"changes\":{\""
+    <> module
+    <> "\":[{\"range\":{\"start\":"
+    <> start
+    <> ",\"end\":"
+    <> end
+    <> "},\"newText\":"
+    <> new_text
+    <> "}]}}}]}"
+  let #(_, actions) = language_server.from_gleam(state, json(answer))
+  let assert [ToEditor(message)] = actions
+  let assert Ok(json_value.Array(actions)) = json_value.get(message, ["result"])
+  use action <- result.map(list.first(actions))
+  let assert Ok(json_value.Array(edits)) =
+    json_value.get(action, ["edit", "changes", file])
+  use source, edit <- list.fold_right(edits, source)
+  let assert Ok(range) = json_value.get(edit, ["range"])
+  let assert Ok(range) = positions.range_from_json(range)
+  let assert Ok(new_text) = json_value.get_string(edit, ["newText"])
+  let #(before, _) = positions.split_at(source, range.start)
+  let #(_, after) = positions.split_at(source, range.end)
+  before <> new_text <> after
+}
+
+pub fn a_new_import_goes_to_the_script_test() {
+  let import_int = fn(_) { #("||import lustre", "import gleam/int\n") }
+  let markup = "<p>{int.to_string(1)}</p>"
+  assert after_action(markup, "{|int|.", import_int)
+    == Ok("<script>\nimport gleam/int\n</script>\n\n" <> markup)
+  assert after_action(
+      "<script args=\"a: Int\"></script>" <> markup,
+      "{|int|.",
+      import_int,
+    )
+    == Ok("<script args=\"a: Int\">\nimport gleam/int\n</script>" <> markup)
+  assert after_action(
+      "<script>\nimport gleam/list\n</script>" <> markup,
+      "{|int|.",
+      import_int,
+    )
+    == Ok("<script>\nimport gleam/int\nimport gleam/list\n</script>" <> markup)
+}
+
+pub fn a_new_function_goes_to_the_end_of_the_script_test() {
+  let source = "<script>\nconst a = 1\n</script><p>{help(a)}</p>"
+  let function = "\n\nfn help(a: Int) -> String {\n  todo\n}"
+  assert after_action(source, "{|help|(", fn(_) { #("||pub fn view", function) })
+    == Ok("<script>\nconst a = 1" <> function <> "\n</script><p>{help(a)}</p>")
+}
+
+pub fn a_new_pattern_goes_to_the_correct_block_test() {
+  let source =
+    "<script args=\"a: Int, b: Int\"></script>
+{#case a}
+  {:is 1}
+    <p>{#case b}{:is 2}two{/case}</p>
+{/case}
+"
+  // The generated code of the inner block ends before that of the outer one.
+  let end_of = fn(text, count) {
+    let assert Ok(#(_, rest)) = string.split_once(text, "\"two\"")
+    let closing =
+      string.split(rest, "}") |> list.take(count) |> string.join("}")
+    #("\"two\"" <> closing <> "||}", "\n    _ -> todo")
+  }
+  assert after_action(source, "{#case |b|}", end_of(_, 1))
+    == Ok(string.replace(source, "two{/case}", "two{:is _}{/case}"))
+  assert after_action(source, "{#case |a|}", end_of(_, 2))
+    == Ok(string.replace(source, "\n{/case}", "\n  {:is _}\n{/case}"))
+}
+
+pub fn an_action_that_is_not_for_the_component_file_is_dropped_test() {
+  let source =
+    "<script args=\"size: Int\">\nconst a = \"b\"\n</script><p>{a}</p>"
+  // The names of generated code are not for the component file.
+  assert after_action(source, "{|a|}", fn(_) {
+      #("(|a|)", "gleamfc_element.text(a)")
+    })
+    == Error(Nil)
+  // A new name for the parameter changes the argument of each call.
+  assert after_action(source, "{|a|}", fn(_) { #("|size|: Int", "_size") })
+    == Error(Nil)
+  // The new text has an error that gleamfc reports.
+  assert after_action(source, "{|a|}", fn(_) { #("(|a|)", "}<p>") })
+    == Error(Nil)
+  assert after_action(source, "{|a|}", fn(_) { #("(|a|)", "a <> a") })
+    == Ok(string.replace(source, "{a}", "{a <> a}"))
+}

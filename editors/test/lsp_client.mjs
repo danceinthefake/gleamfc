@@ -96,13 +96,26 @@ export class Client {
 
   // The same, with the complete answer. It can have an error.
   async answerAt(method, path, text, marked, more = {}) {
+    const position = this.position(text, marked);
+    const params = { textDocument: { uri: this.uri(path) }, position, ...more };
+    return this.request(`textDocument/${method}`, params);
+  }
+
+  // The code action with a title at a place.
+  async action(path, text, marked, title) {
+    const at = this.position(text, marked);
+    const more = { range: { start: at, end: at }, context: { diagnostics: [] } };
+    const actions = await this.at("codeAction", path, text, marked, more);
+    return actions.find((action) => action.title === title);
+  }
+
+  position(text, marked) {
     const found = text.indexOf(marked.replace("|", ""));
     if (found < 0) throw new Error(`not in the text: ${marked}`);
     const before = text.slice(0, found + marked.indexOf("|"));
     const line = before.split("\n").length - 1;
     const character = before.length - before.lastIndexOf("\n") - 1;
-    const params = { textDocument: { uri: this.uri(path) }, position: { line, character }, ...more };
-    return this.request(`textDocument/${method}`, params);
+    return { line, character };
   }
 
   async format(path) {
@@ -156,6 +169,8 @@ export function applyEdits(text, edits) {
     lines.slice(0, line).reduce((sum, line) => sum + line.length + 1, 0) + character;
   return edits
     .map(({ range, newText }) => [offset(range.start), offset(range.end), newText])
+    // Edits at the same place keep their order, so the last one is first here.
+    .reverse()
     .sort((a, b) => b[0] - a[0])
     .reduce((text, [start, end, added]) => text.slice(0, start) + added + text.slice(end), text);
 }

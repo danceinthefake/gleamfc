@@ -14,6 +14,7 @@ import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/order
 import gleam/result
 import gleam/string
 import gleam/uri
@@ -21,6 +22,7 @@ import gleamfc/codegen
 import gleamfc/compiler
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/formatter
+import gleamfc/language_server/actions
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Null, Object, String,
 }
@@ -162,6 +164,8 @@ const search_requests = [
   #("textDocument/references", "referencesProvider"),
 ]
 
+const code_action = "textDocument/codeAction"
+
 /// Handles one message from the editor.
 pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
   let id = json_value.get(message, ["id"])
@@ -207,6 +211,7 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
       {
         Ok(_), _ -> ask(state, message, id, method, file)
         _, Ok(_) -> start_search(state, message, id, file)
+        _, _ if method == code_action -> ask_actions(state, message, id, file)
         _, _ -> #(state, [ToEditor(not_supported(id, method))])
       }
     Ok("textDocument/" <> _), _ -> #(state, [])
@@ -548,6 +553,45 @@ fn generated_position(
   }
 }
 
+/// Asks for the code actions of a range. The diagnostics of the editor have
+/// positions in the component file, and Gleam does not need them.
+fn ask_actions(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  file: String,
+) -> #(State, List(Action)) {
+  let request = {
+    use document <- result.try(dict.get(state.documents, file))
+    use positions <- result.try(option.to_result(document.positions, Nil))
+    use range <- result.try(json_value.get(message, ["params", "range"]))
+    use range <- result.try(positions.range_from_json(range))
+    use start <- result.map(positions.generated(positions, range.start))
+    let end = positions.generated(positions, range.end) |> result.unwrap(start)
+    let end = case positions.compare_positions(end, start) {
+      order.Lt -> start
+      _ -> end
+    }
+    let context =
+      json_value.get(message, ["params", "context"])
+      |> result.unwrap(Object([]))
+      |> json_value.set("diagnostics", Array([]))
+    json_value.set(
+      message,
+      "params",
+      Object([
+        #("textDocument", Object([#("uri", String(module_uri(file)))])),
+        #("range", positions.range_to_json(Range(start, end))),
+        #("context", context),
+      ]),
+    )
+  }
+  case request {
+    Ok(request) -> #(expect(state, id, code_action, file), [ToGleam(request)])
+    Error(Nil) -> #(state, [ToEditor(answer(id, Array([])))])
+  }
+}
+
 // SEARCHES --------------------------------------------------------------------
 
 fn start_search(
@@ -665,6 +709,10 @@ fn answered(
     "textDocument/hover", Ok(positions) -> hover(positions, result)
     "textDocument/completion", Ok(positions) -> completion(positions, result)
     "textDocument/signatureHelp", _ -> result
+    "textDocument/codeAction", Ok(_) ->
+      actions.changed(result, module_at(state, _), fn(file, source) {
+        compile(state, source, file) |> result.is_ok
+      })
     _, _ -> Null
   }
 }
@@ -686,6 +734,7 @@ fn capabilities(result: JsonValue) -> JsonValue {
       Object([
         #("textDocumentSync", sync),
         #("documentFormattingProvider", Bool(True)),
+        #("codeActionProvider", Bool(True)),
         ..provided
       ]),
     ),

@@ -325,6 +325,92 @@ pub fn exact_range(positions: Positions, range: Range) -> Result(Range, Nil) {
   }
 }
 
+/// The range in the component file for a range in the generated module that an
+/// edit replaces. The two texts must be equal. An empty range in the markup
+/// must be in an expression. `source_text` and `generated_code` give the texts.
+pub fn verbatim_range(
+  positions: Positions,
+  range: Range,
+  source_text: String,
+  generated_code: String,
+) -> Result(Range, Nil) {
+  use <- bool.lazy_guard(range.start == range.end, fn() {
+    use at <- result.try(source(positions, range.start))
+    let #(_, rest) = split_at(source_text, at)
+    let is_in_code =
+      has_source(positions, range.start)
+      || is_in_script(positions, range.start)
+      || string.starts_with(rest, "}")
+      || string.starts_with(rest, " as ")
+    case is_in_code {
+      True -> Ok(Range(at, at))
+      False -> Error(Nil)
+    }
+  })
+  let old = text_in(generated_code, range)
+  let #(line, column) = place(positions, range.start)
+  use #(line, column) <- result.try(source_place(positions, line, column))
+  let start = from_column(line_text(positions.source_lines, line), line, column)
+  let last = case range.end.character {
+    0 -> Error(Nil)
+    character ->
+      Position(..range.end, character: character - 1)
+      |> source(positions, _)
+      |> result.map(fn(at) { Position(..at, character: at.character + 1) })
+  }
+  [last, source(positions, range.end)]
+  |> list.filter_map(fn(end) { result.map(end, Range(start, _)) })
+  |> list.find(fn(range) {
+    compare_positions(range.start, range.end) != order.Gt
+    && text_in(source_text, range) == old
+  })
+}
+
+fn is_in_script(positions: Positions, at: Position) -> Bool {
+  case positions.script {
+    Some(Script(generated_line:, count:, ..)) ->
+      at.line + 1 >= generated_line && at.line + 1 < generated_line + count
+    None -> False
+  }
+}
+
+/// True for a line of the script in the component file.
+pub fn is_script_line(positions: Positions, line: Int) -> Bool {
+  case positions.script {
+    Some(Script(source_line:, count:, ..)) ->
+      line + 1 > source_line && line + 1 < source_line + count
+    None -> False
+  }
+}
+
+/// The component file as one text.
+pub fn source_text(positions: Positions) -> String {
+  dict.to_list(positions.source_lines)
+  |> list.sort(fn(a, b) { int.compare(a.0, b.0) })
+  |> list.map(fn(line) { line.1 })
+  |> string.join("\n")
+}
+
+fn text_in(text: String, range: Range) -> String {
+  let #(before, _) = split_at(text, range.end)
+  let #(_, text) = split_at(before, range.start)
+  text
+}
+
+/// The parts of a text before and after a position.
+pub fn split_at(text: String, at: Position) -> #(String, String) {
+  let #(before, rest) = string.split(text, "\n") |> list.split(at.line)
+  let #(line, rest) = case rest {
+    [line, ..rest] -> #(line, rest)
+    [] -> #("", [])
+  }
+  let column = to_column(line, at.character)
+  #(
+    string.join(list.append(before, [string.slice(line, 0, column - 1)]), "\n"),
+    string.join([string.drop_start(line, column - 1), ..rest], "\n"),
+  )
+}
+
 /// The name at a position of the component file. `_` is not a name.
 pub fn word(positions: Positions, at: Position) -> Result(Range, Nil) {
   let text = line_text(positions.source_lines, at.line + 1)

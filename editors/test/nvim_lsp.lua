@@ -46,6 +46,19 @@ local function result()
   vim.lsp.buf.format({ name = 'gleamfc', timeout_ms = 40000 })
   local formatted = vim.deep_equal(lines, vim.api.nvim_buf_get_lines(buffer, 0, -1, false))
 
+  -- A code action adds an import that is not there.
+  local int = vim.fn.search('^import gleam/int$', 'cw')
+  vim.api.nvim_buf_set_lines(buffer, int - 1, int, false, {})
+  wait('import error', function() return #vim.diagnostic.get(buffer) > 0 end)
+  at('{int.to_string(model.count)}', 1)
+  vim.lsp.buf.code_action({
+    apply = true,
+    filter = function(action) return action.title == 'Import `gleam/int`' end,
+  })
+  wait('import', function() return vim.fn.search('^import gleam/int$', 'cnw') > 0 end)
+  wait('no import error', function() return #vim.diagnostic.get(buffer) == 0 end)
+  local imported = vim.api.nvim_buf_line_count(buffer) == #lines
+
   -- A rename also changes the other file. Neovim opens it and does not save it.
   at('<panel.view items', 14)
   vim.lsp.buf.rename('values', { name = 'gleamfc' })
@@ -63,6 +76,7 @@ local function result()
   client:stop()
   return {
     formatted = formatted,
+    imported = imported,
     renamed = renamed,
     error = { text = text, message = found.message },
     hover = hover and hover.contents,

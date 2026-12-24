@@ -83,6 +83,7 @@ The command `gleam run -m gleamfc -- lsp` starts the language server of gleamfc.
 - rename, in component files and in ordinary `.gleam` files
 - completion, with the import that a name needs
 - the parameters of the function that you call
+- code actions, for example to add an import that is not there, see [Correct code with an action](#editors-actions)
 - formatting of the script and the arguments, see [Format the component files](spec.md#spec-cli-format)
 
 The server compiles the text of the editor in memory. It gives the generated module to `gleam lsp` and changes each position in the answers. Thus, all types and errors come from the Gleam compiler.
@@ -141,6 +142,23 @@ Start the rename in a component file. If you start it in a `.gleam` file, the Gl
 
 `gleam lsp` 1.19 omits some places in a guard and before a type alias, and gleamfc adds them. One place remains: a field of a field in a guard, for example `status` in `if model.job.status == Done`. The compiler then reports it. In a guard, start the rename at a variable or at a field, not at a constructor such as `Done`.
 
+<a id="editors-actions"></a>
+### Correct code with an action
+
+A code action is a change that the server offers for the code below the cursor. In Neovim, press `gra` to see the actions, and select one. These examples are frequent:
+
+- **Import a module.** For `{int.to_string(count)}` with no import, the action adds `import gleam/int` to the script. If the file has no script, the action makes one.
+- **Add missing patterns.** In a `{#case}` block, the action adds an empty `{:is}` branch for each pattern that is not there.
+- **Generate a function.** For `{format(price)}` with no function `format`, the action adds the function to the end of the script. Its body is `todo`.
+
+The actions come from `gleam lsp`, and gleamfc changes their edits to the component file. gleamfc does not offer an action in these cases:
+
+- An edit has no place in the component file, because it changes only generated code.
+- The new text has an error that gleamfc reports.
+- The action gives a new name to an argument of a view. Use [Rename a name](#editors-rename) for that, because it also changes the calls.
+
+`gleam lsp` 1.19 has some actions that give wrong code, for example "Pattern match on value" at a function capture. The same occurs in an ordinary `.gleam` file. If an action gives an error, undo it.
+
 <a id="editors-lsp-other"></a>
 ### Setup in other editors
 
@@ -153,9 +171,9 @@ The VS Code extension does not start the server yet. Use the task in [VS Code](#
 
 1. A grammar reads patterns and does not know the full structure of the file. A `<script>` tag is Gleam if it starts at column 1 and has no `src` or `type` attribute. It is also Gleam if it has the attribute `args`, `component`, or `lang="gleam"`. Each other `<script>` tag is JavaScript. The compiler does not use this rule. See [File structure](spec.md#spec-file).
 2. The language server does not write the CSS file, and it does not update a generated module that exists. Use `watch` or `compile` for that. If a new component has no module, the server writes the module one time, because `gleam lsp` cannot find it in memory.
-3. If the text has an error that gleamfc reports, hover and completion give no answer until you correct it.
+3. If the text has an error that gleamfc reports, hover, completion, and code actions give no answer until you correct it.
 4. The server shows only the errors of component files. The Gleam language server of your editor shows the errors of `.gleam` files.
-5. The server has no code actions.
+5. "Import a module" does not add a name without its module, for example `Some` or `type Model`. Write these imports yourself.
 
 <a id="editors-proof"></a>
 ## Proof
