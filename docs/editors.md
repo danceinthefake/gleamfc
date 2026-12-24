@@ -77,7 +77,7 @@ In a component file, `:make` runs `gleam run -m gleamfc -- compile`. The cursor 
 The command `gleam run -m gleamfc -- lsp` starts the language server of gleamfc. It gives these functions in a component file:
 
 - errors of gleamfc and Gleam while you type, before you save the file
-- the type and the documentation of the name below the cursor
+- the type and the documentation of the name below the cursor, also in the markup, see [Read about a name](#editors-hover)
 - go to definition, also from a tag such as `<panel.view>` to its component file
 - a list of all uses of a name
 - rename, in component files and in ordinary `.gleam` files
@@ -154,6 +154,34 @@ The list also works if the text is not complete or has an error. In Gleam code, 
 
 The list does not have names that only your project knows, for example a `data-` attribute or a custom element from a different library. You can write them, because the compiler accepts each name.
 
+<a id="editors-hover"></a>
+### Read about a name
+
+Put the cursor on a name to read about it. In Neovim, press `K`. The table shows the text for each name in the markup.
+
+| Name | The text has |
+| --- | --- |
+| A component or a small view | The arguments with their types and defaults, the comment of the view, and the file |
+| A component with local state | Its attributes and its events |
+| An argument or a slot | The type and the default |
+| An HTML element or attribute | The type that the attribute takes, and a link to the MDN reference |
+| An event | The value that the message gets |
+| An event modifier | The effect of the modifier |
+| A class | The rules in the style of the file that have this class |
+| A block, for example `{#each}` | A short example and the effect |
+
+The comment of a view is an HTML comment at the start of its file, or directly before its `{#view}`:
+
+```html
+<!-- A button with one line of text. -->
+<script args="label: String">
+</script>
+
+<button>{label}</button>
+```
+
+These texts also show if the file has an error. In Gleam code, the text comes from `gleam lsp`.
+
 <a id="editors-rename"></a>
 ### Rename a name
 
@@ -205,7 +233,7 @@ The VS Code extension does not start the server yet. Use the task in [VS Code](#
 
 1. A grammar reads patterns and does not know the full structure of the file. A `<script>` tag is Gleam if it starts at column 1 and has no `src` or `type` attribute. It is also Gleam if it has the attribute `args`, `component`, or `lang="gleam"`. Each other `<script>` tag is JavaScript. The compiler does not use this rule. See [File structure](spec.md#spec-file).
 2. The language server does not write the CSS file, and it does not update a generated module that exists. Use `watch` or `compile` for that. If a new component has no module, the server writes the module one time, because `gleam lsp` cannot find it in memory.
-3. If the text has an error that gleamfc reports, hover, code actions, and the completion of Gleam code give no answer until you correct it.
+3. If the text has an error that gleamfc reports, code actions, and the hover and the completion in Gleam code, give no answer until you correct it. In the markup, hover and completion continue to work.
 4. The server shows only the errors of component files. The Gleam language server of your editor shows the errors of `.gleam` files.
 5. "Import a module" does not add a name without its module, for example `Some` or `type Model`. Write these imports yourself.
 

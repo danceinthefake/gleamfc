@@ -8,8 +8,9 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleamfc/codegen
-import gleamfc/css
 import gleamfc/language_server/actions
+import gleamfc/language_server/components.{type Project}
+import gleamfc/language_server/html
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Object, String,
 }
@@ -18,20 +19,9 @@ import gleamfc/language_server/place.{
   OpenTag, Other, Slot, Tag,
 }
 import gleamfc/language_server/positions.{type Position, Position, Range}
+import gleamfc/language_server/style
 import gleamfc/sfc
 import gleamfc/template
-
-/// What the server knows about the project of a component file.
-pub type Project {
-  Project(
-    /// The text of the component file of a module.
-    source_of: fn(String) -> Result(String, Nil),
-    /// The names of all modules that come from a component file.
-    modules: fn() -> List(String),
-    /// True if the editor can put the cursor in an inserted text.
-    has_snippets: Bool,
-  )
-}
 
 type Item {
   Item(
@@ -43,6 +33,7 @@ type Item {
     detail: String,
     /// The module that the item needs in an import.
     needs: Option(String),
+    documentation: String,
   )
 }
 
@@ -121,6 +112,13 @@ fn to_json(
     #("label", String(item.label)),
     #("kind", Int(kind)),
     #("detail", String(item.detail)),
+    #(
+      "documentation",
+      Object([
+        #("kind", String("markdown")),
+        #("value", String(item.documentation)),
+      ]),
+    ),
     #("sortText", String(order)),
     #("filterText", String(item.label)),
     #("insertTextFormat", Int(format)),
@@ -148,7 +146,7 @@ fn items(
     }
     Class(prefix:) -> #(
       prefix,
-      list.map(classes(source), fn(name) { plain(name, ClassName, "") }),
+      list.map(style.classes(source), fn(name) { plain(name, ClassName, "") }),
     )
     Block(prefix:, open:) -> #(prefix, blocks(prefix, open))
     Slot(prefix:, call:) -> #(prefix, slots(call, source, script, project))
@@ -157,11 +155,11 @@ fn items(
 }
 
 fn plain(label: String, kind: Kind, detail: String) -> Item {
-  Item(label:, kind:, insert: label, detail:, needs: None)
+  Item(label:, kind:, insert: label, detail:, needs: None, documentation: "")
 }
 
 fn snippet(label: String, kind: Kind, insert: String, detail: String) -> Item {
-  Item(label:, kind:, insert:, detail:, needs: None)
+  Item(label:, kind:, insert:, detail:, needs: None, documentation: "")
 }
 
 // TAGS ------------------------------------------------------------------------
@@ -172,10 +170,7 @@ fn tags(
   script: String,
   project: Project,
 ) -> List(Item) {
-  let local =
-    list.map(sfc.views(source), fn(view) {
-      plain("." <> view.0, Component, "(" <> view.1 <> ")")
-    })
+  let local = list.map(components.small_views(source), component(".", _))
   let imports = codegen.imports(script)
   let imported =
     list.flat_map(imports, fn(pair) { functions(pair.0, pair.1, project) })
@@ -206,34 +201,16 @@ fn tags(
 
 /// The tags that call the views of a module.
 fn functions(module: String, alias: String, project: Project) -> List(Item) {
-  let views = views(module, project)
-  use #(name, args) <- list.map(views)
-  plain(alias <> "." <> name, Component, "(" <> args <> ")")
+  project.source_of(module)
+  |> result.map(components.views)
+  |> result.unwrap([])
+  |> list.map(component(alias <> ".", _))
 }
 
-/// The names and the arguments of the functions that a component file gives to
-/// a call. A component with local state has the function `element`.
-fn views(module: String, project: Project) -> List(#(String, String)) {
-  case project.source_of(module) {
-    Error(Nil) -> []
-    Ok(source) -> {
-      let script = sfc.only_block(source, "script")
-      let attribute = fn(name) {
-        result.try(script, fn(block) { list.key_find(block.attributes, name) })
-      }
-      let main = case attribute("component"), attribute("args") {
-        Ok(_), _ -> [#("element", "")]
-        _, Ok(args) -> [#("view", args)]
-        _, Error(Nil) -> []
-      }
-      let small = sfc.views(source)
-      case main, small {
-        // A file with only markup has a view with no arguments.
-        [], [] -> [#("view", "")]
-        _, _ -> list.append(main, small)
-      }
-    }
-  }
+/// `start` is the part of the tag before the name of the view.
+fn component(start: String, view: components.View) -> Item {
+  let item = plain(start <> view.name, Component, "(" <> view.args <> ")")
+  Item(..item, documentation: view.documentation)
 }
 
 fn closing_tag(open: List(Open)) -> List(Item) {
@@ -256,7 +233,7 @@ fn attributes(
 ) -> List(Item) {
   let is_call = string.contains(tag, ".") && !string.ends_with(tag, ".element")
   use <- bool.lazy_guard(is_call, fn() {
-    parameters(tag, source, script, project)
+    components.parameters(tag, source, script, project)
     |> list.filter(fn(parameter) { parameter.label != Ok("children") })
     |> list.filter_map(argument)
   })
@@ -292,64 +269,16 @@ fn state_attributes(
   script: String,
   project: Project,
 ) -> List(Item) {
-  let found = {
-    use #(alias, _) <- result.try(string.split_once(tag, "."))
-    use #(module, _) <- result.try(
-      list.find(codegen.imports(script), fn(pair) { pair.1 == alias }),
-    )
-    use source <- result.try(project.source_of(module))
-    sfc.only_block(source, "script")
+  let #(attributes, events) = components.state_names(tag, script, project)
+  let attributes = {
+    use name <- list.map(attributes)
+    snippet(name, Property, name <> "=\"$1\"", "Attribute")
   }
-  case found {
-    Error(Nil) -> []
-    Ok(block) -> {
-      let names = fn(function) { first_strings(block.content, function) }
-      let attributes = {
-        use name <- list.map(names("on_attribute_change"))
-        snippet(name, Property, name <> "=\"$1\"", "Attribute")
-      }
-      let events = {
-        use name <- list.map(names("emit"))
-        snippet("on:" <> name, EventName, "on:" <> name <> "={$1}", "Event")
-      }
-      list.append(attributes, events)
-    }
+  let events = {
+    use name <- list.map(events)
+    snippet("on:" <> name, EventName, "on:" <> name <> "={$1}", "Event")
   }
-}
-
-/// The string at the start of the arguments in each call of a function.
-fn first_strings(code: String, function: String) -> List(String) {
-  string.split(code, function <> "(")
-  |> list.drop(1)
-  |> list.filter_map(fn(text) {
-    case string.trim_start(text) {
-      "\"" <> text ->
-        string.split_once(text, "\"") |> result.map(fn(pair) { pair.0 })
-      _ -> Error(Nil)
-    }
-  })
-  |> list.unique
-}
-
-/// The parameters of the view that a tag calls.
-fn parameters(
-  tag: String,
-  source: String,
-  script: String,
-  project: Project,
-) -> List(codegen.Parameter) {
-  let #(alias, name) = string.split_once(tag, ".") |> result.unwrap(#("", tag))
-  let views = case alias {
-    "" -> sfc.views(source)
-    _ ->
-      codegen.imports(script)
-      |> list.find(fn(pair) { pair.1 == alias })
-      |> result.map(fn(pair) { views(pair.0, project) })
-      |> result.unwrap([])
-  }
-  list.key_find(views, name)
-  |> result.map(codegen.parse_parameters)
-  |> result.unwrap([])
+  list.append(attributes, events)
 }
 
 fn argument(parameter: codegen.Parameter) -> Result(Item, Nil) {
@@ -358,42 +287,20 @@ fn argument(parameter: codegen.Parameter) -> Result(Item, Nil) {
     Some("String") -> label <> "=\"$1\""
     _ -> label <> "={$1}"
   }
-  snippet(label, Property, insert, detail(parameter))
-}
-
-/// The type and the default of a parameter.
-fn detail(parameter: codegen.Parameter) -> String {
-  let default = case parameter.default {
-    Some(default) -> " = " <> default
-    None -> ""
-  }
-  option.unwrap(parameter.annotation, "") <> default |> string.trim
+  snippet(label, Property, insert, components.signature(parameter))
 }
 
 fn html_attributes(tag: String) -> List(Item) {
-  let special = list.key_find(element_attributes, tag) |> result.unwrap([])
-  let is_svg = tag == "svg" || list.contains(codegen.svg_elements, tag)
-  let special = case is_svg {
-    True -> list.append(special, svg_attributes)
-    False -> special
-  }
-  let aria =
-    list.flatten([codegen.boolean_aria, codegen.mixed_aria, aria_attributes])
-    |> list.sort(string.compare)
-  use name <- list.map(list.flatten([special, global_attributes, aria]))
-  let takes_bool =
-    list.contains(codegen.boolean_aria, name)
-    || list.contains(codegen.mixed_aria, name)
-  case list.contains(codegen.boolean_attributes, name) {
-    True -> plain(name, Property, "Bool")
-    False if takes_bool -> snippet(name, Property, name <> "={$1}", "Bool")
-    False -> snippet(name, Property, name <> "=\"$1\"", "")
+  use name <- list.map(html.attributes(tag))
+  case html.value(name) {
+    html.Boolean -> plain(name, Property, "Bool")
+    html.Aria -> snippet(name, Property, name <> "={$1}", "Bool")
+    html.Text -> snippet(name, Property, name <> "=\"$1\"", "")
   }
 }
 
 fn events() -> List(Item) {
-  let all = list.append(template.dom_events, template.value_events)
-  use event <- list.map(list.unique(all) |> list.sort(string.compare))
+  use event <- list.map(html.events())
   let name = "on:" <> event
   let detail = case list.contains(template.value_events, event) {
     True -> "The message gets a value"
@@ -425,44 +332,9 @@ fn event_modifiers(event: String, present: String) -> List(Item) {
 }
 
 fn class_conditions(source: String) -> List(Item) {
-  use name <- list.map(classes(source))
+  use name <- list.map(style.classes(source))
   let label = "class:" <> name
   snippet(label, ClassName, label <> "={$1}", "Bool")
-}
-
-/// The class names in the style of the file.
-fn classes(source: String) -> List(String) {
-  let style =
-    sfc.only_block(source, "style")
-    |> result.map(fn(block) { css.blank_comments(block.content) })
-    |> result.unwrap("")
-  // A selector is the text before `{` and after the last rule or declaration.
-  string.split(style, "{")
-  |> list.reverse
-  |> list.drop(1)
-  |> list.reverse
-  |> list.flat_map(fn(text) {
-    let selector =
-      string.replace(text, "}", ";")
-      |> string.split(";")
-      |> list.last
-      |> result.unwrap("")
-    use <- bool.guard(string.contains(selector, "@"), [])
-    string.split(selector, ".")
-    |> list.drop(1)
-    |> list.map(fn(text) {
-      string.to_graphemes(text)
-      |> list.take_while(is_class_char)
-      |> string.concat
-    })
-  })
-  |> list.filter(fn(name) { name != "" })
-  |> list.unique
-  |> list.sort(string.compare)
-}
-
-fn is_class_char(char: String) -> Bool {
-  !string.contains(" \t\n.:#>+~,[]()*&\"'", char)
 }
 
 // BLOCKS ----------------------------------------------------------------------
@@ -523,159 +395,13 @@ fn slots(
   script: String,
   project: Project,
 ) -> List(Item) {
-  parameters(call, source, script, project)
+  components.parameters(call, source, script, project)
   |> list.filter_map(fn(parameter) {
     let type_ = option.unwrap(parameter.annotation, "")
     use label <- result.try(parameter.label)
     case label != "children" && string.contains(type_, "Element(") {
-      True -> Ok(plain(label, Property, detail(parameter)))
+      True -> Ok(plain(label, Property, components.signature(parameter)))
       False -> Error(Nil)
     }
   })
 }
-
-// HTML ------------------------------------------------------------------------
-
-/// The attributes that each element can have.
-const global_attributes = [
-  "class", "id", "style", "title", "hidden", "tabindex", "role", "lang", "dir",
-  "autofocus", "contenteditable", "draggable", "enterkeyhint", "inert",
-  "inputmode", "popover", "slot", "spellcheck", "translate",
-]
-
-const aria_attributes = [
-  "aria-activedescendant", "aria-autocomplete", "aria-colcount", "aria-colindex",
-  "aria-colspan", "aria-controls", "aria-current", "aria-describedby",
-  "aria-description", "aria-details", "aria-errormessage", "aria-flowto",
-  "aria-haspopup", "aria-keyshortcuts", "aria-label", "aria-labelledby",
-  "aria-level", "aria-live", "aria-orientation", "aria-owns", "aria-placeholder",
-  "aria-posinset", "aria-relevant", "aria-roledescription", "aria-rowcount",
-  "aria-rowindex", "aria-rowspan", "aria-setsize", "aria-sort", "aria-valuemax",
-  "aria-valuemin", "aria-valuenow", "aria-valuetext",
-]
-
-/// The attributes that most SVG elements can have.
-const svg_attributes = [
-  "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
-  "stroke-dasharray", "stroke-dashoffset", "opacity", "transform", "clip-path",
-  "fill-opacity", "fill-rule", "stroke-opacity",
-]
-
-/// The attributes that only some elements can have.
-const element_attributes = [
-  #("a", ["href", "target", "rel", "download", "hreflang", "type"]),
-  #("area", ["alt", "coords", "href", "shape", "target", "rel", "download"]),
-  #("audio", [
-    "src",
-    "controls",
-    "autoplay",
-    "loop",
-    "muted",
-    "preload",
-    "crossorigin",
-  ]),
-  #("base", ["href", "target"]),
-  #("blockquote", ["cite"]),
-  #("button", [
-    "type", "disabled", "name", "value", "form", "formaction", "formmethod",
-    "formnovalidate", "popovertarget", "popovertargetaction",
-  ]),
-  #("canvas", ["width", "height"]),
-  #("col", ["span"]),
-  #("colgroup", ["span"]),
-  #("data", ["value"]),
-  #("del", ["cite", "datetime"]),
-  #("details", ["open", "name"]),
-  #("dialog", ["open"]),
-  #("embed", ["src", "type", "width", "height"]),
-  #("fieldset", ["disabled", "form", "name"]),
-  #("form", [
-    "action", "method", "autocomplete", "enctype", "name", "novalidate",
-    "target", "rel",
-  ]),
-  #("html", ["lang"]),
-  #("iframe", [
-    "src", "srcdoc", "name", "width", "height", "allow", "allowfullscreen",
-    "loading", "referrerpolicy", "sandbox",
-  ]),
-  #("img", [
-    "src", "alt", "width", "height", "loading", "srcset", "sizes", "decoding",
-    "fetchpriority", "crossorigin", "referrerpolicy", "ismap", "usemap",
-  ]),
-  #("input", [
-    "type", "value", "name", "placeholder", "checked", "disabled", "required",
-    "readonly", "autocomplete", "min", "max", "step", "minlength", "maxlength",
-    "pattern", "multiple", "accept", "list", "size", "form", "alt", "src",
-    "width", "height", "capture",
-  ]),
-  #("ins", ["cite", "datetime"]),
-  #("label", ["for"]),
-  #("li", ["value"]),
-  #("link", [
-    "rel", "href", "as", "type", "media", "sizes", "crossorigin", "integrity",
-    "hreflang", "referrerpolicy",
-  ]),
-  #("map", ["name"]),
-  #("meta", ["name", "content", "charset", "http-equiv", "property"]),
-  #("meter", ["value", "min", "max", "low", "high", "optimum"]),
-  #("object", ["data", "type", "name", "width", "height", "form"]),
-  #("ol", ["reversed", "start", "type"]),
-  #("optgroup", ["label", "disabled"]),
-  #("option", ["value", "selected", "disabled", "label"]),
-  #("output", ["for", "form", "name"]),
-  #("progress", ["value", "max"]),
-  #("q", ["cite"]),
-  #("select", ["name", "multiple", "required", "disabled", "size", "form"]),
-  #("source", ["src", "srcset", "type", "media", "sizes", "width", "height"]),
-  #("script", [
-    "src",
-    "type",
-    "async",
-    "defer",
-    "nomodule",
-    "crossorigin",
-    "integrity",
-    "referrerpolicy",
-  ]),
-  #("style", ["media"]),
-  #("svg", ["viewBox", "width", "height", "preserveAspectRatio", "xmlns"]),
-  #("circle", ["cx", "cy", "r", "pathLength"]),
-  #("clipPath", ["clipPathUnits"]),
-  #("ellipse", ["cx", "cy", "rx", "ry"]),
-  #("image", ["href", "x", "y", "width", "height"]),
-  #("line", ["x1", "y1", "x2", "y2"]),
-  #("linearGradient", ["x1", "y1", "x2", "y2", "gradientUnits"]),
-  #("mask", ["x", "y", "width", "height"]),
-  #("path", ["d", "pathLength"]),
-  #("pattern", ["x", "y", "width", "height", "patternUnits"]),
-  #("polygon", ["points"]),
-  #("polyline", ["points"]),
-  #("radialGradient", ["cx", "cy", "r", "fx", "fy", "gradientUnits"]),
-  #("rect", ["x", "y", "width", "height", "rx", "ry"]),
-  #("stop", ["offset", "stop-color", "stop-opacity"]),
-  #("symbol", ["viewBox"]),
-  #("text", [
-    "x",
-    "y",
-    "dx",
-    "dy",
-    "text-anchor",
-    "dominant-baseline",
-    "font-size",
-    "font-weight",
-  ]),
-  #("tspan", ["x", "y", "dx", "dy"]),
-  #("use", ["href", "x", "y", "width", "height"]),
-  #("td", ["colspan", "rowspan", "headers"]),
-  #("textarea", [
-    "name", "value", "rows", "cols", "placeholder", "required", "disabled",
-    "readonly", "minlength", "maxlength", "wrap", "form", "autocomplete",
-  ]),
-  #("th", ["colspan", "rowspan", "headers", "scope", "abbr"]),
-  #("time", ["datetime"]),
-  #("track", ["src", "kind", "label", "srclang", "default"]),
-  #("video", [
-    "src", "controls", "autoplay", "loop", "muted", "playsinline", "poster",
-    "preload", "width", "height", "crossorigin",
-  ]),
-]

@@ -3,6 +3,7 @@
 import gleam/list
 import gleam/result
 import gleam/string
+import gleamfc/language_server/components
 import gleamfc/language_server/json_value.{type JsonValue, Array}
 import gleamfc/language_server/markup
 import gleamfc/language_server/place.{
@@ -45,7 +46,7 @@ pub fn the_place_of_the_cursor_test() {
 const button =
   "<script args='label: String, kind: String = \"a\", icon: Element(msg), children: List(Element(msg))'></script>"
 
-fn project(has_snippets: Bool) -> markup.Project {
+fn project(has_snippets: Bool) -> components.Project {
   let source_of = fn(module) {
     case module {
       "ui/button" -> Ok(button)
@@ -62,7 +63,7 @@ event.emit(\"finished\", b)
     }
   }
   let modules = fn() { ["ui/button", "ui/clock", "ui/plain", "ui/kit"] }
-  markup.Project(source_of:, modules:, has_snippets:)
+  components.Project(source_of:, modules:, has_snippets:)
 }
 
 /// The list at the cursor in a text.

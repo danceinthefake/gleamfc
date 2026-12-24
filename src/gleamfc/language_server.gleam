@@ -23,6 +23,8 @@ import gleamfc/compiler
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/formatter
 import gleamfc/language_server/actions
+import gleamfc/language_server/components
+import gleamfc/language_server/hover
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Null, Object, String,
 }
@@ -227,6 +229,8 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
       {
         Ok(_), _ if method == "textDocument/completion" ->
           complete(state, message, id, file)
+        Ok(_), _ if method == "textDocument/hover" ->
+          show(state, message, id, file)
         Ok(_), _ -> ask(state, message, id, method, file)
         _, Ok(_) -> start_search(state, message, id, file)
         _, _ if method == code_action -> ask_actions(state, message, id, file)
@@ -515,19 +519,7 @@ fn complete(
   file: String,
 ) -> #(State, List(Action)) {
   let method = "textDocument/completion"
-  let list = {
-    use document <- result.try(dict.get(state.documents, file))
-    use at <- result.try(json_value.get(message, ["params", "position"]))
-    use at <- result.try(positions.from_json(at))
-    let source = string.replace(document.source, "\r\n", "\n")
-    let project =
-      markup.Project(
-        source_of: source_of(state, file, _),
-        modules: fn() { modules(state, file) },
-        has_snippets: state.has_snippets,
-      )
-    markup.complete(source, at, project)
-  }
+  let list = in_markup(state, message, file, markup.complete)
   // In Gleam code, only a dot opens a list. The other signs are for markup.
   let sign =
     json_value.get_string(message, ["params", "context", "triggerCharacter"])
@@ -538,6 +530,40 @@ fn complete(
     ])
     Error(Nil), _ -> ask(state, message, id, method, file)
   }
+}
+
+/// Gives the text for the name at the cursor. In Gleam code, the text comes
+/// from `gleam lsp`.
+fn show(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  file: String,
+) -> #(State, List(Action)) {
+  case in_markup(state, message, file, hover.hover) {
+    Ok(text) -> #(state, [ToEditor(answer(id, text))])
+    Error(Nil) -> ask(state, message, id, "textDocument/hover", file)
+  }
+}
+
+/// Answers a request with only the text of the component file. This also works
+/// if the text has an error.
+fn in_markup(
+  state: State,
+  message: JsonValue,
+  file: String,
+  answer: fn(String, Position, components.Project) -> Result(JsonValue, Nil),
+) -> Result(JsonValue, Nil) {
+  use document <- result.try(dict.get(state.documents, file))
+  use at <- result.try(json_value.get(message, ["params", "position"]))
+  use at <- result.try(positions.from_json(at))
+  let project =
+    components.Project(
+      source_of: source_of(state, file, _),
+      modules: fn() { modules(state, file) },
+      has_snippets: state.has_snippets,
+    )
+  string.replace(document.source, "\r\n", "\n") |> answer(at, project)
 }
 
 /// The modules of the other component files in the project of a file.
@@ -787,7 +813,7 @@ fn answered(
     "initialize", _ -> capabilities(result)
     "textDocument/definition", _ | "textDocument/typeDefinition", _ ->
       locations(state, result)
-    "textDocument/hover", Ok(positions) -> hover(positions, result)
+    "textDocument/hover", Ok(positions) -> gleam_hover(positions, result)
     "textDocument/completion", Ok(positions) -> completion(positions, result)
     "textDocument/signatureHelp", _ -> result
     "textDocument/codeAction", Ok(_) ->
@@ -827,7 +853,7 @@ fn capabilities(result: JsonValue) -> JsonValue {
   ])
 }
 
-fn hover(positions: Positions, result: JsonValue) -> JsonValue {
+fn gleam_hover(positions: Positions, result: JsonValue) -> JsonValue {
   let range = {
     use range <- result.try(json_value.get(result, ["range"]))
     use range <- result.try(positions.range_from_json(range))

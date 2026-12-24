@@ -153,18 +153,24 @@ pub fn a_new_component_writes_its_module_test() {
 }
 
 pub fn a_gleamfc_error_keeps_the_module_test() {
-  let #(state, actions) = open("<p>\n  <b></p>")
+  let #(state, actions) = open("<p>{name}\n  <b></p>")
   assert first_range(actions) == "1:5-1:6"
-  // A request has the answer null.
+  // A request in Gleam code has the answer null. A tag still has its text.
+  assert hover(state, 0, 5) == Ok(json_value.Null)
+  let assert Ok(json_value.Object(_)) = hover(state, 0, 1)
+}
+
+/// The answer of gleamfc, without a question to Gleam.
+fn hover(state, line: Int, character: Int) {
   let request =
     "{\"id\":7,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\""
     <> file
     <> "\"},\"position\":"
-    <> position(0, 1)
+    <> position(line, character)
     <> "}}"
   let assert #(_, [ToEditor(answer)]) =
     language_server.from_editor(state, json(request))
-  assert json_value.get(answer, ["result"]) == Ok(json_value.Null)
+  json_value.get(answer, ["result"])
 }
 
 pub fn a_component_that_is_not_open_has_diagnostics_test() {

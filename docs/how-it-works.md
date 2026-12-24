@@ -150,6 +150,10 @@ sequenceDiagram
 | `src/gleamfc/language_server/actions.gleam` | Changes the code actions of `gleam lsp` so that they edit the component file. |
 | `src/gleamfc/language_server/place.gleam` | Finds the place of the cursor in markup that is not complete. |
 | `src/gleamfc/language_server/markup.gleam` | Makes the completion list for a place in the markup. |
+| `src/gleamfc/language_server/hover.gleam` | Makes the text about a name in the markup. |
+| `src/gleamfc/language_server/components.gleam` | Finds the component that a tag calls, with its arguments and its comment. |
+| `src/gleamfc/language_server/html.gleam` | Lists the attributes and the events of HTML, and the addresses of their reference pages. |
+| `src/gleamfc/language_server/style.gleam` | Reads the classes and their rules in a style. |
 | `src/gleamfc/language_server/tokens.gleam` | Finds the places of a name that `gleam lsp` omits, for example in a guard. |
 | `src/gleamfc/language_server/json_value.gleam` | JSON messages as values, with each unknown field kept. |
 | `src/gleamfc/hydration.gleam` | The model handoff for SSR and SSG: `json_script` and `read_json_script`. |
@@ -174,7 +178,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 208 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 216 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, and files with errors do not crash the compiler. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |
 | `cd quickstart && node tutorial.mjs` | Each step of the [tutorial](tutorial.md) works, and the messages are the same as in the text. |

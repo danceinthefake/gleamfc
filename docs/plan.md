@@ -47,6 +47,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8r. Rename and references | The language server renames a view, an argument, a slot, or another Gleam name in each file that uses it, and it lists the uses. It refuses a name that generated code needs. See [Rename a name](editors.md#editors-rename). | Done |
 | 8s. Code actions | The language server offers the actions of `gleam lsp` in component files, for example to add an import, a pattern, or a function. See [Correct code with an action](editors.md#editors-actions). | Done |
 | 8t. Completion in the markup | The language server completes components, arguments, HTML attributes, events, classes, and blocks. See [Complete the markup](editors.md#editors-completion). | Done |
+| 8u. Hover in the markup | The language server explains components, arguments, HTML attributes, events, modifiers, classes, and blocks. See [Read about a name](editors.md#editors-hover). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

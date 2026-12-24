@@ -58,7 +58,15 @@ for (const target of ["javascript", "erlang"]) {
       const hover = await client.at("hover", file, source, "to_string(model.co|unt)}");
       assert.match(hover.contents, /Int/);
       assert.equal(textOf(source, hover.range), "count");
-      assert.equal(await client.at("hover", file, source, "<sec|tion"), null);
+      const tag = await client.at("hover", file, source, "<panel.vi|ew");
+      assert.match(tag.contents.value, /panel\.view\([^]*items: List\(item\)/);
+      assert.equal(textOf(source, tag.range), "panel.view");
+      const event = edit("<b on:click.debo|unce(9)={Reset}>é</b>").replace("|", "");
+      client.change(file, event);
+      const modifier = await client.at("hover", file, event, "click.debo|unce");
+      assert.match(modifier.contents.value, /9 milliseconds/);
+      assert.equal(textOf(event, modifier.range), "debounce(9)");
+      client.change(file, source);
 
       // The definition is in the script, in another component, or in a package.
       const message = await client.at("definition", file, source, "{Decre|ment}");

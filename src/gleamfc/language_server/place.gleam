@@ -246,6 +246,11 @@ fn slot(cur: Cursor, open: List(Open)) -> Place {
 
 // AFTER THE CURSOR ------------------------------------------------------------
 
+/// The part of a name after the cursor.
+pub fn rest_of_name(text: String) -> String {
+  cursor.take_while(cursor.new(text, 1, 1), is_tag_char).0
+}
+
 /// The names of the attributes from the cursor to the end of the tag.
 pub fn names_after(text: String) -> List(String) {
   names_loop(cursor.new(text, 1, 1), [])
