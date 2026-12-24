@@ -78,6 +78,7 @@ The command `gleam run -m gleamfc -- lsp` starts the language server of gleamfc.
 
 - errors of gleamfc and Gleam while you type, before you save the file
 - the type and the documentation of the name below the cursor, also in the markup, see [Read about a name](#editors-hover)
+- an outline of the file, see [See the outline of a file](#editors-outline)
 - go to definition, also from a tag such as `<panel.view>` to its component file
 - a list of all uses of a name
 - rename, in component files and in ordinary `.gleam` files
@@ -182,6 +183,19 @@ The comment of a view is an HTML comment at the start of its file, or directly b
 
 These texts also show if the file has an error. In Gleam code, the text comes from `gleam lsp`.
 
+<a id="editors-outline"></a>
+### See the outline of a file
+
+The outline is a list of the parts of a component file. In Neovim, press `gO` to open it, and press Enter on an item to go there. The list has these items, in the order of the file:
+
+- the types of the script, with their constructors and fields
+- the functions and the constants of the script
+- `view`, which is the main markup
+- each `{#view}`
+- the rules of the style
+
+The outline also works if the file has an error.
+
 <a id="editors-rename"></a>
 ### Rename a name
 
@@ -233,7 +247,7 @@ The VS Code extension does not start the server yet. Use the task in [VS Code](#
 
 1. A grammar reads patterns and does not know the full structure of the file. A `<script>` tag is Gleam if it starts at column 1 and has no `src` or `type` attribute. It is also Gleam if it has the attribute `args`, `component`, or `lang="gleam"`. Each other `<script>` tag is JavaScript. The compiler does not use this rule. See [File structure](spec.md#spec-file).
 2. The language server does not write the CSS file, and it does not update a generated module that exists. Use `watch` or `compile` for that. If a new component has no module, the server writes the module one time, because `gleam lsp` cannot find it in memory.
-3. If the text has an error that gleamfc reports, code actions, and the hover and the completion in Gleam code, give no answer until you correct it. In the markup, hover and completion continue to work.
+3. If the text has an error that gleamfc reports, code actions, and the hover and the completion in Gleam code, give no answer until you correct it. The outline continues to work, and so do hover and completion in the markup.
 4. The server shows only the errors of component files. The Gleam language server of your editor shows the errors of `.gleam` files.
 5. "Import a module" does not add a name without its module, for example `Some` or `type Model`. Write these imports yourself.
 

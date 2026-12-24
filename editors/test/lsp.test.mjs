@@ -68,6 +68,14 @@ for (const target of ["javascript", "erlang"]) {
       assert.equal(textOf(event, modifier.range), "debounce(9)");
       client.change(file, source);
 
+      // The outline has the items of the file, and not the generated functions.
+      const textDocument = { uri: client.uri(file) };
+      const outline = await client.request("textDocument/documentSymbol", { textDocument });
+      assert.deepEqual(
+        outline.result.map((item) => item.name),
+        ["Model", "Msg", "init", "update", "step", "view", "style"],
+      );
+
       // The definition is in the script, in another component, or in a package.
       const message = await client.at("definition", file, source, "{Decre|ment}");
       assert.equal(textOf(source, message.range), "Decrement");
@@ -233,6 +241,7 @@ test("Neovim uses the language server", { skip: !has_neovim }, async () => {
   assert.match(result.error.message, /Type mismatch/);
   assert.match(JSON.stringify(result.hover), /Int/);
   assert.equal(result.definition, "panel.gleamfc");
+  assert.ok(result.outline.some((text) => /\bMsg\b/.test(text)), result.outline.join());
   assert.equal(result.formatted, true);
   assert.equal(result.imported, true);
   assert.deepEqual(result.renamed, { "counter.gleamfc": true, "panel.gleamfc": true });

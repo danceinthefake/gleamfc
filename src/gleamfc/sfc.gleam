@@ -79,15 +79,20 @@ fn only_block_loop(cur: Cursor, name: String) -> Result(Block, Nil) {
   use <- bool.lazy_guard(!is_block, fn() {
     only_block_loop(cursor.advance(cur), name)
   })
-  let #(found, after_name) =
-    cursor.take_while(cursor.advance(cur), is_name_char)
-  use #(block, rest) <- result.try(
-    block(found, cur, after_name) |> result.replace_error(Nil),
-  )
+  use #(found, block, rest) <- result.try(block_at(cur))
   case found == name && list.key_find(block.attributes, "src") == Error(Nil) {
     True -> Ok(block)
     False -> only_block_loop(rest, name)
   }
+}
+
+/// Reads the block that starts at the cursor. The result has its name and the
+/// cursor after it.
+pub fn block_at(cur: Cursor) -> Result(#(String, Block, Cursor), Nil) {
+  let #(name, after_name) = cursor.take_while(cursor.advance(cur), is_name_char)
+  block(name, cur, after_name)
+  |> result.map(fn(found) { #(name, found.0, found.1) })
+  |> result.replace_error(Nil)
 }
 
 /// Reads only the `args` attribute of the script block. This is much faster

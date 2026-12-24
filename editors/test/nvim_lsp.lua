@@ -40,6 +40,13 @@ local function result()
   local hover = ask('textDocument/hover', at('to_string(model.count)', 17))
   local place = ask('textDocument/definition', at('panel.view', 7))
 
+  -- The outline opens in a list, with the default key of Neovim.
+  vim.cmd('normal gO')
+  wait('outline', function() return #vim.fn.getloclist(0) > 0 end)
+  local outline = vim.tbl_map(function(item) return item.text end, vim.fn.getloclist(0))
+  vim.cmd('lclose')
+  vim.api.nvim_set_current_win(vim.fn.bufwinid(buffer))
+
   -- Formatting, as in a function that runs before each save.
   local lines = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
   vim.fn.setline(vim.fn.search('^import gleam/int$', 'cw'), 'import   gleam/int')
@@ -81,6 +88,7 @@ local function result()
     error = { text = text, message = found.message },
     hover = hover and hover.contents,
     definition = place and vim.fs.basename(place.uri),
+    outline = outline,
   }
 end
 

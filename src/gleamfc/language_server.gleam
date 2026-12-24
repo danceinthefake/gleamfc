@@ -30,6 +30,7 @@ import gleamfc/language_server/json_value.{
 }
 import gleamfc/language_server/markup
 import gleamfc/language_server/names
+import gleamfc/language_server/outline
 import gleamfc/language_server/positions.{
   type Position, type Positions, Position, Range,
 }
@@ -222,6 +223,9 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
     Ok("textDocument/formatting"), Ok(id) -> #(state, [
       ToEditor(answer(id, formatting(state, file))),
     ])
+    Ok("textDocument/documentSymbol"), Ok(id) -> #(state, [
+      ToEditor(answer(id, outline(state, file))),
+    ])
     Ok(method), Ok(id) ->
       case
         list.key_find(position_requests, method),
@@ -240,6 +244,14 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
     // Other notifications, for example `initialized` and `exit`.
     Ok(_), _ -> #(state, [ToGleam(message)])
   }
+}
+
+fn outline(state: State, file: String) -> JsonValue {
+  dict.get(state.documents, file)
+  |> result.map(fn(document) {
+    outline.symbols(document.source) |> outline.to_json
+  })
+  |> result.unwrap(Null)
 }
 
 /// The changes that format the script of a component file. If the file has an
@@ -845,6 +857,7 @@ fn capabilities(result: JsonValue) -> JsonValue {
         #("textDocumentSync", sync),
         #("documentFormattingProvider", Bool(True)),
         #("codeActionProvider", Bool(True)),
+        #("documentSymbolProvider", Bool(True)),
         #("completionProvider", Object([#("triggerCharacters", signs)])),
         ..provided
       ]),
