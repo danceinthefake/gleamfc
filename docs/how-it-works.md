@@ -178,7 +178,22 @@ sequenceDiagram
 <a id="how-proof"></a>
 ## Proof
 
-These commands show that the pipeline works. Run them from the repository root.
+This command runs all checks. Run `mise install` first, and `npx playwright install chromium` if Chromium for Playwright is not there.
+
+```sh
+node check/run.mjs
+```
+
+It copies the files of the repository to `build/check/` and runs everything in the copy. Thus, a file that exists only on your computer cannot hide an error. The output has one line for each check, and the last lines of the log if a check fails. The exit code is then 1.
+
+| Option | Effect |
+| --- | --- |
+| `--quick` | Omit the tutorial and the quick start. They need most of the time, because Hex, the package server, limits the requests. |
+| `--only=NAME,NAME` | Run only these checks. A wrong name shows the list. |
+
+The checks also make sure that the formatting is correct, that the committed modules are current, that the oldest permitted packages work, and that no file has your user name, your email address, or your home directory. If `docgraph` is not installed, the program omits the check of the links between the documents.
+
+You can also run each part from the repository root:
 
 | Command | What it shows |
 | --- | --- |

@@ -55,6 +55,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8z. Import of one name | A code action imports a missing type or constructor from the project or from a dependency. See [Correct code with an action](editors.md#editors-actions). | Done |
 | 8aa. Misspelled classes | The compiler shows a warning for a class that is one typing error away from a class of the style. See [Style block](spec.md#spec-style). | Done |
 | 8bb. A full check | All programs in [Proof](how-it-works.md#how-proof) pass in a clean copy of the repository. The check found two problems, which are fixed: `dev` missed a change on a busy computer, and Gleam gave a warning for a file with only styles. | Done |
+| 8cc. One command for all checks | `node check/run.mjs` runs all programs in a clean copy. See [Proof](how-it-works.md#how-proof). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

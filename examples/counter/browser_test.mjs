@@ -3,7 +3,7 @@
 //   python3 -m http.server 8000
 import { chromium } from "playwright";
 
-const url = process.env.GLEAMFC_EXAMPLE_URL ?? "http://localhost:8000/";
+const url = process.env.URL ?? "http://localhost:8000/";
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const errors = [];
