@@ -28,6 +28,7 @@ import gleamfc/language_server/classes
 import gleamfc/language_server/components
 import gleamfc/language_server/definition
 import gleamfc/language_server/hover
+import gleamfc/language_server/imports
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Null, Object, String,
 }
@@ -35,12 +36,14 @@ import gleamfc/language_server/markup
 import gleamfc/language_server/names
 import gleamfc/language_server/outline
 import gleamfc/language_server/positions.{
-  type Position, type Positions, Position, Range,
+  type Position, type Positions, type Range, Position, Range,
 }
 import gleamfc/language_server/search.{type Search}
 import gleamfc/language_server/style
+import gleamfc/language_server/tokens
 import gleamfc/sourcemap
 import simplifile
+import tom
 
 /// A thing to do after a message.
 pub type Action {
@@ -798,9 +801,151 @@ fn ask_actions(
     )
   }
   case request {
-    Ok(request) -> #(expect(state, id, code_action, file), [ToGleam(request)])
+    // The answer also gets the actions of gleamfc for the range.
+    Ok(request) -> {
+      let range = json_value.get(message, ["params", "range"])
+      let file = file <> "#" <> json_value.to_string(result.unwrap(range, Null))
+      #(expect(state, id, code_action, file), [ToGleam(request)])
+    }
     Error(Nil) -> #(state, [ToEditor(answer(id, Array([])))])
   }
+}
+
+/// The actions that import a missing name in a range of a component file.
+fn import_actions(
+  state: State,
+  file: String,
+  document: Document,
+  positions: Positions,
+  range: Range,
+) -> List(JsonValue) {
+  let missing =
+    list.filter_map(document.gleam_diagnostics, fn(item) {
+      use message <- result.try(json_value.get_string(item, ["message"]))
+      use missing <- result.try(imports.missing(message))
+      let item = gleam_diagnostic(positions, item)
+      use place <- result.try(json_value.get(item, ["range"]))
+      use place <- result.try(positions.range_from_json(place))
+      case tokens.touches(place, range) {
+        True -> Ok(missing)
+        False -> Error(Nil)
+      }
+    })
+    |> list.unique
+  use <- bool.guard(missing == [], [])
+  let own = module_name(file)
+  let modules = importable(state, file)
+  use missing <- list.flat_map(missing)
+  imports.actions(missing, file, document.source, own, modules)
+}
+
+fn module_name(file: String) -> String {
+  string.drop_end(split_path(file).1, string.length(".gleamfc"))
+}
+
+/// The modules of the project, and the public modules of its dependencies.
+fn importable(state: State, file: String) -> List(imports.Module) {
+  case to_path(split_path(file).0) {
+    Error(Nil) -> []
+    Ok(source_directory) -> {
+      let root = string.drop_end(source_directory, string.length("src/"))
+      let own = gleam_modules(state, source_directory, True, [])
+      use modules, #(name, directory) <- list.fold(
+        dependencies(state, root),
+        own,
+      )
+      let internal = internal_modules(state, name, directory)
+      gleam_modules(state, directory <> "src/", False, internal)
+      |> list.append(modules, _)
+    }
+  }
+}
+
+/// The name and the directory of each dependency in `gleam.toml`. Gleam gives a
+/// warning for an import from another package.
+fn dependencies(state: State, root: String) -> List(#(String, String)) {
+  let packages =
+    configuration(state, root)
+    |> result.try(fn(toml) {
+      tom.get_table(toml, ["dependencies"]) |> result.replace_error(Nil)
+    })
+    |> result.unwrap(dict.new())
+  use #(name, value) <- list.map(dict.to_list(packages) |> list.sort(by_name))
+  let path = case value {
+    tom.InlineTable(table) | tom.Table(table) ->
+      tom.get_string(table, ["path"]) |> result.replace_error(Nil)
+    _ -> Error(Nil)
+  }
+  case path {
+    Ok("/" <> _ as path) -> #(name, path <> "/")
+    Ok(path) -> #(name, root <> path <> "/")
+    Error(Nil) -> #(name, root <> "build/packages/" <> name <> "/")
+  }
+}
+
+fn configuration(
+  state: State,
+  directory: String,
+) -> Result(Dict(String, tom.Toml), Nil) {
+  use text <- result.try(state.read(directory <> "gleam.toml"))
+  tom.parse(text) |> result.replace_error(Nil)
+}
+
+/// The modules that a package hides from its documentation. A name can end
+/// with `*`.
+fn internal_modules(
+  state: State,
+  name: String,
+  directory: String,
+) -> List(String) {
+  let names = {
+    use toml <- result.try(configuration(state, directory))
+    use items <- result.map(
+      tom.get_array(toml, ["internal_modules"]) |> result.replace_error(Nil),
+    )
+    use item <- list.filter_map(items)
+    tom.as_string(item) |> result.replace_error(Nil)
+  }
+  // The names that Gleam uses if the package gives none.
+  result.unwrap(names, [name <> "/internal", name <> "/internal/*"])
+}
+
+/// The standard library comes first.
+fn by_name(a: #(String, a), b: #(String, a)) -> order.Order {
+  case a.0, b.0 {
+    "gleam_stdlib", _ -> order.Lt
+    _, "gleam_stdlib" -> order.Gt
+    a, b -> string.compare(a, b)
+  }
+}
+
+fn gleam_modules(
+  state: State,
+  directory: String,
+  is_own: Bool,
+  internal: List(String),
+) -> List(imports.Module) {
+  use path <- list.filter_map(
+    state.files(directory) |> list.sort(string.compare),
+  )
+  use <- bool.guard(!string.ends_with(path, ".gleam"), Error(Nil))
+  // `simplifile` can give a path with two slashes.
+  let name =
+    string.drop_start(path, string.length(directory) - 1)
+    |> string.split("/")
+    |> list.filter(fn(part) { part != "" })
+    |> string.join("/")
+    |> string.drop_end(string.length(".gleam"))
+  let is_internal = {
+    use pattern <- list.any(internal)
+    case string.split_once(pattern, "*") {
+      Ok(#(start, _)) -> string.starts_with(name, start)
+      Error(Nil) -> name == pattern
+    }
+  }
+  use <- bool.guard(is_internal, Error(Nil))
+  use source <- result.map(state.read(path))
+  imports.Module(name:, source:, is_own:)
 }
 
 // SEARCHES --------------------------------------------------------------------
@@ -938,7 +1083,9 @@ fn answered(
     use document <- result.try(dict.get(state.documents, file))
     option.to_result(document.positions, Nil)
   }
-  let at = json_value.parse(at) |> result.try(positions.from_json)
+  let place = json_value.parse(at)
+  let at = result.try(place, positions.from_json)
+  let range = result.try(place, positions.range_from_json)
   case method, positions {
     "textDocument/prepareRename", Ok(positions) ->
       result.map(at, search.prepared(positions, _, result))
@@ -950,12 +1097,24 @@ fn answered(
     "textDocument/completion", Ok(positions) ->
       completion(positions, at, result)
     "textDocument/signatureHelp", _ -> result
-    "textDocument/codeAction", Ok(_) -> {
+    "textDocument/codeAction", Ok(positions) -> {
       let has_error = list.contains(state.syntax_errors, module_uri(file))
       use <- bool.guard(has_error, Array([]))
-      actions.changed(result, module_at(state, _), fn(file, source) {
-        compile(state, source, file) |> result.is_ok
-      })
+      let changed =
+        actions.changed(result, module_at(state, _), fn(file, source) {
+          compile(state, source, file) |> result.is_ok
+        })
+      let imports = {
+        use range <- result.try(range)
+        use document <- result.map(dict.get(state.documents, file))
+        import_actions(state, file, document, positions, range)
+      }
+      case imports, changed {
+        Ok([_, ..] as imports), Array(changed) ->
+          Array(list.append(imports, changed))
+        Ok([_, ..] as imports), _ -> Array(imports)
+        _, _ -> changed
+      }
     }
     _, _ -> Null
   }

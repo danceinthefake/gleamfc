@@ -248,7 +248,9 @@ fn block_symbols(
 
 // THE SCRIPT ------------------------------------------------------------------
 
-fn definitions(code: String, start: Position) -> List(Symbol) {
+/// The definitions of a Gleam module. `start` is the place of the code in its
+/// file.
+pub fn definitions(code: String, start: Position) -> List(Symbol) {
   use tokens <- list.filter_map(split_definitions(tokens.tokens(code), 0, []))
   definition(tokens, code)
   |> result.map(moved(_, start))

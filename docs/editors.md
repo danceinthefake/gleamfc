@@ -252,10 +252,11 @@ The server does not see a class name that a function or a caller makes. If the m
 A code action is a change that the server offers for the code below the cursor. In Neovim, press `gra` to see the actions, and select one. These examples are frequent:
 
 - **Import a module.** For `{int.to_string(count)}` with no import, the action adds `import gleam/int` to the script. If the file has no script, the action makes one.
+- **Import a name.** For `Some(1)` or the type `Model` with no import, the action adds `import gleam/option.{Some}` or adds the name to the import that is there. If more than one module has the name, there is one action for each module.
 - **Add missing patterns.** In a `{#case}` block, the action adds an empty `{:is}` branch for each pattern that is not there.
 - **Generate a function.** For `{format(price)}` with no function `format`, the action adds the function to the end of the script. Its body is `todo`.
 
-The actions come from `gleam lsp`, and gleamfc changes their edits to the component file. gleamfc does not offer an action in these cases:
+The server makes the action for one name. It looks for public types and constructors in your project and in the dependencies of your `gleam.toml`. It omits the internal modules of a dependency, and each module that already imports your component. The other actions come from `gleam lsp`, and gleamfc changes their edits to the component file. gleamfc does not offer an action of `gleam lsp` in these cases:
 
 - An edit has no place in the component file, because it changes only generated code.
 - The new text has an error that gleamfc reports.
@@ -278,7 +279,7 @@ The VS Code extension does not start the server yet. Use the task in [VS Code](#
 2. The language server does not write the CSS file, and it does not update a generated module that exists. Use `watch` or `compile` for that. If a new component has no module, the server writes the module one time, because `gleam lsp` cannot find it in memory.
 3. If the text has an error that gleamfc reports, code actions, and the hover and the completion in Gleam code, give no answer until you correct it. The outline continues to work, and so do hover and completion in the markup.
 4. The server shows only the errors of component files. The Gleam language server of your editor shows the errors of `.gleam` files.
-5. "Import a module" does not add a name without its module, for example `Some` or `type Model`. Write these imports yourself.
+5. "Import a name" is only for types and constructors. For a function or a constant, for example `to_string`, write the module name before it. The action for the module then adds the import. In a `.gleam` file, the action is not available, because gleamfc is not its language server.
 
 <a id="editors-proof"></a>
 ## Proof

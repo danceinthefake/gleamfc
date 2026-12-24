@@ -179,6 +179,14 @@ for (const target of ["javascript", "erlang"]) {
       const noImport = source.replace("import gleam/int\n", "");
       const imported = await act(noImport, "{i|nt.to_string(model.count)", "Import `gleam/int`");
       assert.deepEqual(lines(imported), lines(source));
+      const noName = source.replace("None, Some}", "None}");
+      assert.notEqual(noName, source);
+      client.change(file, noName);
+      await client.waitFor(file, (items) => items.some((item) => item.message.includes("`Some`")));
+      const withName = await act(noName, "So|me(", "Import `Some` from `gleam/option`");
+      assert.equal(withName, source);
+      client.change(file, withName);
+      await client.waitFor(file, (items) => items.every((item) => item.severity !== 1));
       const noPattern = edit("{#case model.count == 1}{:is True}one{/case}");
       const complete = await act(noPattern, "{#case mod|el.count", "Add missing patterns");
       assert.equal(complete, noPattern.replace("one{/case}", "one{:is False}{/case}"));

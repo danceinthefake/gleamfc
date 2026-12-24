@@ -851,3 +851,170 @@ pub fn an_action_that_is_not_for_the_component_file_is_dropped_test() {
   assert after_action(source, "{|a|}", fn(_) { #("(|a|)", "a <> a") })
     == Ok(string.replace(source, "{a}", "{a <> a}"))
 }
+
+// IMPORTS OF ONE NAME ---------------------------------------------------------
+
+/// The actions for an error of Gleam at `marked`, with the new text of the
+/// file after each one.
+fn import_actions(
+  source: String,
+  marked: String,
+  error: String,
+) -> List(#(String, String)) {
+  let modules = [
+    #("/p/src/app/state.gleam", "pub type Model {\n  Model(n: Int)\n}\n"),
+    #("/p/src/app/page.gleam", "import ui/a\n\npub type Page {\n  Page\n}\n"),
+    #(
+      "/p/src/app/root.gleam",
+      "import app/page\n\npub type Page {\n  Page\n}\n",
+    ),
+    #("/p/src/app/secret.gleam", "type Model {\n  Page\n}\n"),
+    #("/p/src/ui/a.gleam", "pub type Page {\n  Page\n}\n"),
+    #(
+      "/p/build/packages/gleam_stdlib/src/gleam/option.gleam",
+      "pub type Option(a) {\n  Some(a)\n  None\n}\n",
+    ),
+    #(
+      "/p/build/packages/box/src/box.gleam",
+      "pub opaque type Box {\n  Box(some: Option(Int))\n}\n\n@internal\npub type Hidden {\n  Hidden\n}\n",
+    ),
+    #(
+      "/p/build/packages/box/src/box/deep/b.gleam",
+      "pub type Box {\n  Some\n}\n",
+    ),
+  ]
+  let configuration = [
+    #(
+      "/p/gleam.toml",
+      "name = \"p\"\n[dependencies]\nbox = \">= 1.0.0\"\ngleam_stdlib = \">= 0.1.0\"\n",
+    ),
+    #(
+      "/p/build/packages/box/gleam.toml",
+      "name = \"box\"\ninternal_modules = [\"box/deep/*\"]\n",
+    ),
+  ]
+  let server =
+    language_server.new(
+      read: list.key_find(list.append(modules, configuration), _),
+      files: fn(directory) {
+        list.map(modules, fn(module) { module.0 })
+        |> list.filter(string.starts_with(_, directory))
+      },
+      format: Ok,
+    )
+  let #(state, actions) = change(server, "didOpen", file, source)
+  let marked = "|" <> marked <> "|"
+  let #(start, end) = range(module_text(actions), marked)
+  let place = "{\"start\":" <> start <> ",\"end\":" <> end <> "}"
+  let error = json_value.to_string(json_value.String(error))
+  let #(state, _) =
+    language_server.from_gleam(
+      state,
+      json(
+        "{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\""
+        <> module
+        <> "\",\"diagnostics\":[{\"severity\":1,\"range\":"
+        <> place
+        <> ",\"message\":"
+        <> error
+        <> "}]}}",
+      ),
+    )
+  let #(at, _) = range(source, marked)
+  let #(state, _) =
+    language_server.from_editor(
+      state,
+      json(
+        "{\"id\":8,\"method\":\"textDocument/codeAction\",\"params\":{\"textDocument\":{\"uri\":\""
+        <> file
+        <> "\"},\"range\":{\"start\":"
+        <> at
+        <> ",\"end\":"
+        <> at
+        <> "},\"context\":{\"diagnostics\":[]}}}",
+      ),
+    )
+  let #(_, actions) =
+    language_server.from_gleam(state, json("{\"id\":8,\"result\":[]}"))
+  let assert [ToEditor(message)] = actions
+  let assert Ok(json_value.Array(actions)) = json_value.get(message, ["result"])
+  use action <- list.map(actions)
+  let assert Ok(title) = json_value.get_string(action, ["title"])
+  let assert Ok(json_value.Array([edit])) =
+    json_value.get(action, ["edit", "changes", file])
+  let assert Ok(range) = json_value.get(edit, ["range"])
+  let assert Ok(Range(start, _)) = positions.range_from_json(range)
+  let assert Ok(text) = json_value.get_string(edit, ["newText"])
+  let #(before, after) = positions.split_at(source, start)
+  #(title, before <> text <> after)
+}
+
+fn unknown_type(name: String) -> String {
+  "Unknown type\n\nThe type `"
+  <> name
+  <> "` is not defined or imported in this module."
+}
+
+fn unknown_constructor(name: String) -> String {
+  "Unknown variable\n\nThe custom type variant constructor `"
+  <> name
+  <> "` is not in scope\nhere."
+}
+
+pub fn import_a_type_test() {
+  let source = "<script>\nconst a: Model = b\n</script>\n<p></p>"
+  assert import_actions(source, "Model", unknown_type("Model"))
+    == [
+      #(
+        "Import type `Model` from `app/state`",
+        "<script>\nimport app/state.{type Model}\n\nconst a: Model = b\n</script>\n<p></p>",
+      ),
+    ]
+}
+
+pub fn import_a_constructor_with_no_script_test() {
+  // `Some` of `box/deep/b` is internal.
+  assert import_actions("<p>{a(Some)}</p>", "Some", unknown_constructor("Some"))
+    == [
+      #(
+        "Import `Some` from `gleam/option`",
+        "<script>\nimport gleam/option.{Some}\n</script>\n\n<p>{a(Some)}</p>",
+      ),
+    ]
+}
+
+pub fn add_a_name_to_an_import_test() {
+  let new = fn(import_) {
+    let source = "<script>\n" <> import_ <> "\n</script>\n<p>{a(None)}</p>"
+    let error = unknown_constructor("None")
+    use #(_, text) <- list.map(import_actions(source, "None", error))
+    string.replace(text, "<script>\n", "")
+    |> string.replace("\n</script>\n<p>{a(None)}</p>", "")
+  }
+  assert new("import gleam/option") == ["import gleam/option.{None}"]
+  assert new("import gleam/option as o") == ["import gleam/option.{None} as o"]
+  assert new("import gleam/option.{}") == ["import gleam/option.{None}"]
+  assert new("import gleam/option.{Some, type Option}")
+    == ["import gleam/option.{Some, type Option, None}"]
+  assert new("import gleam/option.{\n  Some,\n}")
+    == ["import gleam/option.{\n  Some, None,\n}"]
+  // The error is from before the import.
+  assert new("import gleam/option.{None}") == []
+  // Another module with the same start.
+  assert new("import gleam/option/more")
+    == ["import gleam/option.{None}\nimport gleam/option/more"]
+}
+
+pub fn no_import_of_a_hidden_name_or_of_a_cycle_test() {
+  let titles = fn(name, error) {
+    import_actions("<p>{a(" <> name <> ")}</p>", name, error)
+    |> list.map(fn(action) { action.0 })
+  }
+  // Each module with a public `Page` imports this component.
+  assert titles("Page", unknown_constructor("Page")) == []
+  assert titles("Page", unknown_type("Page")) == []
+  assert titles("Hidden", unknown_constructor("Hidden")) == []
+  assert titles("Box", unknown_constructor("Box")) == []
+  assert titles("Box", unknown_type("Box")) == ["Import type `Box` from `box`"]
+  assert titles("Box", "Another error") == []
+}

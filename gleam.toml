@@ -7,6 +7,27 @@ licences = ["MIT"]
 # Set the repository before you publish to Hex.
 # repository = { type = "github", user = "", repo = "" }
 
+# Apps use only `gleamfc/component`, `gleamfc/event`, and `gleamfc/hydration`.
+internal_modules = [
+  "gleamfc/codegen",
+  "gleamfc/compiler",
+  "gleamfc/css",
+  "gleamfc/cursor",
+  "gleamfc/dev",
+  "gleamfc/diagnostic",
+  "gleamfc/entities",
+  "gleamfc/formatter",
+  "gleamfc/language_server",
+  "gleamfc/language_server/*",
+  "gleamfc/nesting",
+  "gleamfc/project",
+  "gleamfc/sfc",
+  "gleamfc/sourcemap",
+  "gleamfc/template",
+  "gleamfc/text",
+  "gleamfc/unused",
+]
+
 [dependencies]
 gleam_stdlib = ">= 0.62.1 and < 2.0.0"
 simplifile = ">= 2.2.0 and < 3.0.0"
