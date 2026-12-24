@@ -81,7 +81,7 @@ The command `gleam run -m gleamfc -- lsp` starts the language server of gleamfc.
 - go to definition, also from a tag such as `<panel.view>` to its component file
 - a list of all uses of a name
 - rename, in component files and in ordinary `.gleam` files
-- completion, with the import that a name needs
+- completion in Gleam code and in the markup, with the import that a name needs, see [Complete the markup](#editors-completion)
 - the parameters of the function that you call
 - code actions, for example to add an import that is not there, see [Correct code with an action](#editors-actions)
 - formatting of the script and the arguments, see [Format the component files](spec.md#spec-cli-format)
@@ -119,6 +119,40 @@ vim.api.nvim_create_autocmd('BufWritePre', {
   callback = function() vim.lsp.buf.format({ name = 'gleamfc' }) end,
 })
 ```
+
+To see the completion list while you type, add this too. Without it, press `<C-x><C-o>` to see the list.
+
+```lua
+vim.api.nvim_create_autocmd('LspAttach', {
+  callback = function(event)
+    local client = vim.lsp.get_client_by_id(event.data.client_id)
+    if client.name == 'gleamfc' then
+      vim.lsp.completion.enable(true, client.id, event.buf, { autotrigger = true })
+    end
+  end,
+})
+```
+
+<a id="editors-completion"></a>
+### Complete the markup
+
+The server gives a list of the names that fit at the cursor. The table uses `|` for the cursor.
+
+| You type | The list has |
+| --- | --- |
+| `<\|` | The components of the project, the small views of the file, and the HTML elements. If a component has no import, the item adds it. |
+| `<button.view \|` | The arguments that the call does not have, with their types and defaults |
+| `<clock.element \|` | The attributes and the events of a component with local state, and the usual attributes |
+| `<input \|` | The attributes of the element, the events, and the `class:` conditions |
+| `on:click.\|` | The event modifiers |
+| `class="\|"` | The classes in the style of the file |
+| `{#\|`, `{:\|`, `{/\|`, `{@\|` | The blocks that are possible there |
+| `{#slot \|` | The arguments that can get markup |
+| `</\|` | The tag that is open |
+
+The list also works if the text is not complete or has an error. In Gleam code, for example in `{model.}`, the list comes from `gleam lsp`.
+
+The list does not have names that only your project knows, for example a `data-` attribute or a custom element from a different library. You can write them, because the compiler accepts each name.
 
 <a id="editors-rename"></a>
 ### Rename a name
@@ -171,7 +205,7 @@ The VS Code extension does not start the server yet. Use the task in [VS Code](#
 
 1. A grammar reads patterns and does not know the full structure of the file. A `<script>` tag is Gleam if it starts at column 1 and has no `src` or `type` attribute. It is also Gleam if it has the attribute `args`, `component`, or `lang="gleam"`. Each other `<script>` tag is JavaScript. The compiler does not use this rule. See [File structure](spec.md#spec-file).
 2. The language server does not write the CSS file, and it does not update a generated module that exists. Use `watch` or `compile` for that. If a new component has no module, the server writes the module one time, because `gleam lsp` cannot find it in memory.
-3. If the text has an error that gleamfc reports, hover, completion, and code actions give no answer until you correct it.
+3. If the text has an error that gleamfc reports, hover, code actions, and the completion of Gleam code give no answer until you correct it.
 4. The server shows only the errors of component files. The Gleam language server of your editor shows the errors of `.gleam` files.
 5. "Import a module" does not add a name without its module, for example `Some` or `type Model`. Write these imports yourself.
 

@@ -26,6 +26,7 @@ import gleamfc/language_server/actions
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Null, Object, String,
 }
+import gleamfc/language_server/markup
 import gleamfc/language_server/names
 import gleamfc/language_server/positions.{
   type Position, type Positions, Position, Range,
@@ -51,8 +52,12 @@ pub opaque type State {
     searches: Dict(String, Search),
     /// Reads a file on disk.
     read: fn(String) -> Result(String, Nil),
+    /// Gives the paths of all files in a directory.
+    files: fn(String) -> List(String),
     /// Formats a Gleam module.
     format: fn(String) -> Result(String, String),
+    /// True if the editor can put the cursor in an inserted text.
+    has_snippets: Bool,
   )
 }
 
@@ -78,6 +83,7 @@ type Document {
 
 pub fn new(
   read read: fn(String) -> Result(String, Nil),
+  files files: fn(String) -> List(String),
   format format: fn(String) -> Result(String, String),
 ) -> State {
   State(
@@ -85,7 +91,9 @@ pub fn new(
     pending: dict.new(),
     searches: dict.new(),
     read:,
+    files:,
     format:,
+    has_snippets: False,
   )
 }
 
@@ -93,6 +101,7 @@ pub fn new(
 /// server.
 pub fn serve() -> Nil {
   let read = fn(path) { simplifile.read(path) |> result.replace_error(Nil) }
+  let files = fn(path) { simplifile.get_files(path) |> result.unwrap([]) }
   let format = formatter.gleam(_, "build/gleamfc/format_editor.gleam", "")
   let step = fn(handle) {
     fn(gleam, state, text) {
@@ -119,7 +128,7 @@ pub fn serve() -> Nil {
   run_server(
     "gleam",
     ["lsp"],
-    new(read:, format:),
+    new(read:, files:, format:),
     step(from_editor),
     step(from_gleam),
   )
@@ -175,9 +184,16 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
   case json_value.get_string(message, ["method"]), id {
     // An answer to a request of `gleam lsp`.
     Error(Nil), _ -> #(state, [ToGleam(message)])
-    Ok("initialize" as method), Ok(id) -> #(expect(state, id, method, ""), [
-      ToGleam(message),
-    ])
+    Ok("initialize" as method), Ok(id) -> {
+      let has_snippets =
+        json_value.get(message, [
+          "params", "capabilities", "textDocument", "completion",
+          "completionItem", "snippetSupport",
+        ])
+        == Ok(Bool(True))
+      let state = State(..state, has_snippets:)
+      #(expect(state, id, method, ""), [ToGleam(message)])
+    }
     Ok("shutdown"), _ -> #(state, [ToGleam(message)])
     Ok("textDocument/didOpen"), _ -> {
       let text =
@@ -209,6 +225,8 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
         list.key_find(position_requests, method),
         list.key_find(search_requests, method)
       {
+        Ok(_), _ if method == "textDocument/completion" ->
+          complete(state, message, id, file)
         Ok(_), _ -> ask(state, message, id, method, file)
         _, Ok(_) -> start_search(state, message, id, file)
         _, _ if method == code_action -> ask_actions(state, message, id, file)
@@ -427,23 +445,12 @@ fn compile(
   source: String,
   file: String,
 ) -> Result(compiler.Output, Diagnostic) {
-  let path = case list.reverse(string.split(file, "/src/")) {
-    [path, _, ..] -> path
-    _ -> "component.gleamfc"
-  }
-  let folder = string.drop_end(file, string.length(path))
+  let path = split_path(file).1
   compiler.compile_in_project(
     source:,
     path: "src/" <> path,
     module_name: string.drop_end(path, string.length(".gleamfc")),
-    components: fn(module) {
-      // The text in the editor can be newer than the file.
-      let file = folder <> module <> ".gleamfc"
-      case dict.get(state.documents, file) {
-        Ok(document) -> Ok(document.source)
-        Error(Nil) -> to_path(file) |> result.try(state.read)
-      }
-    },
+    components: source_of(state, file, _),
   )
 }
 
@@ -497,6 +504,80 @@ fn close(state: State, file: String) -> #(State, List(Action)) {
   }
   let state = State(..state, documents: dict.delete(state.documents, file))
   #(state, list.append(actions, [ToEditor(diagnostics(file, []))]))
+}
+
+/// Gives a list of the names that fit at the cursor. In Gleam code, the list
+/// comes from `gleam lsp`.
+fn complete(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  file: String,
+) -> #(State, List(Action)) {
+  let method = "textDocument/completion"
+  let list = {
+    use document <- result.try(dict.get(state.documents, file))
+    use at <- result.try(json_value.get(message, ["params", "position"]))
+    use at <- result.try(positions.from_json(at))
+    let source = string.replace(document.source, "\r\n", "\n")
+    let project =
+      markup.Project(
+        source_of: source_of(state, file, _),
+        modules: fn() { modules(state, file) },
+        has_snippets: state.has_snippets,
+      )
+    markup.complete(source, at, project)
+  }
+  // In Gleam code, only a dot opens a list. The other signs are for markup.
+  let sign =
+    json_value.get_string(message, ["params", "context", "triggerCharacter"])
+  case list, sign {
+    Ok(list), _ -> #(state, [ToEditor(answer(id, list))])
+    Error(Nil), Ok(sign) if sign != "." -> #(state, [
+      ToEditor(answer(id, Null)),
+    ])
+    Error(Nil), _ -> ask(state, message, id, method, file)
+  }
+}
+
+/// The modules of the other component files in the project of a file.
+fn modules(state: State, file: String) -> List(String) {
+  let #(folder, path) = split_path(file)
+  case to_path(folder) {
+    Error(Nil) -> []
+    Ok(directory) -> {
+      use file <- list.filter_map(state.files(string.drop_end(directory, 1)))
+      let name = string.drop_start(file, string.length(directory))
+      case string.ends_with(name, ".gleamfc") && name != path {
+        True -> Ok(string.drop_end(name, string.length(".gleamfc")))
+        False -> Error(Nil)
+      }
+    }
+  }
+}
+
+/// The address of the `src` directory of a component file, and the path of the
+/// file from there.
+fn split_path(file: String) -> #(String, String) {
+  let path = case list.reverse(string.split(file, "/src/")) {
+    [path, _, ..] -> path
+    _ -> "component.gleamfc"
+  }
+  #(string.drop_end(file, string.length(path)), path)
+}
+
+/// The text of the component file of a module, for a call in `file`. The text
+/// in the editor can be newer than the file.
+fn source_of(
+  state: State,
+  file: String,
+  module: String,
+) -> Result(String, Nil) {
+  let file = split_path(file).0 <> module <> ".gleamfc"
+  case dict.get(state.documents, file) {
+    Ok(document) -> Ok(document.source)
+    Error(Nil) -> to_path(file) |> result.try(state.read)
+  }
 }
 
 /// Sends a request with a position to `gleam lsp`. If the position is not in
@@ -723,10 +804,13 @@ fn capabilities(result: JsonValue) -> JsonValue {
     list.append(position_requests, search_requests)
     |> list.map(fn(request) { request.1 })
     |> list.unique
+    |> list.filter(fn(name) { name != "completionProvider" })
     |> list.filter_map(fn(name) {
       json_value.get(result, ["capabilities", name])
       |> result.map(fn(value) { #(name, value) })
     })
+  // These signs open a list with no request of the person.
+  let signs = Array(list.map([".", "<", "/", "#", ":", "@", " ", "\""], String))
   let sync = Object([#("openClose", Bool(True)), #("change", Int(1))])
   Object([
     #(
@@ -735,6 +819,7 @@ fn capabilities(result: JsonValue) -> JsonValue {
         #("textDocumentSync", sync),
         #("documentFormattingProvider", Bool(True)),
         #("codeActionProvider", Bool(True)),
+        #("completionProvider", Object([#("triggerCharacters", signs)])),
         ..provided
       ]),
     ),

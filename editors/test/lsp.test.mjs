@@ -146,6 +146,25 @@ for (const target of ["javascript", "erlang"]) {
       assert.equal(complete, noPattern.replace("one{/case}", "one{:is False}{/case}"));
       client.change(file, source);
 
+      // Completion in the markup, also in text that is not complete.
+      const labels = async (text, cursor) => {
+        client.change(file, text);
+        const { items } = await client.at("completion", file, text, cursor);
+        return items.map((item) => item.label);
+      };
+      const call = edit("<panel.view  items={model.history} /> END");
+      assert.deepEqual(await labels(call, "<panel.view | items"), ["title", "row"]);
+      const noPanel = edit("<pan END").replace("import components/panel\n", "");
+      assert.ok((await labels(noPanel, "<pan| END")).includes("panel.view"));
+      const tags = await client.at("completion", file, noPanel, "<pan| END");
+      const component = tags.items.find((item) => item.label === "panel.view");
+      const added_import = applyEdits(noPanel, component.additionalTextEdits);
+      assert.ok(added_import.includes("import components/panel\n"));
+      // In Gleam code, the space that a person types opens no list.
+      const typed = { context: { triggerKind: 2, triggerCharacter: " " } };
+      client.change(file, source);
+      assert.equal(await client.at("completion", file, source, "{Decr|ement}", typed), null);
+
       // Completion after a dot, and a name that needs an import.
       const half = edit("{model.}");
       client.change(file, half);
@@ -175,9 +194,10 @@ for (const target of ["javascript", "erlang"]) {
 
 const has_neovim = spawnSync("nvim", ["--version"]).status === 0;
 
-test("Neovim uses the language server", { skip: !has_neovim }, async () => {
+// Runs a script in Neovim. The result is the JSON line that it prints.
+async function runNeovim(name) {
   const vim = join(import.meta.dirname, "../vim");
-  const script = join(import.meta.dirname, "nvim_lsp.lua");
+  const script = join(import.meta.dirname, name);
   const args = ["--headless", "-u", "NONE", "-n", "--cmd", `set rtp^=${vim}`];
   args.push("--cmd", "filetype plugin on", "-S", script);
   const neovim = spawn("nvim", args, { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
@@ -186,6 +206,21 @@ test("Neovim uses the language server", { skip: !has_neovim }, async () => {
   await new Promise((resolve) => neovim.on("exit", resolve));
   const result = JSON.parse(output);
   assert.equal(result.failed, undefined);
+  return result;
+}
+
+test("Neovim completes the markup", { skip: !has_neovim }, async () => {
+  assert.deepEqual(await runNeovim("nvim_completion.lua"), {
+    tag: "<panel.viewXYZ",
+    argument: '<button.view label="XYZ"',
+    event: "<button on:click={XYZ}",
+    block: "{#if XYZ}{/if}",
+    class: '<p class="warnXYZ',
+  });
+});
+
+test("Neovim uses the language server", { skip: !has_neovim }, async () => {
+  const result = await runNeovim("nvim_lsp.lua");
   assert.equal(result.error.text, "model.count");
   assert.match(result.error.message, /Type mismatch/);
   assert.match(JSON.stringify(result.hover), /Int/);

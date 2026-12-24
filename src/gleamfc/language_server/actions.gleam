@@ -12,7 +12,6 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
 import gleam/order.{Lt}
 import gleam/result
 import gleam/string
@@ -143,7 +142,7 @@ fn file(
         list.try_map(edits, moved(positions, prepared, _)),
       )
       let source = prepared.source
-      use edits <- result.try(placed(source, moved))
+      let edits = placed(source, moved)
       let new = apply(source, edits)
       // An edit of the script cannot make an error that gleamfc reports.
       let is_in_script =
@@ -170,6 +169,12 @@ fn to_json(edit: Edit) -> JsonValue {
     #("range", positions.range_to_json(edit.range)),
     #("newText", String(edit.text)),
   ])
+}
+
+/// The edits that add an import to the script of a component file. The markup
+/// can have an error.
+pub fn import_edits(source: String, module: String) -> List(JsonValue) {
+  placed(source, [Import("import " <> module)]) |> list.map(to_json)
 }
 
 // PLACES ----------------------------------------------------------------------
@@ -212,7 +217,7 @@ fn is_definition(text: String) -> Bool {
 
 /// Gives the new texts for the script a place, and joins them with the other
 /// edits.
-fn placed(source: String, moved: List(Moved)) -> Result(List(Edit), Nil) {
+fn placed(source: String, moved: List(Moved)) -> List(Edit) {
   let edits =
     list.filter_map(moved, fn(item) {
       case item {
@@ -236,16 +241,15 @@ fn placed(source: String, moved: List(Moved)) -> Result(List(Edit), Nil) {
       }
     })
     |> string.join("\n\n")
-  use <- bool.guard(imports == "" && definitions == "", Ok(edits))
+  use <- bool.guard(imports == "" && definitions == "", edits)
   let both =
     list.filter([imports, definitions], fn(text) { text != "" })
     |> string.join("\n\n")
-  use component <- result.map(sfc.parse(source) |> result.replace_error(Nil))
   let new = fn(start, end, text) { Edit(Range(start, end), text) }
   let start = Position(0, 0)
-  let script = case component.script {
-    None -> [new(start, start, "<script>\n" <> both <> "\n</script>\n\n")]
-    Some(block) -> {
+  let script = case sfc.only_block(source, "script") {
+    Error(Nil) -> [new(start, start, "<script>\n" <> both <> "\n</script>\n\n")]
+    Ok(block) -> {
       let line = string.split(source, "\n") |> list.drop(block.line - 1)
       let line = list.first(line) |> result.unwrap("")
       let start = positions.from_column(line, block.line, block.column)

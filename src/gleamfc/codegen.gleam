@@ -871,7 +871,7 @@ const mathml_namespace = "http://www.w3.org/1998/Math/MathML"
 
 /// Elements that only SVG has. A component can have one of them as its root,
 /// for example an icon that is a `<path>`.
-const svg_elements = [
+pub const svg_elements = [
   "animate", "animateMotion", "animateTransform", "circle", "clipPath", "defs",
   "desc", "ellipse", "feBlend", "feColorMatrix", "feComponentTransfer",
   "feComposite", "feConvolveMatrix", "feDiffuseLighting", "feDisplacementMap",
@@ -1039,7 +1039,7 @@ fn if_chain(
 }
 
 /// The Boolean attributes of HTML. Lustre has a function for each of them.
-const boolean_attributes = [
+pub const boolean_attributes = [
   "autofocus", "autoplay", "checked", "controls", "disabled", "formnovalidate",
   "hidden", "inert", "ismap", "itemscope", "loop", "multiple", "muted",
   "novalidate", "open", "playsinline", "readonly", "required", "selected",
@@ -1048,7 +1048,7 @@ const boolean_attributes = [
 /// The ARIA attributes that are true or false. Lustre has a function for each
 /// of them, with a `Bool`. ARIA attributes tell assistive technology, for
 /// example a screen reader, about an element.
-const boolean_aria = [
+pub const boolean_aria = [
   "aria-atomic", "aria-busy", "aria-disabled", "aria-expanded", "aria-hidden",
   "aria-modal", "aria-multiline", "aria-multiselectable", "aria-readonly",
   "aria-required", "aria-selected",
@@ -1056,7 +1056,7 @@ const boolean_aria = [
 
 /// The ARIA attributes that are true or false and have other values too, for
 /// example `mixed`. The functions of Lustre take a `String`.
-const mixed_aria = ["aria-checked", "aria-invalid", "aria-pressed"]
+pub const mixed_aria = ["aria-checked", "aria-invalid", "aria-pressed"]
 
 fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
   let #(is_boolean, is_mixed) = case attribute {

@@ -62,6 +62,34 @@ fn without_comments(source: String) -> String {
   }
 }
 
+/// Reads only the script or the style block. This also works if the markup has
+/// an error.
+pub fn only_block(source: String, name: String) -> Result(Block, Nil) {
+  only_block_loop(cursor.new(source, 1, 1), name)
+}
+
+fn only_block_loop(cur: Cursor, name: String) -> Result(Block, Nil) {
+  let #(_, cur) = cursor.take_while(cur, fn(char) { char != "<" })
+  use <- bool.guard(cursor.is_end(cur), Error(Nil))
+  let is_block = template.is_block_start(cur)
+  use <- bool.lazy_guard(cursor.starts_with(cur, "<!--"), fn() {
+    use #(_, rest) <- result.try(cursor.take_until(cur, "-->"))
+    only_block_loop(rest, name)
+  })
+  use <- bool.lazy_guard(!is_block, fn() {
+    only_block_loop(cursor.advance(cur), name)
+  })
+  let #(found, after_name) =
+    cursor.take_while(cursor.advance(cur), is_name_char)
+  use #(block, rest) <- result.try(
+    block(found, cur, after_name) |> result.replace_error(Nil),
+  )
+  case found == name && list.key_find(block.attributes, "src") == Error(Nil) {
+    True -> Ok(block)
+    False -> only_block_loop(rest, name)
+  }
+}
+
 /// Reads only the `args` attribute of the script block. This is much faster
 /// than `parse`, and it also works if the markup has an error.
 pub fn arguments(source: String) -> Result(String, Nil) {

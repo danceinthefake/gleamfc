@@ -442,7 +442,7 @@ fn collapse(chars: List(String), in_space: Bool, out: List(String)) -> String {
 
 // ELEMENTS --------------------------------------------------------------------
 
-const void_elements = [
+pub const void_elements = [
   "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
   "source", "track", "wbr",
 ]
@@ -709,7 +709,7 @@ fn check_tag(start: Cursor, tag: String) -> Result(Nil, Diagnostic) {
 
 /// The HTML elements that have the form of a Gleam name. A `{#view}` can have
 /// the same name, for example `label`.
-const html_names = [
+pub const html_names = [
   "a", "abbr", "address", "area", "article", "aside", "audio", "b", "base",
   "bdi", "bdo", "blockquote", "body", "br", "button", "canvas", "caption",
   "cite", "code", "col", "colgroup", "data", "datalist", "dd", "del", "details",
@@ -723,7 +723,10 @@ const html_names = [
   "span", "strong", "style", "sub", "summary", "sup", "svg", "table", "tbody",
   "td", "template", "textarea", "tfoot", "th", "thead", "time", "title", "tr",
   "track", "u", "ul", "var", "video", "wbr",
-  // SVG and MathML.
+]
+
+/// The elements of SVG and MathML that have the form of a Gleam name.
+const foreign_names = [
   "animate", "circle", "defs", "desc", "ellipse", "filter", "g", "image", "line",
   "marker", "mask", "metadata", "mpath", "path", "pattern", "polygon",
   "polyline", "rect", "set", "stop", "switch", "symbol", "text", "tspan", "use",
@@ -738,7 +741,9 @@ fn check_dot(
   tag: String,
   context: Context,
 ) -> Result(Nil, Diagnostic) {
-  case list.contains(context.views, tag) && !list.contains(html_names, tag) {
+  let is_element =
+    list.contains(html_names, tag) || list.contains(foreign_names, tag)
+  case list.contains(context.views, tag) && !is_element {
     True ->
       Error(cursor.error(
         start,
@@ -879,7 +884,7 @@ fn no_handler(cur: Cursor) -> Diagnostic {
 
 /// The usual events of a browser. An attribute such as `onclick={...}` has a
 /// Gleam expression where HTML needs JavaScript code.
-const dom_events = [
+pub const dom_events = [
   "blur", "change", "click", "close", "contextmenu", "dblclick", "drag",
   "dragend", "dragenter", "dragleave", "dragover", "dragstart", "drop", "error",
   "focus", "focusin", "focusout", "input", "invalid", "keydown", "keypress",
@@ -966,7 +971,14 @@ fn event_attribute(
 
 /// The events that always give a value to the handler. For all other events,
 /// the handler is a message.
-const value_events = ["input", "change", "check", "keydown", "keyup", "keypress"]
+pub const value_events = [
+  "input",
+  "change",
+  "check",
+  "keydown",
+  "keyup",
+  "keypress",
+]
 
 /// Finds a handler that cannot be correct for its event.
 fn handler_problem(

@@ -38,7 +38,7 @@ fn server() -> language_server.State {
       False -> Ok(string.trim(string.replace(code, "  ", " ")) <> "\n")
     }
   }
-  language_server.new(read:, format:)
+  language_server.new(read:, files: fn(_) { [] }, format:)
 }
 
 fn open(text: String) -> #(language_server.State, List(Action)) {

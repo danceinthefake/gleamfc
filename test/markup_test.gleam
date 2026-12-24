@@ -1,0 +1,157 @@
+//// Tests for the completion in the markup. The `|` in a text is the cursor.
+
+import gleam/list
+import gleam/result
+import gleam/string
+import gleamfc/language_server/json_value.{type JsonValue, Array}
+import gleamfc/language_server/markup
+import gleamfc/language_server/place.{
+  Attribute, Block, Class, ClosingTag, Code, OpenBlock, OpenTag, Other, Slot,
+  Tag,
+}
+import gleamfc/language_server/positions.{Position}
+
+pub fn the_place_of_the_cursor_test() {
+  use #(text, expected) <- list.each([
+    #("<p>a", Other),
+    #("<bu", Tag("bu", [])),
+    #("<p>a < b <", Tag("", [OpenTag("p")])),
+    #("<br><img src=\"a\" /><p></p><i>a</", ClosingTag("", [OpenTag("i")])),
+    #("<ul>{#each a as b}<li", Tag("li", [OpenBlock("each"), OpenTag("ul")])),
+    #("<p a=\"1\" on:x={b} c", Attribute("p", "c", ["on:x", "a"])),
+    #("<p {..a} b='>' ", Attribute("p", "", ["b"])),
+    #("<p class=\"a {b} cd", Class("cd")),
+    #("<p id=\"a", Other),
+    #("<p id=\"a {b", Code),
+    #("<p on:x={a(\"}\", ", Code),
+    #("{#if a}b{/if}{:", Block("{:", [])),
+    #("{#if a}b{:e", Block("{:e", [OpenBlock("if")])),
+    #("{#if a > ", Code),
+    #("{a <> \"<b", Code),
+    #("{// it's {\na}<b", Tag("b", [])),
+    #("<!-- <p {a", Other),
+    #("<a.view>{#slot ti", Slot("ti", "a.view")),
+    #("<a.view>{#slot row as x", Code),
+    #("<script>\nlet a = \"<b", Code),
+    #("<script args=\"a: In", Code),
+    #("<script ar", Attribute("<script", "ar", [])),
+    #("<div><script>a", Other),
+    #("<style>\n.a { c", Other),
+    #("<script>\n</script>\n<p ", Attribute("p", "", [])),
+  ])
+  assert #(text, place.at_end(text)) == #(text, expected)
+}
+
+const button =
+  "<script args='label: String, kind: String = \"a\", icon: Element(msg), children: List(Element(msg))'></script>"
+
+fn project(has_snippets: Bool) -> markup.Project {
+  let source_of = fn(module) {
+    case module {
+      "ui/button" -> Ok(button)
+      "ui/clock" ->
+        Ok(
+          "<script component=\"a-clock\" args=\"model: Model\">
+component.on_attribute_change(\"minutes\", a)
+event.emit(\"finished\", b)
+</script>",
+        )
+      "ui/plain" -> Ok("<p>a</p>")
+      "ui/kit" -> Ok("{#view pill(text: String)}{text}{/view}")
+      _ -> Error(Nil)
+    }
+  }
+  let modules = fn() { ["ui/button", "ui/clock", "ui/plain", "ui/kit"] }
+  markup.Project(source_of:, modules:, has_snippets:)
+}
+
+/// The list at the cursor in a text.
+fn complete(text: String, has_snippets: Bool) -> List(JsonValue) {
+  let assert Ok(#(before, after)) = string.split_once(text, "|")
+  let lines = string.split(before, "\n")
+  let last = list.last(lines) |> result.unwrap("")
+  let at = Position(list.length(lines) - 1, positions.utf16_length(last))
+  let assert Ok(answer) =
+    markup.complete(before <> after, at, project(has_snippets))
+  let assert Ok(Array(items)) = json_value.get(answer, ["items"])
+  items
+}
+
+fn labels(text: String) -> List(String) {
+  use item <- list.filter_map(complete(text, True))
+  json_value.get_string(item, ["label"])
+}
+
+/// The text after a person selects an item.
+fn select(text: String, label: String, has_snippets: Bool) -> String {
+  let assert Ok(item) =
+    complete(text, has_snippets)
+    |> list.find(fn(item) {
+      json_value.get_string(item, ["label"]) == Ok(label)
+    })
+  let assert Ok(edit) = json_value.get(item, ["textEdit"])
+  let assert Ok(Array(edits)) = json_value.get(item, ["additionalTextEdits"])
+  use source, edit <- list.fold([edit, ..edits], string.replace(text, "|", ""))
+  let assert Ok(range) = json_value.get(edit, ["range"])
+  let assert Ok(range) = positions.range_from_json(range)
+  let assert Ok(new_text) = json_value.get_string(edit, ["newText"])
+  let #(before, _) = positions.split_at(source, range.start)
+  let #(_, after) = positions.split_at(source, range.end)
+  before <> new_text <> after
+}
+
+pub fn a_component_call_has_only_its_arguments_test() {
+  let script = "<script>\nimport ui/button\nimport ui/clock\n</script>\n"
+  assert labels(script <> "<button.view | />") == ["label", "kind", "icon"]
+  assert labels(script <> "<button.view kind=\"b\" l| icon={a} />") == ["label"]
+  assert labels(script <> "<button.view>{#slot |}") == ["icon"]
+  assert labels("<.a |>{#view a(b: Int)}{/view}") == ["b"]
+  assert labels(script <> "<clock.element |") |> list.take(2)
+    == ["minutes", "on:finished"]
+}
+
+pub fn a_tag_can_add_its_import_test() {
+  let script = "<script args=\"a: Int\">\nimport ui/clock\n</script>\n"
+  assert select(script <> "é😀 <butt| b", "button.view", True)
+    == "<script args=\"a: Int\">\nimport ui/button\nimport ui/clock\n</script>\né😀 <button.view b"
+  let all = labels(script <> "<|")
+  assert list.contains(all, "clock.element")
+  assert list.contains(all, "plain.view")
+  assert list.contains(all, "kit.pill")
+  assert !list.contains(all, "kit.view")
+  assert list.contains(all, "section")
+  assert labels("<svg><cir|") |> list.contains("circle")
+}
+
+pub fn the_blocks_fit_the_open_block_test() {
+  assert labels("{#|") == ["{#if}", "{#each}", "{#case}", "{#key}", "{#view}"]
+  assert labels("<a.view>{#|") |> list.last == Ok("{#slot}")
+  assert labels("{#if a}{:|") == ["{:else}", "{:else if}"]
+  assert labels("{#each a as b}<p>{:|") == ["{:else}"]
+  assert labels("{#case a}{:|") == ["{:is}"]
+  assert labels("{#key a}{#if b}{/if}{/|") == ["{/key}"]
+  assert labels("a{:|") == []
+  // Some editors add the closing brace.
+  assert select("{#i|}", "{#if}", True) == "{#if $1}{/if}"
+  assert select("<p>a</|>", "p", True) == "<p>a</p>"
+}
+
+pub fn an_editor_with_no_snippets_gets_the_text_to_the_cursor_test() {
+  assert select("<p on:cl|", "on:click", True) == "<p on:click={$1}"
+  assert select("<p on:cl|", "on:click", False) == "<p on:click={"
+  assert select("<p hid|", "hidden", False) == "<p hidden"
+}
+
+pub fn the_modifiers_that_an_event_has_are_not_in_the_list_test() {
+  let labels = labels("<p on:click.stop_propagation.|")
+  assert list.length(labels) == 4
+  assert list.first(labels) == Ok("on:click.stop_propagation.prevent_default")
+}
+
+pub fn the_classes_come_from_the_selectors_of_the_style_test() {
+  let style =
+    "<style>\n.a, p.b:hover { margin: .5em; background: url(x.png); .c { d: e } }\n@media (a: 1.5em) { .f { g: h } }\n/* .no { } */\n</style>"
+  assert labels("<p class=\"x |\"></p>" <> style) == ["a", "b", "c", "f"]
+  assert labels("<p class:|></p>" <> style)
+    == ["class:a", "class:b", "class:c", "class:f"]
+}
