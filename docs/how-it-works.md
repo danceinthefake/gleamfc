@@ -182,7 +182,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 240 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 242 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, files with errors do not crash the compiler, and the language server gives correct places during random edits. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |
 | `cd quickstart && node tutorial.mjs` | Each step of the [tutorial](tutorial.md) works, and the messages are the same as in the text. |

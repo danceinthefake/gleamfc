@@ -710,12 +710,26 @@ fn follow_server(
       }
       case is_stopped, text {
         True, _ -> {
-          let message = dev.stop_message(new)
-          case dev.is_known_stop(new) {
+          // The user can have seen the text with the reason.
+          let all =
+            read_from(log, 0)
+            |> result.map(fn(read) { read.0 })
+            |> result.unwrap(new)
+          case dev.is_known_stop(all) {
             True -> Nil
             False -> print_error(option.unwrap(text, new))
           }
-          Error(message)
+          Error(dev.stop_message(all))
+        }
+        // The server stops soon, and then there is a short message.
+        False, Some(text) if text != "" -> {
+          case dev.is_known_stop(text) {
+            True -> follow_server(root, log, shown, True)
+            False -> {
+              print(text)
+              follow_server(root, log, shown + size, True)
+            }
+          }
         }
         False, Some(text) -> {
           print(text)

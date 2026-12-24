@@ -2195,3 +2195,18 @@ pub fn similar_names_test() {
   assert !similar("row", "raw")
   assert !similar("primary", "secondary")
 }
+
+pub fn a_file_with_only_styles_has_a_definition_test() {
+  let module = fn(source) {
+    let assert Ok(output) =
+      compiler.compile(source:, path: "a", module_name: "a")
+    output.module
+  }
+  let constant = "@internal\npub const has_only_styles = True"
+  assert string.contains(module("<style global>p { x: y; }</style>"), constant)
+  assert !string.contains(module("<p /><style>p { x: y; }</style>"), constant)
+  assert !string.contains(
+    module("<script>\npub const a = 1\n</script>"),
+    constant,
+  )
+}

@@ -145,6 +145,13 @@ pub fn module(
     None -> view_code
     Some(stateful) -> view_code <> "\n\n" <> stateful_code(stateful, aliases)
   }
+  // Gleam gives a warning for a module with no public definitions, and tells
+  // the user to remove it. The styles of the file then go away too.
+  let view_code = case view_code, string.trim(script) {
+    "", "" ->
+      "/// This file has only styles. They are in the CSS file.\n@internal\npub const has_only_styles = True"
+    _, _ -> view_code
+  }
   let new_imports =
     used_modules
     |> list.filter(fn(pair) {

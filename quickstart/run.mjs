@@ -1,6 +1,8 @@
 // Follows the Quick start of the README in an empty folder. See README.md.
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { cpus } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright";
 import { check, failures, follow, until } from "./tools.mjs";
@@ -45,8 +47,13 @@ try {
   const missed = [];
   // The server compares files by their size and their time in seconds. Thus,
   // the text and the styles of each change have a different size. Some
-  // changes come during the build of the change before.
+  // changes come during the build of the change before. On a busy computer,
+  // the server can see the files of one build in a different order.
+  const load = [];
   for (let i = 0; i < 20; i++) {
+    if (i === 8) {
+      for (let n = 1; n < cpus().length; n++) load.push(spawn(process.execPath, ["-e", "setTimeout(() => process.exit(), 60000); (function run() { for (let i = 0; i < 1e8; i++); setImmediate(run); })()"]));
+    }
     const title = `Change${"!".repeat(i)}`;
     await wait(50 + ((i * 137) % 400));
     writeFileSync(component, source.replace("Hello from gleamfc", title).replace("radius: 8px", `radius: ${i}px; --size: ${"a".repeat(i + 1)}`));
@@ -61,6 +68,7 @@ try {
       .then(() => true, () => false);
     if (!isShown) missed.push(i);
   }
+  load.forEach((busy) => busy.kill());
   check("the browser shows each of 20 fast changes", missed.length === 0, `Missed: ${missed}\n${dev.output}`);
 
   for (const [name, change, place] of [
@@ -74,7 +82,7 @@ try {
     check(`the terminal shows the place of an error of ${name}`, await until(() => place.test(dev.output.slice(start)), 3), dev.output.slice(start));
     writeFileSync(component, source);
     await page.getByText("app.gleamfc:").waitFor({ state: "detached", timeout: 6000 }).catch(() => {});
-    check("the page works after the correction", await page.getByRole("heading", { name: "Hello from gleamfc" }).isVisible());
+    check("the page works after the correction", await page.getByRole("heading", { name: "Hello from gleamfc" }).waitFor({ timeout: 6000 }).then(() => true, () => false));
   }
 } finally {
   await browser.close();

@@ -59,10 +59,13 @@ event.emit(\"finished\", b)
         )
       "ui/plain" -> Ok("<p>a</p>")
       "ui/kit" -> Ok("{#view pill(text: String)}{text}{/view}")
+      "ui/theme" -> Ok("<!-- Colors -->\n<style global>p { x: y; }</style>\n")
       _ -> Error(Nil)
     }
   }
-  let modules = fn() { ["ui/button", "ui/clock", "ui/plain", "ui/kit"] }
+  let modules = fn() {
+    ["ui/button", "ui/clock", "ui/plain", "ui/kit", "ui/theme"]
+  }
   components.Project(source_of:, modules:, has_snippets:)
 }
 
@@ -155,4 +158,9 @@ pub fn the_classes_come_from_the_selectors_of_the_style_test() {
   assert labels("<p class=\"x |\"></p>" <> style) == ["a", "b", "c", "f"]
   assert labels("<p class:|></p>" <> style)
     == ["class:a", "class:b", "class:c", "class:f"]
+}
+
+pub fn a_file_with_only_styles_has_no_component_test() {
+  assert labels("<|") |> list.contains("plain.view")
+  assert !{ labels("<|") |> list.contains("theme.view") }
 }

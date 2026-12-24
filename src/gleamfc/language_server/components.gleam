@@ -7,6 +7,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import gleamfc/codegen
+import gleamfc/language_server/outline
 import gleamfc/sfc
 
 /// What the server knows about the project of a component file.
@@ -47,7 +48,14 @@ pub fn views(source: String) -> List(View) {
   let small = small_views(source)
   case main, small {
     // A file with only markup has a view with no arguments.
-    [], [] -> [View("view", "", documentation)]
+    [], [] -> {
+      let has_markup =
+        list.any(outline.symbols(source), fn(symbol) { symbol.name == "view" })
+      case has_markup {
+        True -> [View("view", "", documentation)]
+        False -> []
+      }
+    }
     _, _ -> list.append(main, small)
   }
 }

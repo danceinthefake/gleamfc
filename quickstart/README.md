@@ -5,7 +5,7 @@ The examples all start from a project that works. This program starts from an em
 It makes sure that:
 
 - `init` makes a project that runs, and a second `init` changes nothing.
-- `dev` shows each of many fast changes in the browser, with the new code and the new styles.
+- `dev` shows each of many fast changes in the browser, with the new code and the new styles. For a part of the changes, the computer is busy.
 - An error shows its place in the `.gleamfc` file, in the browser and in the terminal.
 - A used port gives a short message.
 - The server stops when `dev` stops, also if `dev` stops suddenly.

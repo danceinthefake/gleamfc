@@ -58,6 +58,13 @@ if [ $status -ne 0 ]; then
   exit $status
 fi
 written=$(printf '%s\\n' \"$output\" | grep '^  Compiled ')
+# The server uses only the last change that it sees. If it sees the styles last,
+# the browser does not load the new code. Thus, put a module in its place again.
+# The server does not see a change of only the time of a file.
+module=$(printf '%s\\n' \"$written\" | sed -n 's/^  Compiled .*\\.gleamfc -> //p' | tail -n 1)
+if [ -n \"$module\" ] && printf '%s\\n' \"$written\" | grep -q '^  Compiled styles'; then
+  cp \"$module\" \"$here/../module.tmp\" && mv \"$here/../module.tmp\" \"$module\"
+fi
 warnings=$(printf '%s\\n' \"$output\" | grep -v '^ *Compil')
 if [ -n \"$written\" ] || [ \"$warnings\" != \"$(cat \"$last\" 2> /dev/null)\" ]; then
   printf '%s\\n' \"$output\" >> \"$here/../server.log\"
