@@ -6,6 +6,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import gleamfc/css
 import gleamfc/language_server/place.{Attribute, Class, ClassCode}
 import gleamfc/language_server/positions.{type Position, type Range, Range}
 import gleamfc/language_server/style
@@ -16,8 +17,8 @@ import gleamfc/text
 pub fn at(source: String, at: Position) -> Result(#(String, Range), Nil) {
   let source = string.replace(source, "\r\n", "\n")
   let #(before, after) = positions.split_at(source, at)
-  let start = string.reverse(before) |> style.class_at_start |> string.reverse
-  let class = start <> style.class_at_start(after)
+  let start = string.reverse(before) |> css.class_at_start |> string.reverse
+  let class = start <> css.class_at_start(after)
   use <- bool.guard(class == "", Error(Nil))
   let before = string.drop_end(before, string.length(start))
   let after =

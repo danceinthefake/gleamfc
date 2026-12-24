@@ -446,6 +446,46 @@ fn skip_group_loop(chars: List(String), depth: Int) -> List(String) {
   }
 }
 
+/// Each selector with the body of its rule, also for a rule in a rule.
+pub fn rules(chars: List(String)) -> List(#(String, String)) {
+  case chars {
+    [] -> []
+    _ -> {
+      let #(prelude, stop, rest) = read_prelude(chars, 0, [])
+      case stop {
+        "{" -> {
+          let #(body, rest) = read_block(rest, 0, [])
+          let selector = string.trim(prelude)
+          [#(selector, body), ..rules(string.to_graphemes(body))]
+          |> list.append(rules(rest))
+        }
+        _ -> rules(rest)
+      }
+    }
+  }
+}
+
+/// The classes in a selector.
+pub fn classes(selector: String) -> List(String) {
+  case string.starts_with(selector, "@") {
+    True -> []
+    False ->
+      string.split(selector, ".")
+      |> list.drop(1)
+      |> list.map(class_at_start)
+      |> list.filter(fn(name) { name != "" })
+  }
+}
+
+/// The characters of a class name at the start of a text.
+pub fn class_at_start(text: String) -> String {
+  string.to_graphemes(text) |> list.take_while(is_class_char) |> string.concat
+}
+
+fn is_class_char(char: String) -> Bool {
+  !string.contains(" \t\n.:#<>+~,[](){}=;*&\"'", char)
+}
+
 /// The words of a text, for example the names in a `class` attribute.
 pub fn words(text: String) -> List(String) {
   normalize_space(text) |> string.split(" ") |> list.filter(fn(w) { w != "" })

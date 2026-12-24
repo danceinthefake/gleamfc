@@ -185,8 +185,11 @@ export async function edit(name, steps) {
     const file = pick(files);
     return [file, pick(methods.filter((method) => method !== "rename")), below(original[file].length)];
   });
+  // A question can have random parts, so start each time from the same state.
+  const start = save();
   const answerAll = async () => {
     const [kept, all] = [save(), []];
+    restore(start);
     for (const question of questions) all.push(sorted(await ask(...question)));
     restore(kept);
     return all;

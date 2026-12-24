@@ -11,16 +11,16 @@ import gleamfc/sfc
 
 /// The class names in the style.
 pub fn classes(source: String) -> List(String) {
-  rules(content(source))
-  |> list.flat_map(fn(rule) { names(rule.0) })
+  css.rules(content(source))
+  |> list.flat_map(fn(rule) { css.classes(rule.0) })
   |> list.unique
   |> list.sort(string.compare)
 }
 
 /// The rules that have a class in their selector.
 pub fn rules_of(source: String, class: String) -> List(String) {
-  rules(content(source))
-  |> list.filter(fn(rule) { list.contains(names(rule.0), class) })
+  css.rules(content(source))
+  |> list.filter(fn(rule) { list.contains(css.classes(rule.0), class) })
   |> list.map(fn(rule) { rule.0 <> " {" <> dedent(rule.1) <> "}" })
 }
 
@@ -77,7 +77,7 @@ fn places_loop(
   case parts {
     [part, next, ..rest] -> {
       let start = positions.after(at, part <> ".")
-      let found = case class_at_start(next) == class {
+      let found = case css.class_at_start(next) == class {
         True -> [Range(start, positions.after(start, class)), ..found]
         False -> found
       }
@@ -101,46 +101,6 @@ fn content(source: String) -> List(String) {
   |> result.map(fn(block) { css.blank_comments(block.content) })
   |> result.unwrap("")
   |> string.to_graphemes
-}
-
-/// Each selector with the body of its rule, also for a rule in a rule.
-fn rules(chars: List(String)) -> List(#(String, String)) {
-  case chars {
-    [] -> []
-    _ -> {
-      let #(prelude, stop, rest) = css.read_prelude(chars, 0, [])
-      case stop {
-        "{" -> {
-          let #(body, rest) = css.read_block(rest, 0, [])
-          let selector = string.trim(prelude)
-          [#(selector, body), ..rules(string.to_graphemes(body))]
-          |> list.append(rules(rest))
-        }
-        _ -> rules(rest)
-      }
-    }
-  }
-}
-
-/// The classes in a selector.
-fn names(selector: String) -> List(String) {
-  case string.starts_with(selector, "@") {
-    True -> []
-    False ->
-      string.split(selector, ".")
-      |> list.drop(1)
-      |> list.map(class_at_start)
-      |> list.filter(fn(name) { name != "" })
-  }
-}
-
-/// The characters of a class name at the start of a text.
-pub fn class_at_start(text: String) -> String {
-  string.to_graphemes(text) |> list.take_while(is_class_char) |> string.concat
-}
-
-fn is_class_char(char: String) -> Bool {
-  !string.contains(" \t\n.:#<>+~,[](){}=;*&\"'", char)
 }
 
 /// Removes the white space that all lines of a rule body have.

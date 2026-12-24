@@ -19,6 +19,7 @@ internal_modules = [
   "gleamfc/formatter",
   "gleamfc/language_server",
   "gleamfc/language_server/*",
+  "gleamfc/misspelled",
   "gleamfc/nesting",
   "gleamfc/project",
   "gleamfc/sfc",

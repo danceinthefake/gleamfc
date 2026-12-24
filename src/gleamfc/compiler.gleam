@@ -10,6 +10,7 @@ import gleam/string
 import gleamfc/codegen
 import gleamfc/css
 import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
+import gleamfc/misspelled
 import gleamfc/sfc.{type Block}
 import gleamfc/template.{type Node}
 import gleamfc/text
@@ -101,6 +102,7 @@ pub fn compile_in_project(
   let warnings = case style, scope_class {
     Some(block), Some(_) ->
       unused.styles(block.content, block.line, block.column, component.markup)
+      |> list.append(misspelled.classes(source, block.content, component.markup))
     _, _ -> []
   }
   Ok(Output(module:, css: style_css, views:, script: script_position, warnings:))

@@ -1,5 +1,6 @@
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import gleamfc/codegen
 import gleamfc/compiler
@@ -7,6 +8,7 @@ import gleamfc/css
 import gleamfc/diagnostic.{Diagnostic}
 import gleamfc/formatter
 import gleamfc/hydration
+import gleamfc/misspelled
 import gleamfc/sfc
 import gleamfc/sourcemap
 import gleamfc/template.{
@@ -2132,4 +2134,64 @@ pub fn the_formatter_changes_each_part_of_a_file_test() {
 pub fn the_formatter_keeps_arguments_with_a_comment_test() {
   let source = "{#view a(\n  x: Int, // The width.\n  y: Int,\n)}<b />{/view}"
   assert formatted(source) == source
+}
+
+// MISSPELLED CLASSES ----------------------------------------------------------
+
+/// The warnings about classes with no rule, with their positions.
+fn misspelled_classes(source: String) -> List(#(String, Int, Int)) {
+  let assert Ok(output) = compiler.compile(source:, path: "a", module_name: "a")
+  use warning <- list.filter_map(output.warnings)
+  use #(_, rest) <- result.map(string.split_once(warning.message, "the class "))
+  #(rest, warning.line, warning.column)
+}
+
+pub fn a_misspelled_class_has_a_warning_test() {
+  let style =
+    "<style>.card { &.active { x: y; } } i.box-title { x: y; }</style>"
+  let message = "crad. Did you mean card?"
+  assert misspelled_classes(
+      "<!-- class=\"crad\" -->\n<p class=\"card a\n  crad\" class:actve={x}><i class='crad {b}' />{crad}</p>\n"
+      <> style,
+    )
+    == [
+      #(message, 3, 3),
+      #(message, 3, 35),
+      #("actve. Did you mean active?", 3, 15),
+    ]
+  assert misspelled_classes("<i class=\"box-tilte\" />" <> style)
+    == [#("box-tilte. Did you mean box-title?", 1, 11)]
+}
+
+pub fn a_different_class_has_no_warning_test() {
+  let none = fn(markup) {
+    let style =
+      "<style>.card { x: y; } :global(.block) { x: y; } @media print { .text-sm { x: y; } }</style>"
+    assert misspelled_classes(markup <> style) == []
+  }
+  none("<p class=\"flex p-4 cards block text-md clock\" />")
+  none("<p class=\"car{a} {b}ard {a}crad{b}\" />")
+  none("<p class={crad} title=\"crad\" />")
+  none("<x.view class=\"crad\" />")
+  assert misspelled_classes("<p class=\"crad\" />") == []
+}
+
+pub fn similar_names_test() {
+  let similar = fn(a, b) {
+    let result = misspelled.is_similar(a, b)
+    assert result == misspelled.is_similar(b, a)
+    result
+  }
+  assert similar("crad", "card")
+  assert similar("buton", "button")
+  assert similar("buttom", "button")
+  assert similar("card-title", "cardtitle")
+  assert similar("Card", "card")
+  assert !similar("card", "card")
+  assert !similar("item", "items")
+  assert !similar("block", "clock")
+  assert !similar("gap-x-2", "gap-y-2")
+  assert !similar("level-1", "level-2")
+  assert !similar("row", "raw")
+  assert !similar("primary", "secondary")
 }

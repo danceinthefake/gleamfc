@@ -53,6 +53,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8x. Rename of a class | A rename changes a class in the markup and in the style of a component file. See [Rename a class](editors.md#editors-rename-class). | Done |
 | 8y. A search with random edits | The program in `fuzz/` also edits the files of an example at random and asks the language server for everything. The problems that it found are fixed. See [Limits](editors.md#editors-limits). | Done |
 | 8z. Import of one name | A code action imports a missing type or constructor from the project or from a dependency. See [Correct code with an action](editors.md#editors-actions). | Done |
+| 8aa. Misspelled classes | The compiler shows a warning for a class that is one typing error away from a class of the style. See [Style block](spec.md#spec-style). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |
