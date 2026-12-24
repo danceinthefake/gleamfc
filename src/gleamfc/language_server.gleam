@@ -24,6 +24,7 @@ import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/formatter
 import gleamfc/language_server/actions
 import gleamfc/language_server/components
+import gleamfc/language_server/definition
 import gleamfc/language_server/hover
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Null, Object, String,
@@ -234,7 +235,11 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
         Ok(_), _ if method == "textDocument/completion" ->
           complete(state, message, id, file)
         Ok(_), _ if method == "textDocument/hover" ->
-          show(state, message, id, file)
+          show(state, message, id, method, file, hover.hover)
+        Ok(_), _ if method == "textDocument/definition" ->
+          show(state, message, id, method, file, fn(source, at, _) {
+            definition.definition(source, at, file)
+          })
         Ok(_), _ -> ask(state, message, id, method, file)
         _, Ok(_) -> start_search(state, message, id, file)
         _, _ if method == code_action -> ask_actions(state, message, id, file)
@@ -544,17 +549,19 @@ fn complete(
   }
 }
 
-/// Gives the text for the name at the cursor. In Gleam code, the text comes
-/// from `gleam lsp`.
+/// Answers a request about the name at the cursor. If `find` has no answer, the
+/// answer comes from `gleam lsp`.
 fn show(
   state: State,
   message: JsonValue,
   id: JsonValue,
+  method: String,
   file: String,
+  find: fn(String, Position, components.Project) -> Result(JsonValue, Nil),
 ) -> #(State, List(Action)) {
-  case in_markup(state, message, file, hover.hover) {
-    Ok(text) -> #(state, [ToEditor(answer(id, text))])
-    Error(Nil) -> ask(state, message, id, "textDocument/hover", file)
+  case in_markup(state, message, file, find) {
+    Ok(value) -> #(state, [ToEditor(answer(id, value))])
+    Error(Nil) -> ask(state, message, id, method, file)
   }
 }
 

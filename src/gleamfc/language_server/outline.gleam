@@ -434,16 +434,16 @@ fn moved(symbol: Symbol, start: Position) -> Symbol {
 fn rules(chars: List(String), at: Position) -> List(Symbol) {
   use <- bool.guard(chars == [], [])
   let #(prelude, stop, rest) = css.read_prelude(chars, 0, [])
-  let body_start = place_after(at, prelude <> stop)
+  let body_start = positions.after(at, prelude <> stop)
   use <- bool.lazy_guard(stop != "{", fn() { rules(rest, body_start) })
   let #(body, rest) = css.read_block(rest, 0, [])
-  let body_end = place_after(body_start, body)
+  let body_end = positions.after(body_start, body)
   let end = Position(..body_end, character: body_end.character + 1)
   let selector = string.trim(prelude)
   let spaces =
     string.length(prelude) - string.length(string.trim_start(prelude))
-  let start = place_after(at, string.slice(prelude, 0, spaces))
-  let name_range = Range(start, place_after(start, selector))
+  let start = positions.after(at, string.slice(prelude, 0, spaces))
+  let name_range = Range(start, positions.after(start, selector))
   let children = rules(string.to_graphemes(body), body_start)
   let kind = case string.starts_with(selector, "@") {
     True -> Group
@@ -464,14 +464,5 @@ fn rules(chars: List(String), at: Position) -> List(Symbol) {
       ),
       ..others
     ]
-  }
-}
-
-/// The place after a text that starts at a position.
-fn place_after(at: Position, text: String) -> Position {
-  case string.split(text, "\n") |> list.reverse {
-    [last, _, ..] as lines ->
-      Position(at.line + list.length(lines) - 1, positions.utf16_length(last))
-    _ -> Position(..at, character: at.character + positions.utf16_length(text))
   }
 }

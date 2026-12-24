@@ -4,6 +4,8 @@ import gleam/list
 import gleam/result
 import gleam/string
 import gleamfc/css
+import gleamfc/language_server/outline.{type Symbol, Class, Group}
+import gleamfc/language_server/positions.{type Range, Range}
 import gleamfc/sfc
 
 /// The class names in the style.
@@ -19,6 +21,50 @@ pub fn rules_of(source: String, class: String) -> List(String) {
   rules(content(source))
   |> list.filter(fn(rule) { list.contains(names(rule.0), class) })
   |> list.map(fn(rule) { rule.0 <> " {" <> dedent(rule.1) <> "}" })
+}
+
+/// The places of a class in the selectors of the style, in the order of the
+/// file. Each rule gives one place.
+pub fn places_of(source: String, class: String) -> List(Range) {
+  let source = string.replace(source, "\r\n", "\n")
+  outline.symbols(source)
+  |> list.filter(fn(symbol) { symbol.kind == Group })
+  |> list.flat_map(selectors)
+  |> list.filter_map(fn(range) {
+    let #(before, _) = positions.split_at(source, range.end)
+    let #(_, selector) = positions.split_at(before, range.start)
+    let parts = string.split(css.blank_comments(selector), ".")
+    use before <- result.map(before_class(list.drop(parts, 1), class, parts, 1))
+    let start = positions.after(range.start, before)
+    Range(start, positions.after(start, class))
+  })
+}
+
+/// The places of all selectors in an item of the outline.
+fn selectors(symbol: Symbol) -> List(Range) {
+  let inside = list.flat_map(symbol.children, selectors)
+  case symbol.kind {
+    Class -> [symbol.name_range, ..inside]
+    _ -> inside
+  }
+}
+
+/// The text of a selector before the name of a class. `parts` is the selector
+/// without its dots, and `rest` has the parts from `index`.
+fn before_class(
+  rest: List(String),
+  class: String,
+  parts: List(String),
+  index: Int,
+) -> Result(String, Nil) {
+  use #(part, rest) <- result.try(case rest {
+    [part, ..rest] -> Ok(#(part, rest))
+    [] -> Error(Nil)
+  })
+  case class_at_start(part) == class {
+    True -> Ok(string.join(list.take(parts, index), ".") <> ".")
+    False -> before_class(rest, class, parts, index + 1)
+  }
 }
 
 fn content(source: String) -> List(String) {
@@ -54,13 +100,13 @@ fn names(selector: String) -> List(String) {
     False ->
       string.split(selector, ".")
       |> list.drop(1)
-      |> list.map(fn(text) {
-        string.to_graphemes(text)
-        |> list.take_while(is_class_char)
-        |> string.concat
-      })
+      |> list.map(class_at_start)
       |> list.filter(fn(name) { name != "" })
   }
+}
+
+fn class_at_start(text: String) -> String {
+  string.to_graphemes(text) |> list.take_while(is_class_char) |> string.concat
 }
 
 fn is_class_char(char: String) -> Bool {

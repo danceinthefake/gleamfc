@@ -4,6 +4,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import gleamfc/language_server/components
+import gleamfc/language_server/definition
 import gleamfc/language_server/hover
 import gleamfc/language_server/json_value.{Null}
 import gleamfc/language_server/positions.{Position}
@@ -150,6 +151,39 @@ pub fn gleam_answers_for_its_code_test() {
   // Text and names that nobody knows have no text.
   assert hover("<p>te|xt</p>") == Ok(#("", ""))
   assert hover("<p data-a|b=\"c\">") == Ok(#("", ""))
+}
+
+pub fn the_places_of_a_class_are_in_the_selectors_test() {
+  let source =
+    "<p>é</p>\n<style>\n.ab, /* .a */ p.é:not(.a) .a {\n  &.a { top: .5em; }\n}\n@media print {\n  b,\n  .a { top: 0; }\n}\n</style>"
+  let texts =
+    list.map(style.places_of(source, "a"), fn(range) {
+      let #(before, _) = positions.split_at(source, range.end)
+      let #(_, text) = positions.split_at(before, range.start)
+      #(text, range.start.line, range.start.character)
+    })
+  assert texts == [#("a", 2, 23), #("a", 3, 4), #("a", 7, 3)]
+  assert style.places_of(source, "b") == []
+}
+
+pub fn the_definition_of_a_class_is_in_the_style_test() {
+  let style = "</p>\n<style>.a { top: 0; }</style>"
+  let find = fn(text) {
+    let assert Ok(#(before, after)) = string.split_once(text <> style, "|")
+    let at = Position(0, string.length(before))
+    definition.definition(before <> after, at, "file:///a")
+    |> result.map(fn(answer) {
+      let assert json_value.Array(places) = answer
+      list.length(places)
+    })
+  }
+  assert find("<p class=\"b {c} |a\">") == Ok(1)
+  assert find("<p class:a|={b}>") == Ok(1)
+  assert find("<p class=\"b|\">") == Ok(0)
+  // Gleam gets the request for all other places.
+  assert find("<p class=\"{a|}\">") == Error(Nil)
+  assert find("<p id=\"a|\">") == Error(Nil)
+  assert find("<p>a|") == Error(Nil)
 }
 
 pub fn the_rules_of_a_class_are_also_in_other_rules_test() {

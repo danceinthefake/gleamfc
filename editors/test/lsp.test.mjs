@@ -84,6 +84,13 @@ for (const target of ["javascript", "erlang"]) {
       const int = await client.at("definition", file, source, "int.to_str|ing(step)");
       assert.equal(basename(int.uri), "int.gleam");
 
+      // A class goes to its rules in the style.
+      const rules = await client.at("definition", file, source, "class:nega|tive");
+      assert.equal(rules.length, 1);
+      assert.equal(lineOf(source, rules[0].range), ".count.negative {");
+      assert.equal(textOf(source, rules[0].range), "negative");
+      assert.equal((await client.at("definition", file, source, '"bad|ge warn')).length, 2);
+
       // A small view in the same file, also if a value has its name.
       const views = source.replace(
         "</section>",
@@ -241,6 +248,7 @@ test("Neovim uses the language server", { skip: !has_neovim }, async () => {
   assert.match(result.error.message, /Type mismatch/);
   assert.match(JSON.stringify(result.hover), /Int/);
   assert.equal(result.definition, "panel.gleamfc");
+  assert.equal(result.rule, ".count.negative {");
   assert.ok(result.outline.some((text) => /\bMsg\b/.test(text)), result.outline.join());
   assert.equal(result.formatted, true);
   assert.equal(result.imported, true);

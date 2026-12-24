@@ -79,7 +79,7 @@ The command `gleam run -m gleamfc -- lsp` starts the language server of gleamfc.
 - errors of gleamfc and Gleam while you type, before you save the file
 - the type and the documentation of the name below the cursor, also in the markup, see [Read about a name](#editors-hover)
 - an outline of the file, see [See the outline of a file](#editors-outline)
-- go to definition, also from a tag such as `<panel.view>` to its component file
+- go to definition, also from a tag such as `<panel.view>` to its component file, see [Go to a definition](#editors-definition)
 - a list of all uses of a name
 - rename, in component files and in ordinary `.gleam` files
 - completion in Gleam code and in the markup, with the import that a name needs, see [Complete the markup](#editors-completion)
@@ -182,6 +182,17 @@ The comment of a view is an HTML comment at the start of its file, or directly b
 ```
 
 These texts also show if the file has an error. In Gleam code, the text comes from `gleam lsp`.
+
+<a id="editors-definition"></a>
+### Go to a definition
+
+In Neovim, put the cursor on a name and press `<C-]>`. Press `<C-t>` to go back.
+
+- From a tag, you go to the component file or to the `{#view}`.
+- From a class, you go to its rule in the style of the file. This works in `class="card"` and in `class:active={...}`. If the class has more than one rule, you go to the first one. To see a list of all rules, run `:lua vim.lsp.buf.definition()`.
+- From a name in Gleam code, you go to its definition. The position comes from `gleam lsp`.
+
+If the file has an error, the definition of a class still works.
 
 <a id="editors-outline"></a>
 ### See the outline of a file

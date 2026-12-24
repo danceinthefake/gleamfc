@@ -40,6 +40,11 @@ local function result()
   local hover = ask('textDocument/hover', at('to_string(model.count)', 17))
   local place = ask('textDocument/definition', at('panel.view', 7))
 
+  -- A class goes to its rule, with the default key of Neovim.
+  at('class:negative', 8)
+  vim.cmd.normal({ vim.keycode('<C-]>'), bang = true })
+  local rule = vim.api.nvim_get_current_line()
+
   -- The outline opens in a list, with the default key of Neovim.
   vim.cmd('normal gO')
   wait('outline', function() return #vim.fn.getloclist(0) > 0 end)
@@ -89,6 +94,7 @@ local function result()
     hover = hover and hover.contents,
     definition = place and vim.fs.basename(place.uri),
     outline = outline,
+    rule = rule,
   }
 end
 

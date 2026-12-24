@@ -411,6 +411,15 @@ pub fn split_at(text: String, at: Position) -> #(String, String) {
   )
 }
 
+/// The place after a text that starts at a position.
+pub fn after(at: Position, text: String) -> Position {
+  case string.split(text, "\n") |> list.reverse {
+    [last, _, ..] as lines ->
+      Position(at.line + list.length(lines) - 1, utf16_length(last))
+    _ -> Position(..at, character: at.character + utf16_length(text))
+  }
+}
+
 /// The name at a position of the component file. `_` is not a name.
 pub fn word(positions: Positions, at: Position) -> Result(Range, Nil) {
   let text = line_text(positions.source_lines, at.line + 1)
