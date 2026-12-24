@@ -10,6 +10,7 @@ The generator makes two texts at the same time: the `.gleamfc` file, and the HTM
 | `styles` | The computed style of each element with the original CSS and with the generated CSS. It also makes sure that no element matches a selector that has an "unused" warning. |
 | `positions` | The place of each string in the component file and the place that the source map gives for it. |
 | `broken` | Files with random errors. The compiler must not crash, must stop in 2 seconds, and must give a position in the file. |
+| `editor` | The language server, during random edits of a copy of one example. Each place in an answer must be in its file, and a rename must replace only the name. After the edits, the correct files must have no errors, and the answers must be the same as before. |
 
 ## Run it
 
@@ -24,7 +25,7 @@ The program prints a seed. The same seed always gives the same components.
 | Option | Meaning |
 | --- | --- |
 | `--seed=NUMBER` | Use the components of an earlier run. |
-| `--count=NUMBER` | The number of components for each check. The default is 200. |
+| `--count=NUMBER` | The number of components for each check, or the number of edits in `editor`. The default is 200. |
 | `--only=CHECK` | Run only one check. |
 
 If a check fails, it prints the component file in `build/` and the first difference. Make the file smaller by hand, and then add a unit test for the problem.
@@ -33,13 +34,16 @@ If a check fails, it prints the component file in `build/` and the first differe
 
 | File | Job |
 | --- | --- |
-| `run.mjs` | The command and the four checks. |
+| `run.mjs` | The command and the checks. |
+| `editor.mjs` | Edits the files of an example and asks the language server. |
 | `markup.mjs`, `expressions.mjs`, `styles.mjs` | The generators. |
 | `random.mjs` | Random numbers with a seed. |
 | `project.mjs` | Writes the Gleam project in `build/` and compiles it. |
 | `browser.mjs`, `page.mjs` | Start Chromium, and compare the pages in it. |
 
 ## Limits
+
+In `editor`, the time of each answer can change the result. Thus, run a seed that fails more than one time.
 
 The generator uses no `[class]` selector, because the scope class changes its meaning. It does not use `{@let}` in a `<pre>`, debounce, or throttle.
 

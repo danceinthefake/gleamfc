@@ -224,6 +224,7 @@ The server refuses a rename in these cases, and it changes no file:
 - Generated code needs the name, for example `view`, `init`, or `update`. A call that has markup inside its tag also needs the name `children`.
 - The name comes from Gleam or from a package.
 - A component file that uses the name has an error that gleamfc reports.
+- A module of the project has a syntax error. `gleam lsp` then answers for an earlier text, and its places can be wrong.
 
 Start the rename in a component file. If you start it in a `.gleam` file, the Gleam language server changes the generated module and not the component file.
 
@@ -258,6 +259,7 @@ The actions come from `gleam lsp`, and gleamfc changes their edits to the compon
 
 - An edit has no place in the component file, because it changes only generated code.
 - The new text has an error that gleamfc reports.
+- The script or an expression has a syntax error.
 - The action gives a new name to an argument of a view. Use [Rename a name](#editors-rename) for that, because it also changes the calls.
 
 `gleam lsp` 1.19 has some actions that give wrong code, for example "Pattern match on value" at a function capture. The same occurs in an ordinary `.gleam` file. If an action gives an error, undo it.

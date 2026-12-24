@@ -3,6 +3,7 @@
 //   node run.mjs [--seed=NUMBER] [--count=NUMBER] [--only=CHECK]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { inBrowser } from "./browser.mjs";
+import { edit } from "./editor.mjs";
 import { boxSource } from "./expressions.mjs";
 import { markup } from "./markup.mjs";
 import { build, componentFile, run } from "./project.mjs";
@@ -146,6 +147,14 @@ const checks = {
       if (performance.now() - before > 2000) keep("the compiler needs more than 2 seconds");
     }
     return { problems, summary: `${runs} files with errors` };
+  },
+
+  /** The language server, during random edits of one example. */
+  async editor() {
+    start(seed);
+    const name = pick(["counter", "habits", "timer"]);
+    const { problems, answers } = await edit(name, count);
+    return { problems, summary: `${count} edits in ${name} and ${answers} answers` };
   },
 };
 

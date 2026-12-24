@@ -602,10 +602,8 @@ fn line_text(lines: Dict(Int, String), line: Int) -> String {
 
 /// Makes a protocol position from a line and a column that start at 1.
 pub fn from_column(text: String, line: Int, column: Int) -> Position {
-  let before = string.slice(text, 0, column - 1)
-  // A column after the end of the line stays after the end.
-  let extra = int.max(0, column - 1 - string.length(before))
-  Position(line - 1, utf16_length(before) + extra)
+  // Gleam can answer for an earlier text. Its column can be after the end.
+  Position(line - 1, utf16_length(string.slice(text, 0, column - 1)))
 }
 
 fn to_column(text: String, character: Int) -> Int {

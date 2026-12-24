@@ -227,6 +227,10 @@ pub fn request(search: Search) -> JsonValue {
   search.request
 }
 
+pub fn is_rename(search: Search) -> Bool {
+  search.kind == Rename
+}
+
 fn reply(search: Search, field: String, value: JsonValue) -> JsonValue {
   let id = json_value.get(search.request, ["id"]) |> result.unwrap(Null)
   Object([#("jsonrpc", String("2.0")), #("id", id), #(field, value)])

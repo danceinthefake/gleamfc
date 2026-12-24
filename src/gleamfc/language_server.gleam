@@ -12,6 +12,7 @@
 
 import gleam/bool
 import gleam/dict.{type Dict}
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order
@@ -56,6 +57,9 @@ pub opaque type State {
     /// Each rename and each list of references that is not complete, with the
     /// request that `gleam lsp` must answer next.
     searches: Dict(String, Search),
+    /// The modules with a syntax error of Gleam. For these, `gleam lsp` answers
+    /// with the places of an earlier text.
+    syntax_errors: List(String),
     /// Reads a file on disk.
     read: fn(String) -> Result(String, Nil),
     /// Gives the paths of all files in a directory.
@@ -96,6 +100,7 @@ pub fn new(
     documents: dict.new(),
     pending: dict.new(),
     searches: dict.new(),
+    syntax_errors: [],
     read:,
     files:,
     format:,
@@ -208,6 +213,7 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
     }
     Ok("textDocument/didChange"), _ -> {
       let #(state, stopped) = stop_searches(state)
+      let state = stop_actions(state)
       let #(state, actions) = case
         json_value.get(message, ["params", "contentChanges"])
       {
@@ -416,9 +422,11 @@ fn change(
     True -> list.append(actions, [ToEditor(report(file, document))])
     False -> actions
   }
-  case document.views == previous.views {
-    True -> #(state, actions)
-    False -> change_callers(state, file, actions)
+  // During an error, a caller can compile with arguments that are not complete.
+  let is_correct_again = previous.error != None && document.error == None
+  case is_correct_again || document.views != previous.views {
+    True -> change_callers(state, file, actions)
+    False -> #(state, actions)
   }
 }
 
@@ -429,20 +437,25 @@ fn change_callers(
   file: String,
   actions: List(Action),
 ) -> #(State, List(Action)) {
-  let name =
-    string.split(file, "/")
-    |> list.last
-    |> result.unwrap("")
-    |> string.drop_end(string.length(".gleamfc"))
+  let module = string.drop_end(split_path(file).1, string.length(".gleamfc"))
   let callers =
     dict.to_list(state.documents)
     |> list.filter(fn(pair) {
-      pair.0 != file && string.contains({ pair.1 }.source, "<" <> name <> ".")
+      pair.0 != file && string.contains({ pair.1 }.source, module)
     })
   use #(state, actions), #(caller, document) <- list.fold(callers, #(
     state,
     actions,
   ))
+  let is_same = case
+    document.positions,
+    compile(state, document.source, caller)
+  {
+    Some(positions), Ok(output) ->
+      positions.generated_code(positions) == output.module
+    _, _ -> False
+  }
+  use <- bool.guard(is_same, #(state, actions))
   let #(state, more) = change(state, caller, document.source)
   #(state, list.append(actions, more))
 }
@@ -529,7 +542,9 @@ fn close(state: State, file: String) -> #(State, List(Action)) {
     _ -> []
   }
   let state = State(..state, documents: dict.delete(state.documents, file))
-  #(state, list.append(actions, [ToEditor(diagnostics(file, []))]))
+  let actions = list.append(actions, [ToEditor(diagnostics(file, []))])
+  // The file on the disk can have other arguments.
+  change_callers(state, file, actions)
 }
 
 /// Gives a list of the names that fit at the cursor. In Gleam code, the list
@@ -717,7 +732,9 @@ fn ask(
   }
   case request, method {
     // The answer needs the place in the component file.
-    Ok(request), "textDocument/prepareRename" -> {
+    Ok(request), "textDocument/prepareRename"
+    | Ok(request), "textDocument/completion"
+    -> {
       let at = json_value.get(message, ["params", "position"])
       let file = file <> "#" <> json_value.to_string(result.unwrap(at, Null))
       #(expect(state, id, method, file), [ToGleam(request)])
@@ -840,6 +857,19 @@ fn stop_searches(state: State) -> #(State, List(Action)) {
   #(State(..state, searches: dict.new()), actions)
 }
 
+/// The answer to each open request for code actions becomes null, because its
+/// edits are for the previous text.
+fn stop_actions(state: State) -> State {
+  let pending = {
+    use _, request <- dict.map_values(state.pending)
+    case request {
+      #(method, file) if method == code_action -> #("", file)
+      _ -> request
+    }
+  }
+  State(..state, pending:)
+}
+
 // FROM GLEAM ------------------------------------------------------------------
 
 /// Handles one message from `gleam lsp`.
@@ -852,7 +882,24 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
       let rest = State(..state, searches: dict.delete(state.searches, key))
       case dict.get(state.searches, key) {
         Ok(search) ->
-          do(rest, search.answered(search, message, module_at(rest, _)))
+          case search.is_rename(search), state.syntax_errors {
+            True, [module, ..] -> {
+              let reason =
+                "Correct the syntax error in "
+                <> {
+                  string.split(module, "/") |> list.last |> result.unwrap("")
+                }
+                <> case dict.has_key(state.documents, module <> "fc") {
+                  True -> "fc"
+                  False -> ""
+                }
+                <> " before you rename."
+              let request = search.request(search)
+              #(rest, [ToEditor(search.refuse(request, reason))])
+            }
+            _, _ ->
+              do(rest, search.answered(search, message, module_at(rest, _)))
+          }
         // The search stopped.
         Error(Nil) -> #(state, [])
       }
@@ -891,22 +938,25 @@ fn answered(
     use document <- result.try(dict.get(state.documents, file))
     option.to_result(document.positions, Nil)
   }
+  let at = json_value.parse(at) |> result.try(positions.from_json)
   case method, positions {
     "textDocument/prepareRename", Ok(positions) ->
-      json_value.parse(at)
-      |> result.try(positions.from_json)
-      |> result.map(search.prepared(positions, _, result))
+      result.map(at, search.prepared(positions, _, result))
       |> result.unwrap(Null)
     "initialize", _ -> capabilities(result)
     "textDocument/definition", _ | "textDocument/typeDefinition", _ ->
       locations(state, result)
     "textDocument/hover", Ok(positions) -> gleam_hover(positions, result)
-    "textDocument/completion", Ok(positions) -> completion(positions, result)
+    "textDocument/completion", Ok(positions) ->
+      completion(positions, at, result)
     "textDocument/signatureHelp", _ -> result
-    "textDocument/codeAction", Ok(_) ->
+    "textDocument/codeAction", Ok(_) -> {
+      let has_error = list.contains(state.syntax_errors, module_uri(file))
+      use <- bool.guard(has_error, Array([]))
       actions.changed(result, module_at(state, _), fn(file, source) {
         compile(state, source, file) |> result.is_ok
       })
+    }
     _, _ -> Null
   }
 }
@@ -976,7 +1026,15 @@ fn location(
 ) -> JsonValue {
   let found = {
     use module <- result.try(json_value.get_string(value, [uri_field]))
-    use #(file, positions) <- result.map(component_of(state, module))
+    use #(file, positions) <- result.map(case component_of(state, module) {
+      Ok(#(file, positions)) -> Ok(#(file, Some(positions)))
+      // The component file has an error, so it has no positions.
+      Error(Nil) ->
+        case module_at(state, module) {
+          search.Broken(file) -> Ok(#(file, None))
+          _ -> Error(Nil)
+        }
+    })
     use value, field <- list.fold(
       range_fields,
       json_value.set(value, uri_field, String(file)),
@@ -984,6 +1042,7 @@ fn location(
     let range = {
       use range <- result.try(json_value.get(value, [field]))
       use range <- result.try(positions.range_from_json(range))
+      use positions <- result.try(option.to_result(positions, Nil))
       positions.source_range(positions, range)
     }
     // Generated code, for example the head of `view`, is not in the
@@ -1042,11 +1101,19 @@ fn to_path(file: String) -> Result(String, Nil) {
   }
 }
 
-fn completion(positions: Positions, result: JsonValue) -> JsonValue {
+fn completion(
+  positions: Positions,
+  at: Result(Position, Nil),
+  result: JsonValue,
+) -> JsonValue {
   case result, json_value.get(result, ["items"]) {
-    Array(items), _ -> Array(completion_items(positions, items))
+    Array(items), _ -> Array(completion_items(positions, at, items))
     _, Ok(Array(items)) ->
-      json_value.set(result, "items", Array(completion_items(positions, items)))
+      json_value.set(
+        result,
+        "items",
+        Array(completion_items(positions, at, items)),
+      )
     _, _ -> result
   }
 }
@@ -1055,6 +1122,7 @@ fn completion(positions: Positions, result: JsonValue) -> JsonValue {
 /// most of them have the same range. Thus, `ranges` keeps each new range.
 fn completion_items(
   positions: Positions,
+  at: Result(Position, Nil),
   items: List(JsonValue),
 ) -> List(JsonValue) {
   let #(_, found) =
@@ -1074,7 +1142,7 @@ fn completion_items(
         list.fold(edits, ranges, fn(ranges, edit) {
           add_range(positions, ranges, edit)
         })
-      case completion_item(positions, ranges, item) {
+      case completion_item(positions, at, ranges, item) {
         Ok(item) -> #(ranges, [item, ..found])
         Error(Nil) -> #(ranges, found)
       }
@@ -1109,6 +1177,7 @@ fn edit_range(
 
 fn completion_item(
   positions: Positions,
+  at: Result(Position, Nil),
   ranges: Ranges,
   item: JsonValue,
 ) -> Result(JsonValue, Nil) {
@@ -1121,7 +1190,20 @@ fn completion_item(
   let label = json_value.get_string(item, ["label"]) |> result.unwrap("")
   use <- bool.guard(string.starts_with(label, "gleamfc_"), Error(Nil))
   use item <- result.try(case json_value.get(item, ["textEdit"]) {
-    Ok(edit) -> change(edit) |> result.map(json_value.set(item, "textEdit", _))
+    Ok(edit) -> {
+      let range =
+        json_value.get(edit, ["range"])
+        |> result.try(positions.range_from_json)
+      let edit = case range, at {
+        // The new text goes to the cursor. In the generated module, the white
+        // space before the cursor can be different.
+        Ok(Range(start, end)), Ok(at) if start == end ->
+          json_value.set(edit, "range", positions.range_to_json(Range(at, at)))
+          |> Ok
+        _, _ -> change(edit)
+      }
+      result.map(edit, json_value.set(item, "textEdit", _))
+    }
     Error(Nil) -> Ok(item)
   })
   case json_value.get(item, ["additionalTextEdits"]) {
@@ -1149,6 +1231,24 @@ fn import_edit(
 
 // DIAGNOSTICS -----------------------------------------------------------------
 
+fn keep_syntax_error(
+  state: State,
+  module: String,
+  items: List(JsonValue),
+) -> State {
+  let others = list.filter(state.syntax_errors, fn(other) { other != module })
+  let has_error =
+    list.any(items, fn(item) {
+      json_value.get_string(item, ["message"])
+      |> result.unwrap("")
+      |> string.starts_with("Syntax error")
+    })
+  case has_error {
+    True -> State(..state, syntax_errors: [module, ..others])
+    False -> State(..state, syntax_errors: others)
+  }
+}
+
 /// Keeps the diagnostics of a generated module and shows them in its
 /// component file. The Gleam server of the editor shows the others.
 fn diagnosed(state: State, message: JsonValue) -> #(State, List(Action)) {
@@ -1163,6 +1263,7 @@ fn diagnosed(state: State, message: JsonValue) -> #(State, List(Action)) {
   case found {
     Error(Nil) -> #(state, [])
     Ok(#(module, items)) -> {
+      let state = keep_syntax_error(state, module, items)
       let file = module <> "fc"
       case dict.get(state.documents, file) {
         Ok(document) -> {
@@ -1217,8 +1318,11 @@ fn gleamfc_diagnostic(
     |> list.drop(error.line - 1)
     |> list.first
     |> result.unwrap("")
-  let start = positions.from_column(text, error.line, error.column)
-  let end = positions.from_column(text, error.line, error.column + 1)
+  // An error at the end of a line has its place at the last character.
+  let length = string.length(text)
+  let column = int.min(error.column, int.max(1, length))
+  let start = positions.from_column(text, error.line, column)
+  let end = positions.from_column(text, error.line, int.min(column, length) + 1)
   Object([
     #("range", positions.range_to_json(Range(start, end))),
     #("severity", Int(severity)),

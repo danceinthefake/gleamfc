@@ -244,6 +244,65 @@ fn change(
 
 /// If the arguments of an open component change, the files that call it get
 /// new modules too.
+/// The last text of the module that each action list sends for a caller.
+fn caller_text(actions: List(Action)) -> Result(String, Nil) {
+  list.filter_map(actions, fn(action) {
+    case action {
+      ToGleam(message) -> {
+        let text = json_value.to_string(message)
+        case string.contains(text, ".view(") {
+          True -> Ok(text)
+          False -> Error(Nil)
+        }
+      }
+      _ -> Error(Nil)
+    }
+  })
+  |> list.last
+}
+
+pub fn a_caller_is_correct_after_an_error_in_its_component_test() {
+  let box = "file:///p/src/ui/box.gleamfc"
+  let args = "<script args='size: Int = 1'>\n</script>\n"
+  let call = "<script>\nimport ui/box as crate\n</script>\n<crate.view />"
+  let #(state, _) = open_file(box, args <> "{size}")
+  let #(state, actions) = change(state, "didOpen", file, call)
+  let assert Ok(text) = caller_text(actions)
+  assert string.contains(text, "size: crate.default_size()")
+  // The person writes the arguments again, and changes the caller too.
+  let #(state, _) = change(state, "didChange", box, "<script args='size:")
+  let #(state, actions) = change(state, "didChange", file, call <> " ")
+  let assert Ok(text) = caller_text(actions)
+  assert !string.contains(text, "size: crate.default_size()")
+  let #(state, actions) = change(state, "didChange", box, args <> "{size}")
+  let assert Ok(text) = caller_text(actions)
+  assert string.contains(text, "size: crate.default_size()")
+  // The next error does not change the module of the caller.
+  let #(state, _) = change(state, "didChange", box, args <> "{size")
+  let #(_, actions) = change(state, "didChange", box, args <> "{size}")
+  assert caller_text(actions) == Error(Nil)
+}
+
+pub fn a_caller_is_correct_after_its_component_closes_test() {
+  // The file on the disk has no arguments.
+  let component = "file:///p/src/ui/b.gleamfc"
+  let args = "<script args='size: Int = 1'>\n</script>\n"
+  let call = "<script>\nimport ui/b\n</script>\n<b.view />"
+  let #(state, _) = open_file(component, args <> "{size}")
+  let #(state, actions) = change(state, "didOpen", file, call)
+  let assert Ok(text) = caller_text(actions)
+  assert string.contains(text, "default_size()")
+  let #(_, actions) = change(state, "didClose", component, "")
+  let assert Ok(text) = caller_text(actions)
+  assert !string.contains(text, "default_size()")
+}
+
+pub fn an_error_at_the_end_of_a_line_has_its_place_in_the_line_test() {
+  assert first_range(open("<p>é</p>\n<b>\n").1) == "2:0-2:0"
+  assert first_range(open("<script component=\"a-b\"></script>").1)
+    == "0:24-0:25"
+}
+
 pub fn a_change_of_the_arguments_compiles_the_callers_test() {
   let box = "file:///p/src/ui/box.gleamfc"
   let sent = fn(actions) {
@@ -497,6 +556,40 @@ pub fn a_file_with_an_error_has_no_rename_test() {
   let #(state, _) = open(source)
   assert error_of(rename(state, source, "{|a|}").1)
     == "Correct the error in this file first."
+}
+
+pub fn a_syntax_error_stops_a_rename_test() {
+  let source = "<p>{a}</p>"
+  let #(state, _) = open(source)
+  let publish = fn(state, items) {
+    language_server.from_gleam(
+      state,
+      json(
+        "{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///p/src/ui/c.gleam\",\"diagnostics\":["
+        <> items
+        <> "]}}",
+      ),
+    ).0
+  }
+  let error =
+    "{\"message\":\"Syntax error\\n\\nno\",\"range\":{\"start\":"
+    <> position(0, 0)
+    <> ",\"end\":"
+    <> position(0, 1)
+    <> "}}"
+  let state = publish(state, error)
+  let #(state, actions) = rename(state, source, "{|a|}")
+  let assert [ToGleam(message)] = actions
+  let #(state, actions) = gleam_renames(state, message, "a", [])
+  assert error_of(actions)
+    == "Correct the syntax error in c.gleam before you rename."
+  // The error is gone.
+  let state = publish(state, "")
+  let #(state, actions) = rename(state, source, "{|a|}")
+  let assert [ToGleam(message)] = actions
+  let #(_, actions) = gleam_renames(state, message, "a", [])
+  let assert [ToEditor(answer)] = actions
+  assert json_value.get(answer, ["error"]) == Error(Nil)
 }
 
 pub fn a_change_stops_a_rename_test() {

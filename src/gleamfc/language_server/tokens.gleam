@@ -70,20 +70,37 @@ fn guards(
 /// The place of the name of an imported module: the `b` of `import a/b` or
 /// the `c` of `import a/b as c`.
 pub fn import_name(code: String, name: String) -> Result(Position, Nil) {
-  list.find_map(string.split(code, "\n") |> list.index_map(pair), fn(line) {
-    use <- bool.guard(!string.starts_with(line.0, "import "), Error(Nil))
-    let before =
-      string.split(code, "\n") |> list.drop(line.1) |> string.join("\n")
-    case imported(list.drop(tokens(before), 1)) {
-      Ok(Token(text, at)) if text == name ->
-        Ok(Position(at.line + line.1, at.character))
-      _ -> Error(Nil)
-    }
-  })
+  // Most modules do not have the name of the module at all.
+  use <- bool.guard(!string.contains(code, name), Error(Nil))
+  import_name_loop(string.split(code, "\n"), name, 0)
 }
 
-fn pair(line: String, index: Int) -> #(String, Int) {
-  #(line, index)
+fn import_name_loop(
+  lines: List(String),
+  name: String,
+  index: Int,
+) -> Result(Position, Nil) {
+  case lines {
+    [] -> Error(Nil)
+    ["import " <> _ as line, ..rest] -> {
+      // The names in the braces can be on the next lines.
+      let more = list.take_while(rest, fn(line) { !is_definition(line) })
+      let tokens = tokens(string.join([line, ..more], "\n"))
+      case imported(list.drop(tokens, 1)) {
+        Ok(Token(text, at)) if text == name ->
+          Ok(Position(at.line + index, at.character))
+        _ -> import_name_loop(rest, name, index + 1)
+      }
+    }
+    [_, ..rest] -> import_name_loop(rest, name, index + 1)
+  }
+}
+
+/// True if a line starts a definition or an import.
+fn is_definition(line: String) -> Bool {
+  list.any(["import ", "pub ", "fn ", "type ", "const ", "@", "//"], fn(start) {
+    string.starts_with(line, start)
+  })
 }
 
 /// True for the `a` of `import a/b`.
