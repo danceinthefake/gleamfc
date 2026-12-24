@@ -91,6 +91,21 @@ for (const target of ["javascript", "erlang"]) {
       assert.equal(textOf(source, rules[0].range), "negative");
       assert.equal((await client.at("definition", file, source, '"bad|ge warn')).length, 2);
 
+      // A rename of a class changes the markup and the style.
+      {
+        const inStyle = await client.at("rename", file, source, ".cou|nt.negative", { newName: "total" });
+        const total = applyEdits(source, inStyle.changes[client.uri(file)]);
+        const byHand = source
+          .replace('class="count"', 'class="total"')
+          .replace(".count {", ".total {")
+          .replace(".count.negative {", ".total.negative {");
+        assert.equal(total, byHand);
+        const uses = await client.at("references", file, source, '"cou|nt"');
+        assert.equal(uses.length, 3);
+        const noRule = await client.answerAt("rename", file, source, '"hi|nt"', { newName: "a" });
+        assert.match(noRule.error.message, /has no rule for "hint"/);
+      }
+
       // A small view in the same file, also if a value has its name.
       const views = source.replace(
         "</section>",
@@ -249,6 +264,7 @@ test("Neovim uses the language server", { skip: !has_neovim }, async () => {
   assert.match(JSON.stringify(result.hover), /Int/);
   assert.equal(result.definition, "panel.gleamfc");
   assert.equal(result.rule, ".count.negative {");
+  assert.deepEqual(result.classRenamed, ['  <p class="total"', ".total {", ".total.negative {"]);
   assert.ok(result.outline.some((text) => /\bMsg\b/.test(text)), result.outline.join());
   assert.equal(result.formatted, true);
   assert.equal(result.imported, true);

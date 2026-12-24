@@ -71,6 +71,16 @@ local function result()
   wait('no import error', function() return #vim.diagnostic.get(buffer) == 0 end)
   local imported = vim.api.nvim_buf_line_count(buffer) == #lines
 
+  -- A rename of a class changes the markup and the style.
+  at('"count"', 2)
+  vim.lsp.buf.rename('total', { name = 'gleamfc' })
+  wait('class', function() return vim.fn.search('^\\.total {', 'cnw') > 0 end)
+  local class_renamed = {}
+  for _, text in ipairs(vim.api.nvim_buf_get_lines(buffer, 0, -1, false)) do
+    local found = text:match('^ *<p class="total"') or text:match('^%.total.*')
+    if found then table.insert(class_renamed, found) end
+  end
+
   -- A rename also changes the other file. Neovim opens it and does not save it.
   at('<panel.view items', 14)
   vim.lsp.buf.rename('values', { name = 'gleamfc' })
@@ -95,6 +105,7 @@ local function result()
     definition = place and vim.fs.basename(place.uri),
     outline = outline,
     rule = rule,
+    classRenamed = class_renamed,
   }
 end
 

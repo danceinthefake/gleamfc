@@ -1,11 +1,12 @@
 //// Reads the classes and their rules in the style of a component file.
 
+import gleam/bool
 import gleam/list
 import gleam/result
 import gleam/string
 import gleamfc/css
 import gleamfc/language_server/outline.{type Symbol, Class, Group}
-import gleamfc/language_server/positions.{type Range, Range}
+import gleamfc/language_server/positions.{type Position, type Range, Range}
 import gleamfc/sfc
 
 /// The class names in the style.
@@ -23,10 +24,34 @@ pub fn rules_of(source: String, class: String) -> List(String) {
   |> list.map(fn(rule) { rule.0 <> " {" <> dedent(rule.1) <> "}" })
 }
 
-/// The places of a class in the selectors of the style, in the order of the
-/// file. Each rule gives one place.
+/// The first place of a class in each selector that has it, in the order of
+/// the file.
 pub fn places_of(source: String, class: String) -> List(Range) {
+  places(source, class)
+  |> list.filter_map(fn(selector) { list.first(selector.1) })
+}
+
+/// All places of a class in the selectors.
+pub fn all_places_of(source: String, class: String) -> List(Range) {
+  list.flat_map(places(source, class), fn(selector) { selector.1 })
+}
+
+/// True if a rule of the class also applies to other files.
+pub fn is_global(source: String, class: String) -> Bool {
+  let has_attribute =
+    sfc.only_block(source, "style")
+    |> result.try(fn(block) { list.key_find(block.attributes, "global") })
+    |> result.is_ok
+  has_attribute
+  || list.any(places(source, class), fn(selector) {
+    string.contains(selector.0, ":global(")
+  })
+}
+
+/// The selectors that have a class, with its places.
+fn places(source: String, class: String) -> List(#(String, List(Range))) {
   let source = string.replace(source, "\r\n", "\n")
+  use <- bool.guard(!string.contains(source, "." <> class), [])
   outline.symbols(source)
   |> list.filter(fn(symbol) { symbol.kind == Group })
   |> list.flat_map(selectors)
@@ -34,10 +59,32 @@ pub fn places_of(source: String, class: String) -> List(Range) {
     let #(before, _) = positions.split_at(source, range.end)
     let #(_, selector) = positions.split_at(before, range.start)
     let parts = string.split(css.blank_comments(selector), ".")
-    use before <- result.map(before_class(list.drop(parts, 1), class, parts, 1))
-    let start = positions.after(range.start, before)
-    Range(start, positions.after(start, class))
+    case places_loop(parts, class, range.start, []) {
+      [] -> Error(Nil)
+      found -> Ok(#(selector, found))
+    }
   })
+}
+
+/// `parts` is the selector without its dots. A class is at the start of each
+/// part after the first one. `at` is the place of the first part.
+fn places_loop(
+  parts: List(String),
+  class: String,
+  at: Position,
+  found: List(Range),
+) -> List(Range) {
+  case parts {
+    [part, next, ..rest] -> {
+      let start = positions.after(at, part <> ".")
+      let found = case class_at_start(next) == class {
+        True -> [Range(start, positions.after(start, class)), ..found]
+        False -> found
+      }
+      places_loop([next, ..rest], class, start, found)
+    }
+    _ -> list.reverse(found)
+  }
 }
 
 /// The places of all selectors in an item of the outline.
@@ -46,24 +93,6 @@ fn selectors(symbol: Symbol) -> List(Range) {
   case symbol.kind {
     Class -> [symbol.name_range, ..inside]
     _ -> inside
-  }
-}
-
-/// The text of a selector before the name of a class. `parts` is the selector
-/// without its dots, and `rest` has the parts from `index`.
-fn before_class(
-  rest: List(String),
-  class: String,
-  parts: List(String),
-  index: Int,
-) -> Result(String, Nil) {
-  use #(part, rest) <- result.try(case rest {
-    [part, ..rest] -> Ok(#(part, rest))
-    [] -> Error(Nil)
-  })
-  case class_at_start(part) == class {
-    True -> Ok(string.join(list.take(parts, index), ".") <> ".")
-    False -> before_class(rest, class, parts, index + 1)
   }
 }
 
@@ -105,12 +134,13 @@ fn names(selector: String) -> List(String) {
   }
 }
 
-fn class_at_start(text: String) -> String {
+/// The characters of a class name at the start of a text.
+pub fn class_at_start(text: String) -> String {
   string.to_graphemes(text) |> list.take_while(is_class_char) |> string.concat
 }
 
 fn is_class_char(char: String) -> Bool {
-  !string.contains(" \t\n.:#>+~,[]()*&\"'", char)
+  !string.contains(" \t\n.:#<>+~,[](){}=;*&\"'", char)
 }
 
 /// Removes the white space that all lines of a rule body have.

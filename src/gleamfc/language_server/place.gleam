@@ -22,6 +22,9 @@ pub type Place {
   Attribute(tag: String, prefix: String, used: List(String))
   /// A class name in `class="..."`.
   Class(prefix: String)
+  /// Gleam code in the value of `class`, from its `{` to the cursor. Only
+  /// `at_exact_end` has it.
+  ClassCode(code: String)
   /// The name after `{#`, `{:`, `{/`, or `{@`. The prefix has these signs.
   Block(prefix: String, open: List(Open))
   /// The name in `{#slot name}`. `call` is the tag of the component call.
@@ -39,6 +42,14 @@ pub type Open {
 /// The place at the end of a text. The first item of `open` is the innermost
 /// one.
 pub fn at_end(text: String) -> Place {
+  case at_exact_end(text) {
+    ClassCode(_) -> Code
+    place -> place
+  }
+}
+
+/// The same as `at_end`, but code in the value of `class` has its own place.
+pub fn at_exact_end(text: String) -> Place {
   content(cursor.new(text, 1, 1), [])
 }
 
@@ -157,9 +168,17 @@ fn expression(cur: Cursor) -> Result(Cursor, Place) {
   |> result.replace_error(Code)
 }
 
+/// An expression in the value of an attribute.
+fn code_value(cur: Cursor, name: String) -> Result(Cursor, Place) {
+  case expression(cur) {
+    Error(Code) if name == "class" -> Error(ClassCode(string.concat(cur.chars)))
+    result -> result
+  }
+}
+
 fn value(cur: Cursor, tag: String, name: String) -> Result(Cursor, Place) {
   case cursor.peek(cur) {
-    Ok("{") -> expression(cur)
+    Ok("{") -> code_value(cur, name)
     Ok("\"" as quote) | Ok("'" as quote) if tag == "<script" ->
       case cursor.take_until(cursor.advance(cur), quote) {
         Ok(#(_, rest)) -> Ok(cursor.advance(rest))
@@ -190,7 +209,7 @@ fn quoted(
     Error(Nil) if name == "class" -> Error(Class(word))
     Error(Nil) -> Error(Other)
     Ok("{") -> {
-      use rest <- result.try(expression(cur))
+      use rest <- result.try(code_value(cur, name))
       quoted(rest, quote, name, "")
     }
     Ok(char) if char == quote -> Ok(cursor.advance(cur))

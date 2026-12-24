@@ -23,6 +23,7 @@ import gleamfc/compiler
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/formatter
 import gleamfc/language_server/actions
+import gleamfc/language_server/classes
 import gleamfc/language_server/components
 import gleamfc/language_server/definition
 import gleamfc/language_server/hover
@@ -36,6 +37,7 @@ import gleamfc/language_server/positions.{
   type Position, type Positions, Position, Range,
 }
 import gleamfc/language_server/search.{type Search}
+import gleamfc/language_server/style
 import gleamfc/sourcemap
 import simplifile
 
@@ -227,11 +229,9 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
     Ok("textDocument/documentSymbol"), Ok(id) -> #(state, [
       ToEditor(answer(id, outline(state, file))),
     ])
-    Ok(method), Ok(id) ->
-      case
-        list.key_find(position_requests, method),
-        list.key_find(search_requests, method)
-      {
+    Ok(method), Ok(id) -> {
+      let search_request = list.key_find(search_requests, method)
+      case list.key_find(position_requests, method), search_request {
         Ok(_), _ if method == "textDocument/completion" ->
           complete(state, message, id, file)
         Ok(_), _ if method == "textDocument/hover" ->
@@ -240,11 +240,16 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
           show(state, message, id, method, file, fn(source, at, _) {
             definition.definition(source, at, file)
           })
-        Ok(_), _ -> ask(state, message, id, method, file)
-        _, Ok(_) -> start_search(state, message, id, file)
+        Ok(_), _ | _, Ok(_) ->
+          case about_class(state, message, id, method, file), search_request {
+            Ok(message), _ -> #(state, [ToEditor(message)])
+            _, Ok(_) -> start_search(state, message, id, file)
+            _, _ -> ask(state, message, id, method, file)
+          }
         _, _ if method == code_action -> ask_actions(state, message, id, file)
         _, _ -> #(state, [ToEditor(not_supported(id, method))])
       }
+    }
     Ok("textDocument/" <> _), _ -> #(state, [])
     // Other notifications, for example `initialized` and `exit`.
     Ok(_), _ -> #(state, [ToGleam(message)])
@@ -546,6 +551,69 @@ fn complete(
       ToEditor(answer(id, Null)),
     ])
     Error(Nil), _ -> ask(state, message, id, method, file)
+  }
+}
+
+/// The answer to a rename or a search of a class. The result is an error if the
+/// request is about something else.
+fn about_class(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  method: String,
+  file: String,
+) -> Result(JsonValue, Nil) {
+  let is_search =
+    list.contains(
+      [
+        "textDocument/prepareRename",
+        "textDocument/rename",
+        "textDocument/references",
+      ],
+      method,
+    )
+  use <- bool.guard(!is_search, Error(Nil))
+  use document <- result.try(dict.get(state.documents, file))
+  use at <- result.try(json_value.get(message, ["params", "position"]))
+  use at <- result.try(positions.from_json(at))
+  let source = document.source
+  use #(class, range) <- result.map(classes.at(source, at))
+  case method {
+    "textDocument/prepareRename" -> answer(id, positions.range_to_json(range))
+    "textDocument/references" ->
+      list.append(
+        classes.uses(source, class),
+        style.all_places_of(source, class),
+      )
+      |> list.map(fn(range) {
+        Object([
+          #("uri", String(file)),
+          #("range", positions.range_to_json(range)),
+        ])
+      })
+      |> Array
+      |> answer(id, _)
+    _ if document.error != None ->
+      search.refuse(message, "Correct the error in this file first.")
+    _ -> {
+      let new_name =
+        json_value.get_string(message, ["params", "newName"])
+        |> result.unwrap("")
+      case classes.rename(source, class, new_name) {
+        Error(reason) -> search.refuse(message, reason)
+        Ok(ranges) -> {
+          let edits =
+            list.map(ranges, fn(range) {
+              Object([
+                #("range", positions.range_to_json(range)),
+                #("newText", String(new_name)),
+              ])
+            })
+          let changes = Object([#(file, Array(edits))])
+          answer(id, Object([#("changes", changes)]))
+        }
+      }
+    }
   }
 }
 

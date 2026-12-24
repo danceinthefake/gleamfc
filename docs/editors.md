@@ -81,7 +81,7 @@ The command `gleam run -m gleamfc -- lsp` starts the language server of gleamfc.
 - an outline of the file, see [See the outline of a file](#editors-outline)
 - go to definition, also from a tag such as `<panel.view>` to its component file, see [Go to a definition](#editors-definition)
 - a list of all uses of a name
-- rename, in component files and in ordinary `.gleam` files
+- rename, in component files and in ordinary `.gleam` files, and of a class in the markup and the style
 - completion in Gleam code and in the markup, with the import that a name needs, see [Complete the markup](#editors-completion)
 - the parameters of the function that you call
 - code actions, for example to add an import that is not there, see [Correct code with an action](#editors-actions)
@@ -228,6 +228,22 @@ The server refuses a rename in these cases, and it changes no file:
 Start the rename in a component file. If you start it in a `.gleam` file, the Gleam language server changes the generated module and not the component file.
 
 `gleam lsp` 1.19 omits some places in a guard and before a type alias, and gleamfc adds them. One place remains: a field of a field in a guard, for example `status` in `if model.job.status == Done`. The compiler then reports it. In a guard, start the rename at a variable or at a field, not at a constructor such as `Done`.
+
+<a id="editors-rename-class"></a>
+### Rename a class
+
+A class has its name in the markup and in the style. To change it in both, put the cursor on the class and press `grn`. The cursor can be in `class="card"`, in `class:card={...}`, or on a selector such as `.card`. Press `grr` to see all places of the class in the file.
+
+The server refuses the rename in these cases, and it changes nothing:
+
+- The style of the file has no rule for the class.
+- The class is global, because other files can use it.
+- The markup has no direct use of the class. For example, in `class="{kind}"`, the name comes from an expression.
+- An expression in the value of `class` has the name in a string, for example `class={case is_done { True -> "done" False -> "" }}`.
+- The file already has a class with the new name.
+- The file has an error that gleamfc reports.
+
+The server does not see a class name that a function or a caller makes. If the markup has a direct use of the class and also gets the same name from an argument, change the argument by hand.
 
 <a id="editors-actions"></a>
 ### Correct code with an action
