@@ -3,6 +3,7 @@
 
 import gleam/int
 import gleam/list
+import gleam/result
 import gleam/string
 import gleamfc/compiler
 import gleamfc/language_server.{type Action, ToEditor, ToGleam, WriteModule}
@@ -502,4 +503,130 @@ pub fn a_change_stops_a_rename_test() {
   let assert [stopped, ..] = actions
   assert string.contains(error_of([stopped]), "A file changed.")
   assert gleam_renames(state, message, text, ["(|a|)"]).1 == []
+}
+
+/// Gives a definition as the answer of Gleam.
+fn gleam_finds(
+  state: language_server.State,
+  question: JsonValue,
+  text: String,
+  marked: String,
+) -> #(language_server.State, List(Action)) {
+  let assert Ok(id) = json_value.get(question, ["id"])
+  let #(start, end) = range(text, marked)
+  let result =
+    "{\"uri\":\""
+    <> module
+    <> "\",\"range\":{\"start\":"
+    <> start
+    <> ",\"end\":"
+    <> end
+    <> "}}"
+  language_server.from_gleam(
+    state,
+    json_value.Object([#("id", id), #("result", json(result))]),
+  )
+}
+
+fn method_of(message: JsonValue) -> String {
+  let assert Ok(method) = json_value.get_string(message, ["method"])
+  method
+}
+
+const guards =
+  "<script>
+type Clock {
+  Clock(end: Int)
+}
+
+fn a(clock: Clock) {
+  let end = 1
+  case 1 {
+    _ if clock.end == 2 -> clock.end
+    _ if end == 3 -> end
+    _ -> 0
+  }
+}
+</script><p>{a}</p>"
+
+pub fn a_rename_finds_a_variable_in_a_guard_test() {
+  let #(state, actions) = open(guards)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, guards, "let |end| = 1")
+  let assert [ToGleam(first)] = actions
+  let #(state, actions) =
+    gleam_renames(state, first, text, ["let |end| = 1", "3 -> |end|"])
+  let assert [ToGleam(second)] = actions
+  assert method_of(second) == "textDocument/definition"
+  let #(_, actions) = gleam_finds(state, second, text, "let |end| = 1")
+  assert same(actions)
+    == renamed(guards, ["let |end| = 1", "3 -> |end|", "if |end| == 3"])
+}
+
+pub fn a_rename_finds_a_field_in_a_guard_test() {
+  let #(state, actions) = open(guards)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, guards, "Clock(|end|: Int)")
+  let assert [ToGleam(first)] = actions
+  let #(state, actions) =
+    gleam_renames(state, first, text, ["Clock(|end|: Int)", "2 -> clock.|end|"])
+  let assert [ToGleam(second)] = actions
+  assert method_of(second) == "textDocument/typeDefinition"
+  let #(_, actions) = gleam_finds(state, second, text, "|type Clock| {")
+  assert same(actions)
+    == renamed(guards, [
+      "Clock(|end|: Int)",
+      "2 -> clock.|end|",
+      "if clock.|end| == 2",
+    ])
+}
+
+pub fn a_rename_can_start_at_a_field_in_a_guard_test() {
+  let #(state, actions) = open(guards)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, guards, "if clock.|end| == 2")
+  let assert [ToGleam(first)] = actions
+  let #(state, actions) =
+    language_server.from_gleam(
+      state,
+      json("{\"result\":null}")
+        |> json_value.set(
+          "id",
+          json_value.get(first, ["id"]) |> result.unwrap(json_value.Null),
+        ),
+    )
+  let assert [ToGleam(second)] = actions
+  assert method_of(second) == "textDocument/typeDefinition"
+  let #(_, actions) = gleam_finds(state, second, text, "|type Clock| {")
+  let assert [ToGleam(third)] = actions
+  assert question(third) == #(start_of(text, "Clock(|end|: Int)"), "fresh")
+}
+
+pub fn a_rename_of_a_module_changes_the_name_before_a_type_test() {
+  let source =
+    "<script>\nimport app/shape\n\nfn a(b: shape.Box) { shape.new(b) }\n</script><p>{a}</p>"
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, source, "b: |shape|.Box")
+  let assert [ToGleam(first)] = actions
+  // Gleam knows the correct module only at the import.
+  assert question(first).0 == start_of(text, "app/|shape|")
+  let #(_, actions) = gleam_renames(state, first, text, ["|shape|.new"])
+  assert same(actions) == renamed(source, ["|shape|.new", "b: |shape|.Box"])
+
+  let #(state, actions) = rename(state, source, "|shape|.new")
+  let assert [ToGleam(first)] = actions
+  let #(_, actions) =
+    gleam_renames(state, first, text, ["app/|shape|", "|shape|.new"])
+  assert same(actions)
+    == renamed(source, ["app/|shape|", "|shape|.new", "b: |shape|.Box"])
+}
+
+pub fn a_keyword_and_a_directory_have_no_rename_test() {
+  let source = "<script>\nimport app/shape\n</script><p>{shape.a}</p>"
+  let #(state, _) = open(source)
+  let none =
+    same([ToEditor(json("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":null}"))])
+  assert same(rename(state, source, "|import| app").1) == none
+  assert same(rename(state, source, "import |app|/").1) == none
 }

@@ -139,7 +139,7 @@ The server refuses a rename in these cases, and it changes no file:
 
 Start the rename in a component file. If you start it in a `.gleam` file, the Gleam language server changes the generated module and not the component file.
 
-`gleam lsp` 1.19 does not find each place. It omits a record field in a guard, for example in `if model.status == Done`, and a module name before a type alias. The compiler then reports the place that remains.
+`gleam lsp` 1.19 omits some places in a guard and before a type alias, and gleamfc adds them. One place remains: a field of a field in a guard, for example `status` in `if model.job.status == Done`. The compiler then reports it. In a guard, start the rename at a variable or at a field, not at a constructor such as `Done`.
 
 <a id="editors-lsp-other"></a>
 ### Setup in other editors

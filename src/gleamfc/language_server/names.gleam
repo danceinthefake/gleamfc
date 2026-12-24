@@ -39,8 +39,7 @@ pub fn new(positions: Positions) -> Names {
   let views = positions.views(positions)
   let shadowed = codegen.shadowed(views)
   let modules =
-    list.map(lines, fn(line) { line.1 })
-    |> string.join("\n")
+    positions.generated_code(positions)
     |> codegen.imports
     |> list.map(fn(module) { module.1 })
   let found = list.map(views, view_names(_, positions, lines, shadowed))

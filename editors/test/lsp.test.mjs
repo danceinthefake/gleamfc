@@ -109,6 +109,15 @@ for (const target of ["javascript", "erlang"]) {
       const place = await client.at("rename", file, pairs, "+ pla|ce", { newName });
       const inPairs = applyEdits(pairs, place.changes[client.uri(file)]);
       assert.equal(inPairs, pairs.replace(/\bplace\b/g, "values"));
+
+      // Gleam omits a field in a guard, and it cannot start a rename there.
+      const guard = edit("{#case model}{:is one if one.count == 1}{int.to_string(one.count)}{:is _}-{/case}");
+      client.change(file, guard);
+      for (const cursor of ["if one.cou|nt ==", "(one.cou|nt)"]) {
+        const field = await client.at("rename", file, guard, cursor, { newName });
+        const inGuard = applyEdits(guard, field.changes[client.uri(file)]);
+        assert.match(inGuard, /if one\.values == 1}{int\.to_string\(one\.values\)}/);
+      }
       client.change(file, source);
 
       // The formatter changes only the lines of the script that are different.

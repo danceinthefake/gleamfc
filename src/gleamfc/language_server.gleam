@@ -556,12 +556,20 @@ fn start_search(
   id: JsonValue,
   file: String,
 ) -> #(State, List(Action)) {
-  let has_error = case dict.get(state.documents, file) {
+  let document = dict.get(state.documents, file)
+  let has_error = case document {
     Ok(document) -> document.error != None
     Error(Nil) -> False
   }
-  case generated_position(state, message, file) {
-    Ok(at) -> do(state, search.start(message, module_uri(file), at))
+  let place = {
+    use at <- result.try(generated_position(state, message, file))
+    use document <- result.try(document)
+    use positions <- result.map(option.to_result(document.positions, Nil))
+    #(positions, at)
+  }
+  case place {
+    Ok(#(positions, at)) ->
+      do(state, search.start(message, module_uri(file), positions, at))
     Error(Nil) if has_error -> {
       let reason = "Correct the error in this file first."
       #(state, [ToEditor(search.refuse(message, reason))])
@@ -646,7 +654,7 @@ fn answered(
     option.to_result(document.positions, Nil)
   }
   case method, positions {
-    "textDocument/prepareRename", Ok(positions) if result != Null ->
+    "textDocument/prepareRename", Ok(positions) ->
       json_value.parse(at)
       |> result.try(positions.from_json)
       |> result.map(search.prepared(positions, _, result))

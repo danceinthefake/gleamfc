@@ -147,6 +147,7 @@ sequenceDiagram
 | `src/gleamfc/language_server/positions.gleam` | Changes a position of the editor to a position in the generated module, and back. |
 | `src/gleamfc/language_server/names.gleam` | Finds the names in a generated module that belong together, for example the label and the parameter of one argument. |
 | `src/gleamfc/language_server/search.gleam` | Finds each place of a name, for a rename and for a list of references. |
+| `src/gleamfc/language_server/tokens.gleam` | Finds the places of a name that `gleam lsp` omits, for example in a guard. |
 | `src/gleamfc/language_server/json_value.gleam` | JSON messages as values, with each unknown field kept. |
 | `src/gleamfc/hydration.gleam` | The model handoff for SSR and SSG: `json_script` and `read_json_script`. |
 | `src/gleamfc/component.gleam` | `render`: draws a component with local state, with a declarative shadow root outside the browser. |
@@ -170,7 +171,7 @@ These commands show that the pipeline works. Run them from the repository root.
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 192 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 197 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, and files with errors do not crash the compiler. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |
 | `cd quickstart && node tutorial.mjs` | Each step of the [tutorial](tutorial.md) works, and the messages are the same as in the text. |

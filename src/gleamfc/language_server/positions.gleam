@@ -264,6 +264,17 @@ pub fn generated_text(positions: Positions) -> List(#(Int, String)) {
   |> list.sort(fn(a, b) { int.compare(a.0, b.0) })
 }
 
+/// The generated module as one text.
+pub fn generated_code(positions: Positions) -> String {
+  generated_text(positions)
+  |> list.map(fn(line) { line.1 })
+  |> string.join("\n")
+}
+
+pub fn compare_positions(a: Position, b: Position) -> order.Order {
+  compare(#(a.line, a.character), #(b.line, b.character))
+}
+
 /// The text of the generated module from a position to the end of its line.
 pub fn generated_after(positions: Positions, at: Position) -> String {
   let #(line, column) = place(positions, at)
@@ -330,6 +341,24 @@ pub fn word(positions: Positions, at: Position) -> Result(Range, Nil) {
   }
 }
 
+/// The name at a position of the generated module.
+pub fn generated_word(
+  positions: Positions,
+  at: Position,
+) -> Result(Range, Nil) {
+  let #(line, column) = place(positions, at)
+  let text = line_text(positions.generated_lines, line)
+  let #(before, after) = around(text, column, is_name_char)
+  case before <> after {
+    "" -> Error(Nil)
+    _ ->
+      Ok(Range(
+        from_column(text, line, column - string.length(before)),
+        from_column(text, line, column + string.length(after)),
+      ))
+  }
+}
+
 /// The parts of a text directly before and directly after a column that have
 /// only characters that fit.
 fn around(
@@ -368,7 +397,7 @@ fn is_tag_char(char: String) -> Bool {
 }
 
 /// The name of a type can have uppercase letters.
-fn is_name_char(char: String) -> Bool {
+pub fn is_name_char(char: String) -> Bool {
   text.is_name_char(string.lowercase(char))
 }
 

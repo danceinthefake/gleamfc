@@ -12,6 +12,7 @@ import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleamfc/language_server/json_value.{
@@ -21,6 +22,7 @@ import gleamfc/language_server/names.{type Names, Default, Name}
 import gleamfc/language_server/positions.{
   type Position, type Positions, type Range, Position, Range,
 }
+import gleamfc/language_server/tokens
 
 /// A module that has a place of the name.
 pub type Module {
@@ -39,8 +41,22 @@ pub opaque type Search {
     asks: List(Ask),
     asked: List(#(String, Position)),
     found: List(Found),
+    /// The places of the answers in the modules that Gleam knows. A place that
+    /// is only in generated code is here too.
+    places: List(Found),
+    /// The places that Gleam omitted, if the search has looked for them. A
+    /// place is a part of the result after Gleam gives its definition.
+    checks: Option(List(Check)),
+    /// The place of the cursor, if it is in a guard and Gleam gave no answer
+    /// there. The next answer has the definition of the name.
+    start: Option(Check),
+    /// The number of questions.
+    count: Int,
     /// The modules of the previous answers.
     modules: Dict(String, Module),
+    old_name: String,
+    /// The module with the import, if the name is the name of a module.
+    is_module: Bool,
   )
 }
 
@@ -52,6 +68,11 @@ type Kind {
 /// A question to `gleam lsp`.
 type Ask {
   Ask(module: String, at: Position, new_name: String, is_default: Bool)
+}
+
+/// A place in a guard that can be a use of the name.
+type Check {
+  Check(module: String, use_: tokens.Use)
 }
 
 type Found {
@@ -66,8 +87,25 @@ pub type Step {
 }
 
 /// Starts a search for the name at a position of a generated module.
-/// `request` is the message of the editor.
-pub fn start(request: JsonValue, module: String, at: Position) -> Step {
+/// `request` is the message of the editor, and `positions` belongs to the
+/// component file.
+pub fn start(
+  request: JsonValue,
+  module: String,
+  positions: Positions,
+  at: Position,
+) -> Step {
+  let old_name =
+    positions.generated_word(positions, at)
+    |> result.map(positions.generated_name_at(positions, _))
+    |> result.unwrap("")
+  use <- bool.lazy_guard(has_no_name(positions, at), fn() {
+    let id = json_value.get(request, ["id"]) |> result.unwrap(Null)
+    Finish(
+      Object([#("jsonrpc", String("2.0")), #("id", id), #("result", Null)]),
+    )
+  })
+  let #(at, is_module) = module_place(positions, at, old_name)
   let kind = case json_value.get_string(request, ["method"]) {
     Ok("textDocument/rename") -> Rename
     _ -> References
@@ -80,9 +118,40 @@ pub fn start(request: JsonValue, module: String, at: Position) -> Step {
     asks: [Ask(module:, at:, new_name:, is_default: False)],
     asked: [],
     found: [],
+    places: [],
+    checks: None,
+    start: None,
+    count: 0,
     modules: dict.new(),
+    old_name:,
+    is_module:,
   )
   |> next
+}
+
+/// For the name of a module, this gives its place in the import. For a module
+/// name before a type alias, Gleam finds the module of the original type, but
+/// at the import it finds the correct one.
+fn module_place(
+  positions: Positions,
+  at: Position,
+  name: String,
+) -> #(Position, Bool) {
+  let code = positions.generated_code(positions)
+  let place = tokens.import_name(code, name)
+  let is_before_type =
+    tokens.before_types(code, name)
+    |> list.any(fn(range) { tokens.touches(range, Range(at, at)) })
+  let is_import = case place {
+    Ok(start) ->
+      start.line == at.line
+      && tokens.touches(name_range(start, name), Range(at, at))
+    Error(Nil) -> False
+  }
+  case place {
+    Ok(start) if is_before_type || is_import -> #(start, True)
+    _ -> #(at, False)
+  }
 }
 
 /// Takes the answer to the last question. `module_of` finds what the module
@@ -92,7 +161,25 @@ pub fn answered(
   message: JsonValue,
   module_of: fn(String) -> Module,
 ) -> Step {
-  let assert [ask, ..asks] = search.asks
+  case search.start, search.asks, search.checks {
+    Some(check), _, _ ->
+      Search(..search, start: None) |> started(check, message, module_of)
+    _, [ask, ..asks], _ -> asked(search, ask, asks, message, module_of)
+    _, [], Some([check, ..checks]) ->
+      Search(..search, checks: Some(checks))
+      |> checked(check, message)
+      |> next
+    _, [], _ -> next(search)
+  }
+}
+
+fn asked(
+  search: Search,
+  ask: Ask,
+  asks: List(Ask),
+  message: JsonValue,
+  module_of: fn(String) -> Module,
+) -> Step {
   let is_first = search.asked == []
   let search =
     Search(..search, asks:, asked: [#(ask.module, ask.at), ..search.asked])
@@ -101,7 +188,16 @@ pub fn answered(
     Ok(_), _ if ask.is_default -> next(search)
     Ok(error), _ -> Finish(reply(search, "error", error))
     _, Ok(Null) | _, Error(Nil) if is_first ->
-      Finish(reply(search, "result", Null))
+      case use_in_guard(module_of(ask.module), search.old_name, ask.at) {
+        Ok(use_) -> {
+          let check = Check(ask.module, use_)
+          send(
+            Search(..search, start: Some(check)),
+            check_question(search, check),
+          )
+        }
+        Error(Nil) -> Finish(reply(search, "result", Null))
+      }
     _, Ok(result) ->
       case
         places(result)
@@ -137,24 +233,257 @@ fn reply(search: Search, field: String, value: JsonValue) -> JsonValue {
 }
 
 fn next(search: Search) -> Step {
-  case search.asks {
-    [] -> Finish(reply(search, "result", result(search)))
-    [ask, ..asks] ->
+  case search.asks, search.checks {
+    [ask, ..asks], _ ->
       case list.contains(search.asked, #(ask.module, ask.at)) {
         True -> next(Search(..search, asks:))
-        False -> Send(message: question(search, ask), search:)
+        False -> send(search, question(search, ask))
       }
+    [], None -> {
+      let is_module = search.is_module || has_import(search)
+      let search = with_types(Search(..search, is_module:))
+      next(Search(..search, checks: Some(omitted(search))))
+    }
+    [], Some([check, ..]) -> send(search, check_question(search, check))
+    [], Some([]) -> Finish(reply(search, "result", result(search)))
   }
+}
+
+fn send(search: Search, message: JsonValue) -> Step {
+  Send(message:, search: Search(..search, count: search.count + 1))
+}
+
+// PLACES THAT GLEAM OMITS -----------------------------------------------------
+
+/// True if a search can start at a place in a guard. Gleam says that a rename
+/// is not possible there.
+pub fn is_in_guard(positions: Positions, at: Position) -> Bool {
+  let name =
+    positions.generated_word(positions, at)
+    |> result.map(positions.generated_name_at(positions, _))
+    |> result.unwrap("")
+  let code = positions.generated_code(positions)
+  use_in_guard(Ordinary(code), name, at) != Error(Nil)
+}
+
+/// True for a keyword and for a directory in an import. For both, Gleam gives
+/// the name of the imported module.
+fn has_no_name(positions: Positions, at: Position) -> Bool {
+  let code = positions.generated_code(positions)
+  let is_keyword =
+    positions.generated_word(positions, at)
+    |> result.map(positions.generated_name_at(positions, _))
+    |> result.map(tokens.is_keyword)
+    |> result.unwrap(False)
+  is_keyword || tokens.is_directory(code, at)
+}
+
+fn use_in_guard(
+  module: Module,
+  name: String,
+  at: Position,
+) -> Result(tokens.Use, Nil) {
+  use use_ <- list.find(tokens.in_guards(code(module), name))
+  tokens.touches(name_range(use_.at, name), Range(at, at))
+}
+
+/// Starts the search again at the definition of the name in the guard.
+fn started(
+  search: Search,
+  check: Check,
+  message: JsonValue,
+  module_of: fn(String) -> Module,
+) -> Step {
+  let place = {
+    use definition <- result.try(definitions(message) |> list.first)
+    use at <- result.map(case check.use_ {
+      tokens.Variable(..) -> Ok(definition.range.start)
+      tokens.Field(..) ->
+        module_of(definition.file)
+        |> code
+        |> tokens.field_of_type(definition.range.start.line, search.old_name)
+    })
+    #(definition.file, at)
+  }
+  let new_name =
+    json_value.get_string(search.request, ["params", "newName"])
+    |> result.unwrap("")
+  case place {
+    Ok(#(module, at)) ->
+      next(
+        Search(..search, asks: [Ask(module:, at:, new_name:, is_default: False)]),
+      )
+    Error(Nil) -> Finish(reply(search, "result", Null))
+  }
+}
+
+/// The places of an answer with one definition or with a list of them.
+fn definitions(message: JsonValue) -> List(Found) {
+  json_value.get(message, ["result"])
+  |> result.map(fn(result) {
+    case result {
+      Array(_) -> result
+      _ -> Array([result])
+    }
+  })
+  |> result.try(places)
+  |> result.unwrap([])
+}
+
+/// True if one of the places is the name of a module in an import. The search
+/// then started at a use of the module, for example at `route.parse`.
+fn has_import(search: Search) -> Bool {
+  use #(uri, module) <- list.any(dict.to_list(search.modules))
+  case tokens.import_name(code(module), search.old_name) {
+    Error(Nil) -> False
+    Ok(start) -> {
+      let name = name_range(start, search.old_name)
+      use place <- list.any(search.places)
+      place.file == uri && tokens.touches(place.range, name)
+    }
+  }
+}
+
+fn name_range(start: Position, name: String) -> Range {
+  let character = start.character + string.length(name)
+  Range(start, Position(..start, character:))
+}
+
+/// Adds each place where the renamed module is before a type. Gleam omits it
+/// if the type is an alias.
+fn with_types(search: Search) -> Search {
+  use <- bool.guard(!search.is_module, search)
+  use search, #(uri, module) <- list.fold(dict.to_list(search.modules), search)
+  use search, range <- list.fold(
+    tokens.before_types(code(module), search.old_name),
+    search,
+  )
+  with_place(search, uri, module, range)
+}
+
+/// The uses in guards that Gleam omitted.
+fn omitted(search: Search) -> List(Check) {
+  use <- bool.guard(search.is_module || search.old_name == "", [])
+  // The definition of a field is in a type, and that of a variable is not. In
+  // `Running(end:)`, one place has the name of the field and of the variable.
+  let is_field =
+    list.any(search.places, fn(place) {
+      dict.get(search.modules, place.file)
+      |> result.map(fn(module) {
+        tokens.is_in_type(code(module), place.range.start)
+      })
+      |> result.unwrap(False)
+    })
+  use #(uri, module) <- list.flat_map(dict.to_list(search.modules))
+  tokens.in_guards(code(module), search.old_name)
+  |> list.filter(fn(use_) {
+    let is_possible = case use_ {
+      tokens.Field(..) -> is_field
+      tokens.Variable(..) -> !is_field
+    }
+    let is_known =
+      list.any(search.places, fn(place) {
+        place.file == uri && place.range.start == use_.at
+      })
+    is_possible && !is_known
+  })
+  |> list.map(Check(uri, _))
+}
+
+fn check_question(search: Search, check: Check) -> JsonValue {
+  let #(method, at) = case check.use_ {
+    tokens.Variable(at:) -> #("textDocument/definition", at)
+    tokens.Field(record:, ..) -> #("textDocument/typeDefinition", record)
+  }
+  Object([
+    #("jsonrpc", String("2.0")),
+    #("id", question_id(search)),
+    #("method", String(method)),
+    #(
+      "params",
+      Object([
+        #("textDocument", Object([#("uri", String(check.module))])),
+        #("position", positions.to_json(at)),
+      ]),
+    ),
+  ])
+}
+
+/// Adds the place of a check if Gleam says that it is the same name: the
+/// variable has its definition at a place of the search, or the type of the
+/// record has the field.
+fn checked(search: Search, check: Check, message: JsonValue) -> Search {
+  let is_same = {
+    use definition <- list.any(definitions(message))
+    use place <- list.any(search.places)
+    use <- bool.guard(place.file != definition.file, False)
+    case check.use_ {
+      tokens.Variable(..) -> tokens.touches(definition.range, place.range)
+      tokens.Field(..) ->
+        dict.get(search.modules, place.file)
+        |> result.map(fn(module) {
+          tokens.is_in_definition(
+            code(module),
+            definition.range.start.line,
+            place.range.start,
+          )
+        })
+        |> result.unwrap(False)
+    }
+  }
+  case is_same, dict.get(search.modules, check.module) {
+    True, Ok(module) ->
+      name_range(check.use_.at, search.old_name)
+      |> with_place(search, check.module, module, _)
+    _, _ -> search
+  }
+}
+
+fn with_place(
+  search: Search,
+  uri: String,
+  module: Module,
+  range: Range,
+) -> Search {
+  let new_text = case search.kind {
+    Rename ->
+      json_value.get_string(search.request, ["params", "newName"])
+      |> result.unwrap("")
+    References -> ""
+  }
+  let place = Found(file: uri, range:, new_text:)
+  let found = case module {
+    Ordinary(_) -> Ok(place)
+    Component(file:, positions:, ..) ->
+      positions.exact_range(positions, range)
+      |> result.map(fn(range) { Found(..place, file:, range:) })
+    Broken(_) -> Error(Nil)
+  }
+  case found {
+    Ok(found) -> Search(..search, found: [found, ..search.found])
+    Error(Nil) -> search
+  }
+}
+
+fn code(module: Module) -> String {
+  case module {
+    Ordinary(source:) -> source
+    Component(positions:, ..) -> positions.generated_code(positions)
+    Broken(_) -> ""
+  }
+}
+
+// QUESTIONS AND ANSWERS -------------------------------------------------------
+
+fn question_id(search: Search) -> JsonValue {
+  let id = json_value.get(search.request, ["id"]) |> result.unwrap(Null)
+  String(
+    "gleamfc-" <> json_value.to_string(id) <> "-" <> int.to_string(search.count),
+  )
 }
 
 /// The request of the editor, with a different place and a different name.
 fn question(search: Search, ask: Ask) -> JsonValue {
-  let id = json_value.get(search.request, ["id"]) |> result.unwrap(Null)
-  let id =
-    "gleamfc-"
-    <> json_value.to_string(id)
-    <> "-"
-    <> int.to_string(list.length(search.asked))
   let params =
     json_value.get(search.request, ["params"])
     |> result.unwrap(Object([]))
@@ -165,7 +494,7 @@ fn question(search: Search, ask: Ask) -> JsonValue {
     References -> params
   }
   search.request
-  |> json_value.set("id", String(id))
+  |> json_value.set("id", question_id(search))
   |> json_value.set("params", params)
 }
 
@@ -225,6 +554,15 @@ fn add(
     |> result.lazy_unwrap(fn() { module_of(found.file) })
   let modules = dict.insert(search.modules, found.file, module)
   let search = Search(..search, modules:)
+  let old = text_at(module, found.range)
+  let found = without_module(found, old)
+  let is_other_module = search.is_module && old != "" && old != search.old_name
+  // For a module, Gleam also gives the name before an alias of its types.
+  use <- bool.guard(is_other_module, Ok(search))
+  let search = case ask.is_default {
+    True -> search
+    False -> Search(..search, places: [found, ..search.places])
+  }
   let keep = fn(search: Search, place) {
     Search(..search, found: [place, ..search.found])
   }
@@ -232,14 +570,7 @@ fn add(
   case module {
     Ordinary(_) if is_package && search.kind == Rename ->
       Error("gleamfc cannot rename this name, because it is in a package.")
-    Ordinary(source:) -> {
-      let line =
-        string.split(source, "\n")
-        |> list.drop(found.range.start.line)
-        |> list.first
-        |> result.unwrap("")
-      Ok(keep(search, without_module(found, positions.part(line, found.range))))
-    }
+    Ordinary(_) -> Ok(keep(search, found))
     Broken(_) if search.kind == References || ask.is_default -> Ok(search)
     Broken(file) ->
       Error("Correct the error in " <> short(file) <> " before you rename.")
@@ -248,8 +579,6 @@ fn add(
         True -> search
         False -> add_linked(search, ask, found, names)
       }
-      let old = positions.generated_name_at(positions, found.range)
-      let found = without_module(found, old)
       case positions.exact_range(positions, found.range) {
         Ok(range) -> Ok(keep(search, Found(..found, file:, range:)))
         Error(Nil) -> {
@@ -266,6 +595,20 @@ fn add(
         }
       }
     }
+  }
+}
+
+/// The text of a range in the module that Gleam knows.
+fn text_at(module: Module, range: Range) -> String {
+  case module {
+    Ordinary(source:) ->
+      string.split(source, "\n")
+      |> list.drop(range.start.line)
+      |> list.first
+      |> result.unwrap("")
+      |> positions.part(range)
+    Component(positions:, ..) -> positions.generated_name_at(positions, range)
+    Broken(_) -> ""
   }
 }
 
@@ -363,6 +706,13 @@ pub fn prepared(
   at: Position,
   result: JsonValue,
 ) -> JsonValue {
+  let is_possible = case positions.generated_name(positions, at) {
+    Ok(at) ->
+      !has_no_name(positions, at)
+      && { result != Null || is_in_guard(positions, at) }
+    Error(Nil) -> result != Null
+  }
+  use <- bool.guard(!is_possible, Null)
   let range = {
     let range = json_value.get(result, ["range"]) |> result.unwrap(result)
     use range <- result.try(positions.range_from_json(range))
