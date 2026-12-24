@@ -17,6 +17,7 @@ import gleamfc/language_server/positions.{type Position, Position, Range}
 import gleamfc/language_server/style
 import gleamfc/sfc
 import gleamfc/template
+import gleamfc/text
 
 /// The answer to a hover request. It is null for a place with no text. The
 /// result is an error if Gleam knows more: in Gleam code, and in the call of a
@@ -290,7 +291,7 @@ fn event(
   case list.drop(parts, index) {
     [part, ..] if index > 0 -> modifier(part) |> with(part)
     _ ->
-      Ok(event_text(string.drop_start(event, 3), has_decoder, own_events))
+      Ok(event_text(text.drop_start(event, 3), has_decoder, own_events))
       |> with(event)
   }
 }
@@ -377,7 +378,7 @@ fn block(prefix: String) -> Result(String, Nil) {
   let example = fn(markup, text) {
     Ok("```html\n" <> markup <> "\n```\n\n" <> text)
   }
-  case string.drop_start(prefix, 2) {
+  case text.drop_start(prefix, 2) {
     "if" ->
       example(
         "{#if count > 9}Many{:else if count > 0}Some{:else}None{/if}",

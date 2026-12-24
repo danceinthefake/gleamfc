@@ -6,6 +6,7 @@
 
 import gleam/bool
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/order.{Lt}
 import gleam/string
 import gleamfc/language_server/positions.{
@@ -159,6 +160,89 @@ fn before_types_loop(
     }
     [_, ..rest] -> before_types_loop(rest, module, found)
     [] -> list.reverse(found)
+  }
+}
+
+/// The uses of a type that the module imports by its name, for example `Box`
+/// for `import app/shape.{type Box}`. The first range is the import. The list
+/// is empty if a constructor has the same name.
+pub fn imported_type(code: String, name: String) -> List(Range) {
+  use <- bool.guard(!string.contains(code, "type " <> name), [])
+  let names = imported_names(tokens(code), None, [])
+  let range = fn(at: Position) {
+    Range(at, Position(..at, character: at.character + string.length(name)))
+  }
+  let is_constructor =
+    list.contains(list.map(names, fn(item) { #(item.0, item.1) }), #(
+      False,
+      name,
+    ))
+    || defines_constructor(code, name)
+  case list.find(names, fn(item) { item.0 && item.1 == name }) {
+    Ok(#(_, _, at)) if !is_constructor -> [
+      range(at),
+      ..uses(tokens(code), name, at, [])
+    ]
+    _ -> []
+  }
+}
+
+/// The names in the braces of the imports: true for a type, the name, and its
+/// place. For `Box as Other`, this is `Other`.
+fn imported_names(
+  tokens: List(Token),
+  previous: Option(Bool),
+  found: List(#(Bool, String, Position)),
+) -> List(#(Bool, String, Position)) {
+  // `previous` is the kind of the names, and it is `None` outside of braces.
+  case tokens, previous {
+    [Token("import", Position(character: 0, ..)), ..rest], _ -> {
+      let is_end = fn(token: Token) {
+        token.at.character == 0 && token.text != "}"
+      }
+      let after =
+        list.drop_while(rest, fn(token) { token.text != "{" && !is_end(token) })
+      case after {
+        [Token("{", _), ..rest] -> imported_names(rest, Some(False), found)
+        _ -> imported_names(after, None, found)
+      }
+    }
+    [Token("}", _), ..rest], _ -> imported_names(rest, None, found)
+    [Token(",", _), ..rest], Some(_) -> imported_names(rest, Some(False), found)
+    [Token("type", _), ..rest], Some(_) ->
+      imported_names(rest, Some(True), found)
+    [_, Token("as", _), Token(name, at), ..rest], Some(is_type)
+    | [Token(name, at), ..rest], Some(is_type)
+    -> imported_names(rest, previous, [#(is_type, name, at), ..found])
+    [_, ..rest], None -> imported_names(rest, None, found)
+    [], _ -> found
+  }
+}
+
+/// True if a type of the module can have a constructor with this name.
+fn defines_constructor(code: String, name: String) -> Bool {
+  use pair <- list.any(list.window_by_2(tokens(code)))
+  let #(before, token) = pair
+  // A constructor is the first name on its line or after the brace.
+  let is_first = before.text == "{" || before.at.line < token.at.line
+  is_first && token.text == name && is_in_type(code, token.at)
+}
+
+fn uses(
+  tokens: List(Token),
+  name: String,
+  import_: Position,
+  found: List(Range),
+) -> List(Range) {
+  case tokens {
+    [] -> list.reverse(found)
+    // The type of a different module: `other.Box`.
+    [Token(".", _), Token(_, _), ..rest] -> uses(rest, name, import_, found)
+    [Token(text, at), ..rest] if text == name && at != import_ -> {
+      let end = Position(..at, character: at.character + string.length(name))
+      uses(rest, name, import_, [Range(at, end), ..found])
+    }
+    [_, ..rest] -> uses(rest, name, import_, found)
   }
 }
 

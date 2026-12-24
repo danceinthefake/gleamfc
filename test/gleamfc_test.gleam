@@ -793,13 +793,13 @@ pub fn maps_code_after_a_script_tag_with_an_arrow_test() {
 
 pub fn maps_a_condition_of_a_class_test() {
   let source = "<script args=\"on: Bool\"></script>\n<p class:on={on}>on</p>"
-  assert mapped(source, "on)])") == Ok(#(2, 14))
+  assert mapped(source, "on {") == Ok(#(2, 14))
 }
 
 pub fn an_error_on_generated_code_points_to_the_code_in_it_test() {
   let source = "<script args=\"on: Int\"></script>\n<p class:a={on}>x</p>"
   let #(module, map) = map_for(source)
-  let #(line, column) = last_position(module, "#(\"a\", on)")
+  let #(line, column) = last_position(module, "case on {")
   let number = string.inspect(line)
   let output =
     "  ┌─ src/hello.gleam:"
@@ -808,7 +808,7 @@ pub fn an_error_on_generated_code_points_to_the_code_in_it_test() {
     <> string.inspect(column)
     <> "\n  │\n"
     <> number
-    <> " │ x\n  │ ^^^^^^^^^^ Label"
+    <> " │ x\n  │ ^^^^^^^^^ Label"
   let modules = [
     sourcemap.Module(
       generated_path: "src/hello.gleam",
@@ -899,8 +899,26 @@ pub fn aria_attributes_take_a_bool_test() {
 
 pub fn conditional_class_test() {
   assert string.contains(
-    module_of("<p class=\"a\" class:is-on={on} />"),
-    "gleamfc_attribute.classes([#(\"is-on\", on)])",
+    module_of("<p class=\"a\" class:is-on={on} class:b={b} id=\"c\" />"),
+    "[gleamfc_attribute.class(\"a\" <> case on {
+True -> \" is-on\"
+False -> \"\"
+} <> case b {
+True -> \" b\"
+False -> \"\"
+}), gleamfc_attribute.attribute(\"id\", \"c\")]",
+  )
+  // The value of `class` can be any expression.
+  assert string.contains(
+    module_of("<p class={a |> f} class:b={b} />"),
+    "class({ a |> f } <> case b {",
+  )
+  // Without a `class` directly before it, the class is an attribute.
+  assert string.contains(
+    module_of("<p class=\"a\" id=\"c\" class:b={b} />"),
+    "\"c\"), gleamfc_attribute.class(case b {
+True -> \"b\"
+",
   )
   assert string.contains(module_of("<p class:on />"), "needs a Bool in braces")
 }
@@ -1782,6 +1800,29 @@ pub fn a_function_as_a_message_has_a_hint_test() {
   assert !string.contains(output("a.Element(Msg)"), "Hint")
 }
 
+pub fn a_private_type_in_a_view_has_a_hint_test() {
+  // `hole` is a value too, so the code of the view is in a private function.
+  let source =
+    "<script>\ntype Span\n</script>\n{#each [] as hole}<.hole sp={hole} />{/each}\n{#view hole(sp: Span)}<b />{/view}"
+  let #(module, map) = map_for(source)
+  let #(line, _) = last_position(module, "pub fn hole(")
+  let output =
+    "error: Private type used in public interface\n  ┌─ src/hello.gleam:"
+    <> string.inspect(line)
+    <> ":1\n\nThe following type is private, but is being used by this public export.\n\n    Span\n\nPrivate types can only be used here.\n"
+  let modules = [
+    sourcemap.Module(
+      generated_path: "src/hello.gleam",
+      source_path: "src/hello.gleamfc",
+      source:,
+      map:,
+    ),
+  ]
+  let output = sourcemap.rewrite(output, modules)
+  assert string.contains(output, "┌─ src/hello.gleamfc:5:8\n")
+  assert string.contains(output, "must be too:\npub type Span\n")
+}
+
 // KEYS ------------------------------------------------------------------------
 
 pub fn a_key_block_is_a_keyed_list_of_one_item_test() {
@@ -2209,4 +2250,29 @@ pub fn a_file_with_only_styles_has_a_definition_test() {
     module("<script>\npub const a = 1\n</script>"),
     constant,
   )
+}
+
+// OTHER ALPHABETS -------------------------------------------------------------
+
+pub fn drop_start_counts_characters_test() {
+  assert text.drop_start("a—⚠bé", 3) == "bé"
+  assert text.drop_start("abc", 0) == "abc"
+  assert text.drop_start("abc", 4) == ""
+}
+
+pub fn the_formatter_keeps_text_that_is_not_ascii_test() {
+  let format = fn(code) { Ok(string.trim(code) <> "\n") }
+  let source =
+    "<p>— ⚠ — 👍🏽</p>\n<script args='a: String = \"—⚠\",  b: Int'>\n// ── é ──\n\nconst c = \"—\"\n\n</script>\n<p>——</p>\n{#view d(e:   Int)}—{/view}\n<style>\n.f::after { content: \"—\" }\n</style>\n"
+  assert formatter.component(source, "a.gleamfc", format)
+    == Ok(
+      "<p>— ⚠ — 👍🏽</p>\n<script args='a: String = \"—⚠\", b: Int'>\n// ── é ──\n\nconst c = \"—\"\n</script>\n<p>——</p>\n{#view d(e:   Int)}—{/view}\n<style>\n.f::after { content: \"—\" }\n</style>\n",
+    )
+}
+
+pub fn a_fault_of_the_formatter_does_not_change_the_file_test() {
+  let format = fn(_) { Ok("</script><p>") }
+  let assert Error(message) =
+    formatter.component("<script>\nconst a = 1\n</script>", "a.gleamfc", format)
+  assert string.contains(message, "the file did not change")
 }

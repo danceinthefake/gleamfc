@@ -17,8 +17,13 @@ pub fn view(message message: Message, name name: String) {
   gleamfc_element.element(
     "li",
     [
-      gleamfc_attribute.attribute("class", "entry"),
-      gleamfc_attribute.classes([#("own", is_own)]),
+      gleamfc_attribute.class(
+        "entry"
+        <> case is_own {
+          True -> " own"
+          False -> ""
+        },
+      ),
       gleamfc_attribute.class("gleamfc-chat-ui-entry"),
     ],
     [

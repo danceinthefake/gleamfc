@@ -398,7 +398,7 @@ fn compile_file(
 
 fn relative_to(file: String, dir: String) -> String {
   case string.starts_with(file, dir <> "/") {
-    True -> string.drop_start(file, string.length(dir) + 1)
+    True -> text.drop_start(file, string.length(dir) + 1)
     False -> file
   }
 }

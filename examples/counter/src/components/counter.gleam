@@ -79,8 +79,13 @@ pub fn view(model model: Model) {
       gleamfc_element.element(
         "p",
         [
-          attribute.attribute("class", "count"),
-          attribute.classes([#("negative", model.count < 0)]),
+          attribute.class(
+            "count"
+            <> case model.count < 0 {
+              True -> " negative"
+              False -> ""
+            },
+          ),
           attribute.attribute("data-count", int.to_string(model.count)),
           attribute.class("gleamfc-components-counter"),
         ],

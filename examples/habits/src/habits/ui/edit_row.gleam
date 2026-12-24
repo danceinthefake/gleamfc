@@ -22,8 +22,13 @@ pub fn view(
   gleamfc_element.element(
     "div",
     [
-      gleamfc_attribute.attribute("class", "row"),
-      gleamfc_attribute.classes([#("dragged", is_dragged)]),
+      gleamfc_attribute.class(
+        "row"
+        <> case is_dragged {
+          True -> " dragged"
+          False -> ""
+        },
+      ),
       gleamfc_event.prevent_default(gleamfc_event.on(
         "dragenter",
         gleamfc_decode.success(DraggedOver(habit.id)),

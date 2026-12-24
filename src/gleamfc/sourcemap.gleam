@@ -147,8 +147,9 @@ fn view_code(
 ) -> List(Mark) {
   case list.drop_while(starts, fn(start) { start.0 != view.name }) {
     [#(_, first), #(_, next), ..] ->
-      list.filter(code, fn(mark) { mark.line >= first && mark.line < next })
-    [#(_, first)] -> list.filter(code, fn(mark) { mark.line >= first })
+      list.drop_while(code, fn(mark) { mark.line < first })
+      |> list.take_while(fn(mark) { mark.line < next })
+    [#(_, first)] -> list.drop_while(code, fn(mark) { mark.line < first })
     [] -> []
   }
 }
@@ -159,20 +160,22 @@ fn view_source(
   view: codegen.View,
   views: List(codegen.View),
 ) -> List(Mark) {
-  let is_in = fn(mark: Mark, view: codegen.View) {
-    case view.place {
-      None -> False
-      Some(#(start, end)) -> {
-        let at = #(mark.line, mark.column)
-        compare(at, start) != order.Lt && compare(at, end) == order.Lt
-      }
-    }
+  // The marks are in the order of the file.
+  let is_before = fn(mark: Mark, place: #(Int, Int)) {
+    mark.line < place.0 || mark.line == place.0 && mark.column < place.1
   }
-  case view.place, views {
-    Some(_), _ -> list.filter(source, is_in(_, view))
-    None, [_] -> source
-    None, _ ->
-      list.filter(source, fn(mark) { !list.any(views, is_in(mark, _)) })
+  case view.place {
+    Some(#(start, end)) ->
+      list.drop_while(source, is_before(_, start))
+      |> list.take_while(is_before(_, end))
+    None -> {
+      let places =
+        list.filter_map(views, fn(view) { option.to_result(view.place, Nil) })
+      use mark <- list.filter(source)
+      !list.any(places, fn(place) {
+        !is_before(mark, place.0) && is_before(mark, place.1)
+      })
+    }
   }
 }
 
@@ -1018,6 +1021,12 @@ fn rewrite_lines(
               lookup_range(module.map, start, end)
               |> result.map(fn(place) { #(place, rest) }),
             )
+            use <- result.lazy_or(
+              public_view(module.map, start)
+              |> result.map(fn(place) {
+                #(first_line([place.0, place.1], place.0), rest)
+              }),
+            )
             use #(from, to) <- result.map(condition(module.map, start))
             #(first_line([from, to], from), swap_first_message(rest))
           }
@@ -1136,6 +1145,27 @@ fn first_line(
   #(first.0, first.1, last - first.1 + 1)
 }
 
+/// The name of a `{#view}` for its public function, if the function only calls
+/// the one that has the code of the view. See `codegen.function_name`. The
+/// result is the source position of the first and the last character.
+pub fn public_view(
+  map: SourceMap,
+  at: #(Int, Int),
+) -> Result(#(#(Int, Int), #(Int, Int)), Nil) {
+  use line <- result.try(nth(map.generated_lines, at.0 - 1))
+  use <- guard(!string.starts_with(line, "pub fn "), Error(Nil))
+  use #(name, _) <- result.try(string.split_once(text.drop_start(line, 7), "("))
+  let start = "fn " <> codegen.function_name(name, [name])
+  use #(_, number) <- result.try(
+    list.index_map(map.generated_lines, fn(line, index) { #(line, index + 1) })
+    |> list.find(fn(line) { string.starts_with(line.0, start <> "(") }),
+  )
+  let end = string.length(start)
+  use from <- result.try(lookup(map, number, end - string.length(name) + 1))
+  use to <- result.map(lookup(map, number, end))
+  #(from, to)
+}
+
 /// Finds the condition of an `{#if}` for the `True` or the `False` that
 /// gleamfc generated for it. If a condition is not a `Bool`, Gleam reports
 /// these patterns and not the condition. The result is the source position of
@@ -1148,7 +1178,7 @@ pub fn condition(
   at: #(Int, Int),
 ) -> Result(#(#(Int, Int), #(Int, Int)), Nil) {
   use line <- result.try(nth(map.generated_lines, at.0 - 1))
-  let code = string.drop_start(line, at.1 - 1)
+  let code = text.drop_start(line, at.1 - 1)
   let is_branch =
     string.starts_with(code, "True ->") || string.starts_with(code, "False ->")
   use <- guard(!is_branch || lookup(map, at.0, at.1) != Error(Nil), Error(Nil))
@@ -1205,14 +1235,26 @@ fn swap_first_message(lines: List(String)) -> List(String) {
 
 /// The hint for a message of Gleam about markup. If an event handler is a
 /// function without its arguments, the type of the messages is a function.
-/// Gleam then reports the markup around it, not the handler.
+/// Gleam then reports the markup around it, not the handler. A view is always
+/// public, so it cannot use a private type.
 pub fn hint(message: String) -> Result(String, Nil) {
+  let private_type = {
+    let start = "being used by this public export."
+    use #(_, rest) <- result.try(string.split_once(message, start))
+    string.trim_start(rest) |> string.split("\n") |> list.first
+  }
   let is_function_message =
     string.contains(message, "Element(fn(")
     || string.contains(message, "Attribute(fn(")
-  case is_function_message {
-    False -> Error(Nil)
-    True ->
+  case private_type, is_function_message {
+    Ok(name), _ ->
+      Ok(
+        "Hint: The views of a component file are public, so this type must be too:
+pub type "
+        <> string.trim(name),
+      )
+    _, False -> Error(Nil)
+    _, True ->
       Ok(
         "Hint: An event handler in this markup is a function, not a message. Give it
 its arguments. If it gets the value of the event, write _ there, for

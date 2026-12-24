@@ -264,14 +264,15 @@ fn script_tail(script: String, rest: String) -> String {
 
 fn import_alias(rest: String) -> #(String, String) {
   let rest = string.trim_start(rest)
+  // `rest` goes to the end of the script, so read only one line of it.
   let module =
-    rest
+    text.first_line(rest)
     |> string.to_graphemes
     |> list.take_while(fn(c) {
       string.contains("abcdefghijklmnopqrstuvwxyz0123456789_/", c) && c != ""
     })
     |> string.concat
-  let after = string.drop_start(rest, string.length(module))
+  let after = text.drop_start(rest, string.length(module))
   let after = case after {
     ".{" <> unqualified ->
       case string.split_once(unqualified, "}") {
@@ -285,6 +286,7 @@ fn import_alias(rest: String) -> #(String, String) {
     "as " <> named ->
       named
       |> string.trim_start
+      |> text.first_line
       |> string.to_graphemes
       |> list.take_while(fn(c) {
         text.is_name(c) || string.contains("0123456789", c) && c != ""
@@ -1022,8 +1024,74 @@ fn element_attributes(
     ]
     None -> []
   }
-  list.map(attributes, generate_attribute(_, aliases))
-  |> list.append(scope_attribute)
+  generate_attributes(attributes, aliases) |> list.append(scope_attribute)
+}
+
+fn generate_attributes(
+  attributes: List(Attribute),
+  aliases: Aliases,
+) -> List(String) {
+  let #(base, others) = case attributes {
+    // The braces keep `class={a |> b}` together, because more text follows.
+    [Value(name: "class", parts: [Code(code)]), ClassIf(..), ..] -> #(
+      Some("{ " <> code <> " }"),
+      list.drop(attributes, 1),
+    )
+    [Value(name: "class", parts:), ClassIf(..), ..] -> #(
+      Some(parts_expression(parts)),
+      list.drop(attributes, 1),
+    )
+    _ -> #(None, attributes)
+  }
+  let #(conditional, rest) = list.split_while(others, is_class_if)
+  case base, conditional, attributes {
+    _, [_, ..], _ -> [
+      aliases.attribute <> ".class(" <> class_value(base, conditional) <> ")",
+      ..generate_attributes(rest, aliases)
+    ]
+    _, _, [attribute, ..rest] -> [
+      generate_attribute(attribute, aliases),
+      ..generate_attributes(rest, aliases)
+    ]
+    _, _, [] -> []
+  }
+}
+
+fn is_class_if(attribute: Attribute) -> Bool {
+  case attribute {
+    ClassIf(..) -> True
+    _ -> False
+  }
+}
+
+/// One value for `class="a" class:b={on}`. Lustre joins two class attributes
+/// with a space, also if one of them is empty. Thus, one attribute for each
+/// class adds spaces to the HTML.
+fn class_value(base: Option(String), conditional: List(Attribute)) -> String {
+  let classes =
+    list.index_map(conditional, fn(attribute, index) {
+      let space = case base, index {
+        None, 0 -> ""
+        _, _ -> " "
+      }
+      class_if(attribute, space)
+    })
+  case base {
+    Some(base) -> string.join([base, ..classes], " <> ")
+    None -> string.join(classes, " <> ")
+  }
+}
+
+fn class_if(attribute: Attribute, space: String) -> String {
+  case attribute {
+    ClassIf(name:, condition:) ->
+      "case "
+      <> argument(condition)
+      <> " {\nTrue -> "
+      <> text.gleam_string(space <> name)
+      <> "\nFalse -> \"\"\n}"
+    _ -> "\"\""
+  }
 }
 
 fn if_chain(
@@ -1089,13 +1157,8 @@ fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
       <> "(case "
       <> argument(code)
       <> " {\nTrue -> \"true\"\nFalse -> \"false\"\n})"
-    ClassIf(name:, condition:) ->
-      aliases.attribute
-      <> ".classes([#("
-      <> text.gleam_string(name)
-      <> ", "
-      <> argument(condition)
-      <> ")])"
+    ClassIf(..) ->
+      aliases.attribute <> ".class(" <> class_if(attribute, "") <> ")"
     Value(name:, parts:) ->
       aliases.attribute
       <> ".attribute("

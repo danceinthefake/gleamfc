@@ -189,11 +189,7 @@ fn tags(
         Item(..item, detail:, needs: Some(module))
       })
     })
-  let elements = case list.contains(open, OpenTag("svg")) {
-    True -> codegen.svg_elements
-    False -> template.html_names
-  }
-  list.map(elements, plain(_, Element, ""))
+  list.map(elements(open), plain(_, Element, ""))
   |> list.append(local, _)
   |> list.append(imported, _)
   |> list.append(others)
@@ -335,6 +331,37 @@ fn class_conditions(source: String) -> List(Item) {
   use name <- list.map(style.classes(source))
   let label = "class:" <> name
   snippet(label, ClassName, label <> "={$1}", "Bool")
+}
+
+/// The elements that can be in the open tags. A small view can be a part of an
+/// `<svg>` in another place, so its first level can have each element.
+fn elements(open: List(Open)) -> List(String) {
+  let parents =
+    list.filter_map(open, fn(item) {
+      case item {
+        OpenTag(name) if name != "" ->
+          case string.contains(name, ".") {
+            True -> Error(Nil)
+            False -> Ok(name)
+          }
+        _ -> Error(Nil)
+      }
+    })
+  let svg = ["a", "title", ..codegen.svg_elements]
+  case parents {
+    [] -> list.append(template.html_names, codegen.svg_elements) |> list.unique
+    ["foreignObject", ..] -> template.html_names
+    ["a", ..rest] | ["title", ..rest] ->
+      case list.any(rest, html.is_svg) {
+        True -> svg
+        False -> template.html_names
+      }
+    [tag, ..] ->
+      case html.is_svg(tag) {
+        True -> svg
+        False -> template.html_names
+      }
+  }
 }
 
 // BLOCKS ----------------------------------------------------------------------

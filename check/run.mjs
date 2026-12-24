@@ -22,7 +22,8 @@ const limit = 6;
 /** Each job has a name and a function. The jobs in `together` run at the same time. */
 const together = {
   // The longest job comes first.
-  fuzz: (job) => job.browser("run.mjs", "fuzz"),
+  // The seed stays the same if Hex refuses a request and the check starts again.
+  fuzz: (job) => job.browser(`run.mjs --seed=${Math.floor(Math.random() * 1_000_000)}`, "fuzz"),
   private: noPrivateText,
   async documents(job) {
     if (spawnSync("docgraph", ["--version"]).error) return job.skip("docgraph is not installed");
@@ -35,6 +36,7 @@ const together = {
     await job.run("gleam test --target erlang");
   },
   oldest: oldestPackages,
+  common: commonPackages,
   async counter(job) {
     await example(job, "counter");
     // These tests use the build of the counter.
@@ -87,13 +89,21 @@ async function example(job, name) {
 
 /** gleamfc must also work with the oldest packages that `gleam.toml` permits. */
 async function oldestPackages(job) {
-  const path = join(work, "oldest");
+  await withPackages(job, "oldest", (packages) => packages.replace(/">= ([\d.]+) and < [\d.]+"/g, '"$1"'));
+}
+
+/** `string.drop_start` of this version counts bytes on JavaScript, and many projects still have it. */
+async function commonPackages(job) {
+  await withPackages(job, "common", (packages) => packages.replace(/(gleam_stdlib = )"[^"]*"/, '$1"1.1.0"'));
+}
+
+async function withPackages(job, name, change) {
+  const path = join(work, name);
   mkdirSync(path, { recursive: true });
-  for (const name of ["src", "test"]) cpSync(join(copy, name), join(path, name), { recursive: true });
+  for (const folder of ["src", "test"]) cpSync(join(copy, folder), join(path, folder), { recursive: true });
   const [before, after] = readFileSync(join(copy, "gleam.toml"), "utf8").split("[dependencies]");
   const [packages, rest] = after.split("[dev_dependencies]");
-  const oldest = packages.replace(/">= ([\d.]+) and < [\d.]+"/g, '"$1"');
-  writeFileSync(join(path, "gleam.toml"), `${before}[dependencies]${oldest}[dev_dependencies]${rest}`);
+  writeFileSync(join(path, "gleam.toml"), `${before}[dependencies]${change(packages)}[dev_dependencies]${rest}`);
   await job.run("gleam test", path);
 }
 

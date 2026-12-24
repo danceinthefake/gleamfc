@@ -18,6 +18,7 @@ import gleamfc/language_server/outline
 import gleamfc/language_server/positions.{type Position, Position, Range}
 import gleamfc/language_server/tokens.{type Token, Token}
 import gleamfc/sfc
+import gleamfc/text
 
 /// A name that Gleam does not know.
 pub type Missing {
@@ -48,7 +49,16 @@ pub fn missing(message: String) -> Result(Missing, Nil) {
     between("The type `", "` is not defined or imported in this module")
     |> result.map(Type),
   )
-  between("constructor `", "` is not in scope here") |> result.map(Constructor)
+  use <- result.lazy_or(
+    between("constructor `", "` is not in scope here")
+    |> result.map(Constructor),
+  )
+  // Only the type is imported, and the constructor has the same name.
+  use #(before, _) <- result.try(string.split_once(
+    message,
+    "` is a type, it cannot be used as a value",
+  ))
+  string.split(before, "`") |> list.last |> result.map(Constructor)
 }
 
 /// The actions that import a name to the component file `file`. `own` is the
@@ -115,7 +125,7 @@ fn public(source: String, start: String, is_own: Bool) -> List(String) {
 fn starts_with_name(text: String, name: String) -> Bool {
   string.starts_with(text, name)
   && {
-    let next = string.drop_start(text, string.length(name)) |> string.first
+    let next = text.drop_start(text, string.length(name)) |> string.first
     !result.unwrap(result.map(next, positions.is_name_char), False)
   }
 }

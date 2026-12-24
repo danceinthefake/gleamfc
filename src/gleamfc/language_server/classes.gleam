@@ -22,7 +22,7 @@ pub fn at(source: String, at: Position) -> Result(#(String, Range), Nil) {
   use <- bool.guard(class == "", Error(Nil))
   let before = string.drop_end(before, string.length(start))
   let after =
-    string.drop_start(after, string.length(class) - string.length(start))
+    text.drop_start(after, string.length(class) - string.length(start))
   let character = at.character - positions.utf16_length(start)
   let from = positions.Position(..at, character:)
   let range = Range(from, positions.after(from, class))
@@ -135,9 +135,11 @@ fn is_use(before: String, class: String, after: String) -> Bool {
 }
 
 fn is_word_end(after: String) -> Bool {
-  list.any(["", " ", "\n", "\t", "\"", "'", "=", ">", "/"], fn(char) {
-    string.slice(after, 0, 1) == char
-  })
+  after == ""
+  || list.any([" ", "\n", "\t", "\"", "'", "=", ">", "/"], string.starts_with(
+    after,
+    _,
+  ))
 }
 
 /// The texts before and after each place that has the name as a full word.
@@ -157,10 +159,14 @@ fn occurrences_loop(
     Ok(#(start, after)) -> {
       let before = before <> start
       let is_word =
-        list.any(["", " ", "\n", "\t", "\"", "'", ":", "}"], fn(char) {
-          string.slice(before, -1, 1) == char
-        })
-        && is_word_end(after)
+        is_word_end(after)
+        && {
+          before == ""
+          || list.any([" ", "\n", "\t", "\"", "'", ":", "}"], string.ends_with(
+            before,
+            _,
+          ))
+        }
       let found = case is_word {
         True -> [#(before, after), ..found]
         False -> found

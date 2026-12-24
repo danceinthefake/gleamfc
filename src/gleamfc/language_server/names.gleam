@@ -205,12 +205,15 @@ fn argument_places(names: List(Position), positions: Positions) -> List(Place) {
 /// The places of the names of each parameter, from the head of a function. A
 /// parameter has a name, or a label and a name.
 fn header(lines: List(#(Int, String)), name: Position) -> List(List(Position)) {
-  let text = list.map(lines, fn(line) { line.1 }) |> string.join("\n")
+  let text =
+    list.take_while(lines, fn(line) { line.1 != "}" })
+    |> list.map(fn(line) { line.1 })
+    |> string.join("\n")
   let before = case string.split_once(text, "(") {
     Ok(#(before, _)) -> string.length(before) + 1
     Error(Nil) -> 0
   }
-  string.drop_start(text, before)
+  text.drop_start(text, before)
   |> string.to_graphemes
   |> header_loop(Position(name.line, before), 0, InNames, [], [])
 }

@@ -32,8 +32,16 @@ pub fn view(habit habit: Habit, days days: List(Int), today today: Int) {
               "button",
               [
                 gleamfc_attribute.attribute("type", "button"),
-                gleamfc_attribute.classes([#("done", is_done)]),
-                gleamfc_attribute.classes([#("today", day == today)]),
+                gleamfc_attribute.class(
+                  case is_done {
+                    True -> "done"
+                    False -> ""
+                  }
+                  <> case day == today {
+                    True -> " today"
+                    False -> ""
+                  },
+                ),
                 gleamfc_attribute.attribute(
                   "aria-label",
                   browser.long_name(day),

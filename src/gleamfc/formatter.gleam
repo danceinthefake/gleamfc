@@ -50,22 +50,54 @@ pub fn component(
       int.compare(b.line, a.line)
       |> order.break_tie(int.compare(b.column, a.column))
     })
-  use text <- result.map(
+  use text <- result.try(
     list.try_fold(places, text, fn(text, place) {
       let #(before, after) = split_at(text, place.line, place.column)
       case place.part {
         ViewHeader -> Ok(before <> view_header(before, after))
         Script(block) -> {
-          let after = string.drop_start(after, string.length(block.content))
+          let after = text.drop_start(after, string.length(block.content))
           use code <- result.map(script_code(block, format))
           script_tag(before, block.attributes) <> code <> after
         }
       }
     }),
   )
+  use text <- result.map(check(text, component, path))
   case string.contains(source, "\r\n") {
     True -> string.replace(text, "\n", "\r\n")
     False -> text
+  }
+}
+
+/// A fault in this module must not damage a file. Thus, the new text must have
+/// the same parts as the old text.
+fn check(
+  text: String,
+  component: sfc.Component,
+  path: String,
+) -> Result(String, String) {
+  let is_same = case sfc.parse(text) {
+    Ok(new) ->
+      style_text(new) == style_text(component)
+      && list.length(new.markup) == list.length(component.markup)
+    Error(_) -> False
+  }
+  case is_same {
+    True -> Ok(text)
+    False ->
+      Error(
+        "error: gleamfc cannot format "
+        <> path
+        <> " correctly, so the file did not change. This is a fault in gleamfc.",
+      )
+  }
+}
+
+fn style_text(component: sfc.Component) -> String {
+  case component.style {
+    Some(block) -> string.replace(block.content, "\r\n", "\n")
+    None -> ""
   }
 }
 
@@ -86,7 +118,7 @@ fn split_at(text: String, line: Int, column: Int) -> #(String, String) {
   let last =
     list.first(rest) |> result.unwrap("") |> string.slice(0, column - 1)
   let before = string.join(list.append(lines, [last]), "\n")
-  #(before, string.drop_start(text, string.length(before)))
+  #(before, text.drop_start(text, string.length(before)))
 }
 
 fn script_code(
@@ -127,7 +159,7 @@ fn script_tag(before: String, attributes: List(#(String, String))) -> String {
 /// Formats the arguments of the `{#view}` at the start of `after`.
 fn view_header(before: String, after: String) -> String {
   let formatted = {
-    let start = cursor.new(string.drop_start(after, 1), 1, 1)
+    let start = cursor.new(text.drop_start(after, 1), 1, 1)
     use #(header, rest) <- result.try(cursor.take_expression(start))
     use #(name, args) <- result.map(string.split_once(header, "("))
     let args = string.drop_end(string.trim_end(args), 1)

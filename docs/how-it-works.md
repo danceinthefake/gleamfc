@@ -191,13 +191,13 @@ It copies the files of the repository to `build/check/` and runs everything in t
 | `--quick` | Omit the tutorial and the quick start. They need most of the time, because Hex, the package server, limits the requests. |
 | `--only=NAME,NAME` | Run only these checks. A wrong name shows the list. |
 
-The checks also make sure that the formatting is correct, that the committed modules are current, that the oldest permitted packages work, and that no file has your user name, your email address, or your home directory. If `docgraph` is not installed, the program omits the check of the links between the documents.
+The checks also make sure that the formatting is correct, that the committed modules are current, that the oldest permitted packages and a common older version of the standard library work, and that no file has your user name, your email address, or your home directory. If `docgraph` is not installed, the program omits the check of the links between the documents.
 
 You can also run each part from the repository root:
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 242 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 250 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, files with errors do not crash the compiler, and the language server gives correct places during random edits. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |
 | `cd quickstart && node tutorial.mjs` | Each step of the [tutorial](tutorial.md) works, and the messages are the same as in the text. |

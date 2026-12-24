@@ -127,9 +127,10 @@ pub fn view(model model: Model) {
                           gleamfc_element.element(
                             "span",
                             [
-                              gleamfc_attribute.classes([
-                                #("own", person == name),
-                              ]),
+                              gleamfc_attribute.class(case person == name {
+                                True -> "own"
+                                False -> ""
+                              }),
                               gleamfc_attribute.class("gleamfc-chat-ui-window"),
                             ],
                             [gleamfc_element.text(person)],

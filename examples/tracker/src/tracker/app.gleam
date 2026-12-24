@@ -51,9 +51,10 @@ pub fn view(model model: Model) {
                       "a",
                       [
                         gleamfc_attribute.attribute("href", route.href(page)),
-                        gleamfc_attribute.classes([
-                          #("current", page == model.route),
-                        ]),
+                        gleamfc_attribute.class(case page == model.route {
+                          True -> "current"
+                          False -> ""
+                        }),
                         gleamfc_attribute.attribute(
                           "aria-current",
                           case page == model.route {

@@ -1,5 +1,6 @@
 //// Small text helpers that the parsers share.
 
+import gleam/bool
 import gleam/list
 import gleam/string
 
@@ -21,6 +22,10 @@ fn split(
   separator: String,
   quotes: List(String),
 ) -> List(String) {
+  // Most texts do not have the separator.
+  let is_whole =
+    !string.contains(separator, " ") && !string.contains(text, separator)
+  use <- bool.guard(is_whole, [text])
   split_loop(
     string.to_graphemes(text),
     string.to_graphemes(separator),
@@ -156,4 +161,25 @@ pub fn gleam_string(text: String) -> String {
     |> string.replace("\r", "\\r")
     |> string.replace("\t", "\\t")
   "\"" <> escaped <> "\""
+}
+
+/// The text without its first characters. In many versions of the standard
+/// library, `string.drop_start` cuts at the wrong place on JavaScript if the
+/// dropped part has a character that is not ASCII, for example `—`.
+pub fn drop_start(text: String, count: Int) -> String {
+  // The text starts with `dropped`, so the split is at the first character.
+  // This does not read the rest of the text, which can be a full file.
+  let dropped = string.slice(text, 0, count)
+  case string.split_once(text, dropped) {
+    Ok(#("", rest)) if count > 0 -> rest
+    _ -> text
+  }
+}
+
+/// The text before the first line break.
+pub fn first_line(text: String) -> String {
+  case string.split_once(text, "\n") {
+    Ok(#(line, _)) -> line
+    Error(Nil) -> text
+  }
 }

@@ -33,7 +33,13 @@ pub fn advance(cursor: Cursor) -> Cursor {
 }
 
 pub fn starts_with(cursor: Cursor, prefix: String) -> Bool {
-  has_prefix(cursor.chars, string.to_graphemes(prefix))
+  case cursor.chars {
+    // Most texts differ in the first character, so this check comes first.
+    [char, ..] if prefix != "" ->
+      string.starts_with(prefix, char)
+      && has_prefix(cursor.chars, string.to_graphemes(prefix))
+    _ -> prefix == ""
+  }
 }
 
 fn has_prefix(chars: List(String), prefix: List(String)) -> Bool {

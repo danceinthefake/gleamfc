@@ -1,13 +1,18 @@
 //// Reads the classes and their rules in the style of a component file.
 
 import gleam/bool
+import gleam/dict.{type Dict}
+import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
 import gleamfc/css
 import gleamfc/language_server/outline.{type Symbol, Class, Group}
-import gleamfc/language_server/positions.{type Position, type Range, Range}
+import gleamfc/language_server/positions.{
+  type Position, type Range, Position, Range,
+}
 import gleamfc/sfc
+import gleamfc/text
 
 /// The class names in the style.
 pub fn classes(source: String) -> List(String) {
@@ -52,18 +57,36 @@ pub fn is_global(source: String, class: String) -> Bool {
 fn places(source: String, class: String) -> List(#(String, List(Range))) {
   let source = string.replace(source, "\r\n", "\n")
   use <- bool.guard(!string.contains(source, "." <> class), [])
+  let lines =
+    string.split(source, "\n")
+    |> list.index_map(fn(line, index) { #(index, line) })
+    |> dict.from_list
   outline.symbols(source)
   |> list.filter(fn(symbol) { symbol.kind == Group })
   |> list.flat_map(selectors)
   |> list.filter_map(fn(range) {
-    let #(before, _) = positions.split_at(source, range.end)
-    let #(_, selector) = positions.split_at(before, range.start)
+    let selector = text_in(lines, range)
     let parts = string.split(css.blank_comments(selector), ".")
     case places_loop(parts, class, range.start, []) {
       [] -> Error(Nil)
       found -> Ok(#(selector, found))
     }
   })
+}
+
+/// The text of a range. It reads only the lines of the range, because a style
+/// can have many selectors.
+fn text_in(lines: Dict(Int, String), range: Range) -> String {
+  let Range(start:, end:) = range
+  let count = end.line - start.line + 1
+  let text =
+    list.repeat(start.line, count)
+    |> list.index_map(int.add)
+    |> list.filter_map(dict.get(lines, _))
+    |> string.join("\n")
+  let #(text, _) =
+    positions.split_at(text, Position(end.line - start.line, end.character))
+  positions.split_at(text, Position(0, start.character)).1
 }
 
 /// `parts` is the selector without its dots. A class is at the start of each
@@ -112,7 +135,7 @@ fn dedent(body: String) -> String {
     True ->
       list.map(lines, fn(line) {
         case string.starts_with(line, last) {
-          True -> string.drop_start(line, string.length(last))
+          True -> text.drop_start(line, string.length(last))
           False -> string.trim_start(line)
         }
       })

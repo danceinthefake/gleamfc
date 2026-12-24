@@ -1360,7 +1360,7 @@ fn branch_tag(code: String) -> Closer {
 
 /// The code after `word` and white space, if `code` starts with them.
 fn after_word(code: String, word: String) -> Option(String) {
-  let rest = string.drop_start(code, string.length(word))
+  let rest = text.drop_start(code, string.length(word))
   let trimmed = string.trim_start(rest)
   case string.starts_with(code, word) && rest != trimmed {
     True -> Some(trimmed)

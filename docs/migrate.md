@@ -92,7 +92,7 @@ If a small view is for one page only, or if you have many small helpers, do not 
 {/view}
 ```
 
-In the same file, write `<.price cents={250} />`. In other files, write `<ui.price cents={250} />` if the file is `ui.gleamfc`. See [Small views in one file](spec.md#spec-template-views).
+A type that only these views use must be public: change `type Row` to `pub type Row`. In the same file, write `<.price cents={250} />`. In other files, write `<ui.price cents={250} />` if the file is `ui.gleamfc`. See [Small views in one file](spec.md#spec-template-views).
 
 <a id="migrate-callbacks"></a>
 ### Remove the callbacks
@@ -160,3 +160,5 @@ Your style sheet continues to work, because gleamfc does not change a class name
 We moved one open-source Lustre app of another person in this way. It has three pages, SVG charts, and about 1,860 lines of view code. With one file for each view, it had 33 component files and about 910 lines. With one file for each part of the app and `{#view}` for the small views, it has 5 files and about 800 lines. A program did the same 400 random clicks and inputs in the old app and in both new versions. After each one, the elements, the attributes, and the text of the pages were the same. The tests of the app also passed.
 
 Then we moved a second app, for the management of projects, with two large forms and about 2,170 lines of view code. It has 6 component files and about 660 lines now. A part of this difference comes from the removed callbacks and from one view for all fields, and you can do both in Lustre too. After each of 600 random actions, the pages and the requests to the server were the same as in the old app.
+
+The third app controls a drill machine for circuit boards. Its main view is an SVG drawing with many conditions. Four modules had about 3,820 lines with the views and their helper functions, and now 6 component files have about 2,290 lines. All 659 tests of the app pass. After each of more than 3,000 random and planned steps, the elements, the attributes, and the text were the same as in the old app. We also put its 2,200 lines of CSS into the `<style>` of the components, and each element that we compared kept its computed styles. Only the names of the animations changed, because gleamfc scopes them.

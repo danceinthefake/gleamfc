@@ -721,6 +721,28 @@ pub fn a_rename_of_a_module_changes_the_name_before_a_type_test() {
     == renamed(source, ["app/|shape|", "|shape|.new", "b: |shape|.Box"])
 }
 
+pub fn a_rename_of_an_imported_alias_changes_its_uses_test() {
+  let source =
+    "<script>\nimport app/shape.{type Box, round}\n\nfn a(b: Box(Int)) -> List(Box(Int)) { [b, other.Box] }\n</script><p>{a}</p>"
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, source, "type |Box|, round")
+  let assert [ToGleam(first)] = actions
+  // Gleam gives only the import.
+  let #(_, actions) = gleam_renames(state, first, text, ["type |Box|, round"])
+  assert same(actions)
+    == renamed(source, ["type |Box|, round", "b: |Box|(Int)", "List(|Box|(Int"])
+
+  // `Box` can be the type or the constructor here, so nothing is certain.
+  let source = string.replace(source, "round}", "Box}")
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, source, "type |Box|, Box")
+  let assert [ToGleam(first)] = actions
+  let #(_, actions) = gleam_renames(state, first, text, ["type |Box|, Box"])
+  assert same(actions) == renamed(source, ["type |Box|, Box"])
+}
+
 pub fn a_keyword_and_a_directory_have_no_rename_test() {
   let source = "<script>\nimport app/shape\n</script><p>{shape.a}</p>"
   let #(state, _) = open(source)
@@ -1005,6 +1027,57 @@ pub fn add_a_name_to_an_import_test() {
     == ["import gleam/option.{None}\nimport gleam/option/more"]
 }
 
+pub fn import_a_constructor_with_the_name_of_an_imported_type_test() {
+  let source =
+    "<script>\nimport gleam/option.{type None}\n</script>\n<p>{a(None)}</p>"
+  let error =
+    "Unknown variable\n\nDid you mean `some`?\n\n`None` is a type, it cannot be used as\na value."
+  let assert [#(title, text)] = import_actions(source, "a(None", error)
+  assert title == "Import `None` from `gleam/option`"
+  assert string.contains(text, "import gleam/option.{type None, None}")
+}
+
+pub fn a_completion_after_a_space_keeps_the_word_before_it_test() {
+  let source = "<p>{f(last  || b)}</p>"
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let complete = fn(marked) {
+    let #(at, _) = range(source, marked)
+    let #(state, actions) =
+      language_server.from_editor(
+        state,
+        json(
+          "{\"id\":8,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\""
+          <> file
+          <> "\"},\"position\":"
+          <> at
+          <> "}}",
+        ),
+      )
+    let assert [ToGleam(question)] = actions
+    let assert Ok(id) = json_value.get(question, ["id"])
+    // Gleam completes the word `last`.
+    let #(start, end) = range(text, "|last|")
+    let answer =
+      json(
+        "{\"result\":[{\"label\":\"model\",\"textEdit\":{\"newText\":\"model\",\"range\":{\"start\":"
+        <> start
+        <> ",\"end\":"
+        <> end
+        <> "}}}]}",
+      )
+      |> json_value.set("id", id)
+    let assert #(_, [ToEditor(answer)]) =
+      language_server.from_gleam(state, answer)
+    let assert Ok(json_value.Array([item])) = json_value.get(answer, ["result"])
+    let assert Ok(range) = json_value.get(item, ["textEdit", "range"])
+    let assert Ok(Range(start, end)) = positions.range_from_json(range)
+    #(start.character, end.character)
+  }
+  assert complete("last ||") == #(11, 11)
+  assert complete("last||") == #(6, 10)
+}
+
 pub fn no_import_of_a_hidden_name_or_of_a_cycle_test() {
   let titles = fn(name, error) {
     import_actions("<p>{a(" <> name <> ")}</p>", name, error)
@@ -1064,4 +1137,21 @@ pub fn correct_a_misspelled_class_test() {
   )
   assert !string.contains(actions("ti||tle"), "Change")
   assert !string.contains(actions("{|x|}"), "Change")
+}
+
+pub fn a_rename_after_text_that_is_not_ascii_test() {
+  let source =
+    "<script args='title: String = \"——\", size: Int'></script><p>— ⚠ {title}</p>"
+  let #(state, actions) = open(source)
+  let text = module_text(actions)
+  let #(state, actions) = rename(state, source, "⚠ {|title|}")
+  let assert [ToGleam(first)] = actions
+  let #(state, actions) =
+    gleam_renames(state, first, text, ["title |title|:", "{ |title| }"])
+  let assert [ToGleam(second)] = actions
+  let #(state, actions) =
+    gleam_renames(state, second, text, ["fn |default_title|("])
+  let assert [ToGleam(third)] = actions
+  let #(_, actions) = gleam_renames(state, third, text, ["view(|title| "])
+  assert same(actions) == renamed(source, ["'|title|:", "⚠ {|title|}"])
 }

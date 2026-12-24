@@ -11,9 +11,17 @@ pub fn view(kind kind: String, children children: List(Element(msg))) {
   gleamfc_element.element(
     "span",
     [
-      gleamfc_attribute.attribute("class", "badge"),
-      gleamfc_attribute.classes([#("high", kind == "high")]),
-      gleamfc_attribute.classes([#("done", kind == "done")]),
+      gleamfc_attribute.class(
+        "badge"
+        <> case kind == "high" {
+          True -> " high"
+          False -> ""
+        }
+        <> case kind == "done" {
+          True -> " done"
+          False -> ""
+        },
+      ),
       gleamfc_attribute.class("gleamfc-tracker-ui-badge"),
     ],
     [gleamfc_element.fragment(children)],

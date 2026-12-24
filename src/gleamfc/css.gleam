@@ -137,7 +137,7 @@ pub type Keyframes {
 /// Reads the name in a prelude such as `@keyframes spin`.
 pub fn keyframes_name(prelude: String) -> Keyframes {
   let keyword = at_keyword(prelude)
-  let name = string.trim(string.drop_start(prelude, string.length(keyword)))
+  let name = string.trim(text.drop_start(prelude, string.length(keyword)))
   case string.ends_with(keyword, "keyframes"), name {
     False, _ -> NoKeyframes
     True, ":global(" <> name -> Global(string.trim(string.drop_end(name, 1)))
@@ -148,7 +148,7 @@ pub fn keyframes_name(prelude: String) -> Keyframes {
 /// A name of keyframes can also be a string.
 fn unquote(name: String) -> String {
   case string.first(name) {
-    Ok("\"") | Ok("'") -> name |> string.drop_start(1) |> string.drop_end(1)
+    Ok("\"") | Ok("'") -> name |> text.drop_start(1) |> string.drop_end(1)
     _ -> name
   }
 }

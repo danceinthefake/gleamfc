@@ -245,7 +245,8 @@ fn next(search: Search) -> Step {
       }
     [], None -> {
       let is_module = search.is_module || has_import(search)
-      let search = with_types(Search(..search, is_module:))
+      let search =
+        with_types(Search(..search, is_module:)) |> with_imported_types
       next(Search(..search, checks: Some(omitted(search))))
     }
     [], Some([check, ..]) -> send(search, check_question(search, check))
@@ -363,6 +364,26 @@ fn with_types(search: Search) -> Search {
     search,
   )
   with_place(search, uri, module, range)
+}
+
+/// Adds the uses of a type that a module imports by its name. Gleam omits them
+/// if the type is an alias. `Attribute` of Lustre is one.
+fn with_imported_types(search: Search) -> Search {
+  use <- bool.guard(search.is_module || search.old_name == "", search)
+  use search, #(uri, module) <- list.fold(dict.to_list(search.modules), search)
+  case tokens.imported_type(code(module), search.old_name) {
+    [import_, ..uses] -> {
+      let is_same =
+        list.any(search.places, fn(place) {
+          place.file == uri && tokens.touches(place.range, import_)
+        })
+      use <- bool.guard(!is_same, search)
+      list.fold(uses, search, fn(search, range) {
+        with_place(search, uri, module, range)
+      })
+    }
+    [] -> search
+  }
 }
 
 /// The uses in guards that Gleam omitted.

@@ -9,6 +9,7 @@ import gleamfc/language_server/hover
 import gleamfc/language_server/json_value.{Null}
 import gleamfc/language_server/positions.{Position}
 import gleamfc/language_server/style
+import gleamfc/text
 
 const button =
   "<!-- A button.\n     It is red. -->
@@ -50,7 +51,7 @@ fn hover(text: String) -> Result(#(String, String), Nil) {
       let assert Ok(range) = positions.range_from_json(range)
       let #(to_end, _) = positions.split_at(source, range.end)
       let #(to_start, _) = positions.split_at(source, range.start)
-      #(string.drop_start(to_end, string.length(to_start)), text)
+      #(text.drop_start(to_end, string.length(to_start)), text)
     }
   }
 }

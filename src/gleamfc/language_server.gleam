@@ -43,6 +43,7 @@ import gleamfc/language_server/style
 import gleamfc/language_server/tokens
 import gleamfc/misspelled
 import gleamfc/sourcemap
+import gleamfc/text
 import simplifile
 import tom
 
@@ -679,7 +680,7 @@ fn modules(state: State, file: String) -> List(String) {
     Error(Nil) -> []
     Ok(directory) -> {
       use file <- list.filter_map(state.files(string.drop_end(directory, 1)))
-      let name = string.drop_start(file, string.length(directory))
+      let name = text.drop_start(file, string.length(directory))
       case string.ends_with(name, ".gleamfc") && name != path {
         True -> Ok(string.drop_end(name, string.length(".gleamfc")))
         False -> Error(Nil)
@@ -1014,7 +1015,7 @@ fn gleam_modules(
   use <- bool.guard(!string.ends_with(path, ".gleam"), Error(Nil))
   // `simplifile` can give a path with two slashes.
   let name =
-    string.drop_start(path, string.length(directory) - 1)
+    text.drop_start(path, string.length(directory) - 1)
     |> string.split("/")
     |> list.filter(fn(part) { part != "" })
     |> string.join("/")
@@ -1437,7 +1438,8 @@ fn completion_item(
         Ok(Range(start, end)), Ok(at) if start == end ->
           json_value.set(edit, "range", positions.range_to_json(Range(at, at)))
           |> Ok
-        _, _ -> change(edit)
+        _, Ok(at) -> change(edit) |> result.map(at_cursor(positions, at, _))
+        _, Error(Nil) -> change(edit)
       }
       result.map(edit, json_value.set(item, "textEdit", _))
     }
@@ -1452,6 +1454,28 @@ fn completion_item(
         json_value.set(item, "additionalTextEdits", Array(edits))
       })
     _ -> Ok(item)
+  }
+}
+
+/// After white space that the generated module does not have, Gleam completes
+/// the word before it. The new text must not replace that word.
+fn at_cursor(positions: Positions, at: Position, edit: JsonValue) -> JsonValue {
+  let is_after_word =
+    json_value.get(edit, ["range"])
+    |> result.try(positions.range_from_json)
+    |> result.map(fn(range) {
+      range.end.line == at.line && range.end.character < at.character
+    })
+    |> result.unwrap(False)
+  let is_same_place = fn() {
+    positions.generated(positions, at)
+    |> result.try(positions.source(positions, _))
+    == Ok(at)
+  }
+  case is_after_word && !is_same_place() {
+    True ->
+      json_value.set(edit, "range", positions.range_to_json(Range(at, at)))
+    False -> edit
   }
 }
 
@@ -1580,7 +1604,11 @@ fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {
   let range =
     json_value.get(item, ["range"])
     |> result.try(positions.range_from_json)
-  let place = result.try(range, positions.source_range(positions, _))
+  let place = {
+    use range <- result.try(range)
+    use <- result.lazy_or(positions.source_range(positions, range))
+    positions.view_range(positions, range)
+  }
   let condition = case place {
     Ok(_) -> Error(Nil)
     Error(Nil) -> result.try(range, positions.condition_range(positions, _))

@@ -216,6 +216,16 @@ pub fn source_range(positions: Positions, range: Range) -> Result(Range, Nil) {
   }
 }
 
+/// The range of the name of a `{#view}`, for its public function. See
+/// `sourcemap.public_view`.
+pub fn view_range(positions: Positions, range: Range) -> Result(Range, Nil) {
+  use #(from, to) <- result.map(sourcemap.public_view(
+    positions.map,
+    place(positions, range.start),
+  ))
+  between(positions, from, to)
+}
+
 /// The range of the condition of an `{#if}`, for the range of a pattern that
 /// gleamfc generated for it. See `sourcemap.condition`.
 pub fn condition_range(
@@ -278,7 +288,7 @@ pub fn compare_positions(a: Position, b: Position) -> order.Order {
 /// The text of the generated module from a position to the end of its line.
 pub fn generated_after(positions: Positions, at: Position) -> String {
   let #(line, column) = place(positions, at)
-  string.drop_start(line_text(positions.generated_lines, line), column - 1)
+  text.drop_start(line_text(positions.generated_lines, line), column - 1)
 }
 
 /// The text of a range in one line of the generated module.
@@ -407,7 +417,7 @@ pub fn split_at(text: String, at: Position) -> #(String, String) {
   let column = to_column(line, at.character)
   #(
     string.join(list.append(before, [string.slice(line, 0, column - 1)]), "\n"),
-    string.join([string.drop_start(line, column - 1), ..rest], "\n"),
+    string.join([text.drop_start(line, column - 1), ..rest], "\n"),
   )
 }
 

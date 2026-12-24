@@ -221,6 +221,8 @@ const element_attributes = [
     "dominant-baseline",
     "font-size",
     "font-weight",
+    "font-family",
+    "textLength",
   ]),
   #("tspan", ["x", "y", "dx", "dy"]),
   #("use", ["href", "x", "y", "width", "height"]),

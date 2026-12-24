@@ -195,7 +195,7 @@ A `<script>` or `<style>` element in an element or in a control block is a raw t
 | `disabled` | Boolean attribute that is always on | `attribute.attribute("disabled", "")` |
 | `disabled={busy}` | Boolean attribute with an expression of type `Bool` | `attribute.disabled(busy)` |
 | `aria-hidden={closed}` | ARIA attribute with an expression of type `Bool` | `attribute.aria_hidden(closed)` |
-| `class:active={on}` | Class that is present if the `Bool` is `True` | `attribute.classes([#("active", on)])` |
+| `class:active={on}` | Class that is present if the `Bool` is `True`. Directly after `class="row"`, both become one value. | `attribute.class("row" <> case on { True -> " active" False -> "" })` |
 | `style:width="{size}px"` | One CSS property, also a custom property such as `style:--size` | `attribute.style("width", { size } <> "px")` |
 | `on:click={Clicked}` | Event handler | `event.on_click(Clicked)` |
 | `{attribute.value(text)}` | Spread one `Attribute` expression | `attribute.value(text)` |
@@ -437,6 +437,7 @@ Rules:
 7. A value can have the name of a view, for example `row` in `{#each rows as row}<.row row={row} />{/each}`. In Gleam, the value then hides the function. The compiler thus puts the code of the view in a private function `gleamfc_row` and calls that one.
 8. The white space rules read only the markup of the view. If a call is in a `<pre>`, the text of the view still gets one space for each white space run. This is also true for a component in another file.
 9. If you write `<pill />` with no dot, the compiler reports it. If the name is also an HTML element, for example `label`, `<label>` stays the HTML element.
+10. Each view is a public function, so the types of its arguments must be public. If the script has `type Row`, write `pub type Row`. Gleam reports a private type, and gleamfc adds this hint.
 
 <a id="spec-template-slots"></a>
 ### Slots

@@ -125,6 +125,13 @@ pub fn a_tag_can_add_its_import_test() {
   assert !list.contains(all, "kit.view")
   assert list.contains(all, "section")
   assert labels("<svg><cir|") |> list.contains("circle")
+  assert !list.contains(labels("<svg><di|"), "div")
+  assert labels("<g><cir|") |> list.contains("circle")
+  assert labels("<svg><foreignObject><di|") |> list.contains("div")
+  assert !list.contains(labels("<div><cir|"), "circle")
+  // A small view can have only parts of an `<svg>`.
+  let view = labels("{#view dot()}{#if a}<|")
+  assert list.contains(view, "circle") && list.contains(view, "div")
 }
 
 pub fn the_blocks_fit_the_open_block_test() {

@@ -18,6 +18,7 @@ import gleamfc/template.{
   type Attribute, type Node, type Part, Call, ClassIf, Code, Element, Literal,
   Value,
 }
+import gleamfc/text
 
 /// Returns a warning for each place of a misspelled class. `css` is the content
 /// of the style block.
@@ -54,7 +55,7 @@ const middle = ", but it has a rule for "
 /// Reads the class and the correct class from a warning of this module.
 pub fn correction(message: String) -> Result(#(String, String), Nil) {
   use <- bool.guard(!string.starts_with(message, start), Error(Nil))
-  string.drop_start(message, string.length(start))
+  text.drop_start(message, string.length(start))
   |> string.drop_end(1)
   |> string.split_once(middle)
 }

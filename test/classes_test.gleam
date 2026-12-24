@@ -6,6 +6,7 @@ import gleam/result
 import gleam/string
 import gleamfc/language_server/classes
 import gleamfc/language_server/positions.{Position}
+import gleamfc/text
 
 /// The text of a file after the rename of the class at the cursor.
 fn rename(text: String, new_name: String) -> Result(String, String) {
@@ -42,7 +43,7 @@ pub fn a_new_name_changes_the_markup_and_the_style_test() {
     "card { top: 0; } }\n<",
   ])
   let assert Ok(#(before, after)) = string.split_once(markup <> style, from)
-  let place = string.slice(from, 0, 2) <> "|" <> string.drop_start(from, 2)
+  let place = string.slice(from, 0, 2) <> "|" <> text.drop_start(from, 2)
   assert #(from, rename(before <> place <> after, "box")) == #(from, expected)
 }
 
