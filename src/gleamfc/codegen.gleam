@@ -11,7 +11,7 @@ import gleamfc/template.{
   type Attribute, type Modifier, type Node, type Part, AttributeIf, Call, Case,
   ClassIf, Code, Debounce, Decode, Define, Each, Element, Event, Expression,
   Flag, If, Key, Let, Literal, PreventDefault, RawText, Render, Slot, Spread,
-  StopPropagation, StyleOf, Text, Throttle, Value,
+  SpreadList, StopPropagation, StyleOf, Text, Throttle, Value,
 }
 import gleamfc/text
 
@@ -810,7 +810,9 @@ fn element(
     "head" | "meta" | "link" | "base" -> None
     _ -> scope
   }
-  let attributes = element_attributes(attributes, aliases, own_scope)
+  let attributes =
+    default_values(tag, attributes, aliases)
+    |> element_attributes(aliases, own_scope)
   let children = case tag {
     "pre" -> keep_first_line(children)
     _ -> children
@@ -833,6 +835,37 @@ fn element(
   <> ", "
   <> node_list(children, aliases, scope)
   <> ")"
+}
+
+/// The first value of a form control, which the browser then owns. These are
+/// not HTML attributes, so each one is a call of a Lustre function.
+fn default_values(
+  tag: String,
+  attributes: List(Attribute),
+  aliases: Aliases,
+) -> List(Attribute) {
+  let call = fn(name, value) {
+    Spread(aliases.attribute <> "." <> name <> "(" <> value <> ")")
+  }
+  use attribute <- list.map(attributes)
+  case tag, attribute {
+    "input", Value(name: "default_value" as name, parts:) ->
+      call(name, parts_expression(parts))
+    "input", Value(name: "default_checked" as name, parts: [Code(code)])
+    | "option", Value(name: "default_selected" as name, parts: [Code(code)])
+    -> call(name, argument(code))
+    "input", Flag(name: "default_checked" as name)
+    | "option", Flag(name: "default_selected" as name)
+    -> call(name, "True")
+    _, AttributeIf(branches:, otherwise:) ->
+      AttributeIf(
+        branches: list.map(branches, fn(branch) {
+          #(branch.0, default_values(tag, branch.1, aliases))
+        }),
+        otherwise: default_values(tag, otherwise, aliases),
+      )
+    _, _ -> attribute
+  }
 }
 
 /// An HTML parser ignores a line break directly after `<pre>`. If the text can
@@ -866,11 +899,18 @@ fn textarea(
     <> value
     <> ")"
   }
-  case template.value_of(attributes), merge_text(children) {
-    Ok(#(before, parts, after)), _ ->
+  let value = template.value_of(attributes, "value")
+  let default = template.value_of(attributes, "default_value")
+  case value, default, merge_text(children) {
+    Ok(#(before, parts, after)), _, _ ->
       call(list.append(before, after), parts_expression(parts))
-    Error(Nil), [Expression(code)] -> call(attributes, argument(code))
-    Error(Nil), _ -> element("textarea", attributes, children, aliases, scope)
+    // The text of the element is the value until the first edit.
+    _, Ok(#(before, parts, after)), _ -> {
+      let text = [Expression(parts_expression(parts))]
+      element("textarea", list.append(before, after), text, aliases, scope)
+    }
+    _, _, [Expression(code)] -> call(attributes, argument(code))
+    _, _, _ -> element("textarea", attributes, children, aliases, scope)
   }
 }
 
@@ -1039,15 +1079,9 @@ fn attribute_list(
   let list = fn(items) { "[" <> string.join(items, ", ") <> "]" }
   case rest, items {
     [], _ -> list(items)
-    // One `{#if}` at the end is the rest of the list.
-    [AttributeIf(branches:, otherwise:)], [] ->
-      attribute_if(branches, otherwise, aliases)
-    [AttributeIf(branches:, otherwise:)], _ ->
-      list(
-        list.append(items, [
-          ".." <> attribute_if(branches, otherwise, aliases),
-        ]),
-      )
+    // One `{#if}` or `{..list}` at the end is the rest of the list.
+    [last], [] -> inner_list(last, aliases)
+    [last], _ -> list(list.append(items, [".." <> inner_list(last, aliases)]))
     _, _ -> {
       let groups = attribute_groups(rest, aliases)
       let groups = case items {
@@ -1061,26 +1095,40 @@ fn attribute_list(
 
 fn is_unconditional(attribute: Attribute) -> Bool {
   case attribute {
-    AttributeIf(..) -> False
+    AttributeIf(..) | SpreadList(..) -> False
     _ -> True
   }
 }
 
-/// One list for each `{#if}`, and one for the attributes between two of them.
+/// The code of an attribute that is a list.
+fn inner_list(attribute: Attribute, aliases: Aliases) -> String {
+  case attribute {
+    AttributeIf(branches:, otherwise:) ->
+      attribute_if(branches, otherwise, aliases)
+    SpreadList(code) -> argument(code)
+    _ -> attribute_list([attribute], [], aliases)
+  }
+}
+
+/// One list for each `{#if}` and `{..list}`, and one for the attributes between
+/// two of them.
 fn attribute_groups(
   attributes: List(Attribute),
   aliases: Aliases,
 ) -> List(String) {
   case attributes {
     [] -> []
-    [AttributeIf(branches:, otherwise:), ..rest] -> [
-      attribute_if(branches, otherwise, aliases),
-      ..attribute_groups(rest, aliases)
-    ]
-    _ -> {
-      let #(always, rest) = list.split_while(attributes, is_unconditional)
-      [attribute_list(always, [], aliases), ..attribute_groups(rest, aliases)]
-    }
+    [first, ..rest] ->
+      case list.split_while(attributes, is_unconditional) {
+        #([], _) -> [
+          inner_list(first, aliases),
+          ..attribute_groups(rest, aliases)
+        ]
+        #(always, rest) -> [
+          attribute_list(always, [], aliases),
+          ..attribute_groups(rest, aliases)
+        ]
+      }
   }
 }
 
@@ -1252,7 +1300,7 @@ fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
       <> ")"
     Spread(code) -> argument(code)
     // `attribute_list` takes these out of each list.
-    AttributeIf(..) -> ""
+    AttributeIf(..) | SpreadList(..) -> ""
     Event(name:, modifiers:, handler:) -> {
       let is_decoder = list.contains(modifiers, Decode)
       let on = fn(decoder) {
@@ -1304,8 +1352,12 @@ fn call_argument(attribute: Attribute) -> Result(String, Nil) {
   case attribute {
     Value(name:, parts:) -> Ok(name <> ": " <> parts_expression(parts))
     Flag(name:) -> Ok(name <> ": True")
-    Event(..) | Spread(..) | ClassIf(..) | StyleOf(..) | AttributeIf(..) ->
-      Error(Nil)
+    Event(..)
+    | Spread(..)
+    | SpreadList(..)
+    | ClassIf(..)
+    | StyleOf(..)
+    | AttributeIf(..) -> Error(Nil)
   }
 }
 

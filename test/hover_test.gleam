@@ -127,6 +127,7 @@ pub fn each_name_in_a_tag_has_its_own_text_test() {
     #("{#ea|ch a as b}{/each}", "{#each", "each item of a list"),
     #("{#if a}{:el|se}{/if}", "{:else", "no condition"),
     #("{#if a}{/i|f}", "{/if", "first branch"),
+    #("<input default_va|lue={a} />", "default_value", "the browser owns"),
     #("<p {#i|f a}id=\"b\"{/if} />", "{#if", "around attributes"),
     // The text has an error.
     #("<p><b on:cl|ick=</p>", "on:click", "sends the message"),

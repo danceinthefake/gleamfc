@@ -21,6 +21,9 @@ await page.addInitScript(() => {
 await page.clock.install({ time: new Date("2026-12-23T09:00:00Z") });
 await page.goto(base);
 await page.locator("h1").waitFor();
+// Without this, the clock also continues with the real time, and the checks
+// after a slow step can see one second less.
+await page.clock.pauseAt(new Date("2026-12-23T09:05:00Z"));
 
 // Lustre renders on the next animation frame. Thus, a check tries again until
 // its value is correct.
@@ -34,6 +37,22 @@ async function check(name, read, expected) {
   }
   failed++;
   console.log(`FAILED: ${name}: ${value}`);
+}
+
+/** Waits for an element. The clock must move, or Lustre does not render. */
+async function shown(locator) {
+  for (let tries = 0; tries < 100 && !(await locator.isVisible()); tries++) {
+    await page.clock.runFor(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await locator.waitFor({ timeout: 2000 });
+}
+
+/** Clicks an element, and lets the page render the result. */
+async function click(locator) {
+  await shown(locator);
+  await locator.click();
+  await page.clock.runFor(50);
 }
 
 const button = (name) => page.getByRole("button", { name, exact: true });
@@ -52,28 +71,28 @@ await check("the tab shows the time", title, "25:00 Focus");
 await check("the ring is full", ring, "0");
 
 await page.getByLabel("Task").fill("Write the report");
-await button("Start").click();
-await button("Pause").waitFor();
+await click(button("Start"));
+await shown(button("Pause"));
 await ticks(60);
 await check("the clock runs", time, "24:00");
 await check("the tab shows the new time", title, "24:00 Focus");
 await check("the ring shows the part that is left", ring, "4");
 
-await button("Pause").click();
-await button("Continue").waitFor();
+await click(button("Pause"));
+await shown(button("Continue"));
 await ticks(30);
 await check("a pause stops the clock", time, "24:00");
-await button("Continue").click();
-await button("Pause").waitFor();
+await click(button("Continue"));
+await shown(button("Pause"));
 await ticks(30);
 await check("the clock continues", time, "23:30");
-await button("Pause").click();
-await button("Reset").click();
+await click(button("Pause"));
+await click(button("Reset"));
 await check("a reset starts again", time, "25:00");
 await check("a reset fills the ring", ring, "0");
 
-await button("Start").click();
-await button("Pause").waitFor();
+await click(button("Start"));
+await shown(button("Pause"));
 // A computer that sleeps runs no timer. The clock must use the real time.
 await page.clock.fastForward(24 * 60 * 1000);
 await check("the clock is correct after a sleep", time, "01:00");
@@ -85,12 +104,12 @@ await check("the break is next", pressed, "Short break");
 await check("the break has its length", time, "05:00");
 await check("the tab shows the break", title, "05:00 Short break");
 
-await button("Start").click();
-await button("Pause").waitFor();
+await click(button("Start"));
+await shown(button("Pause"));
 await ticks(301);
 await check("focus is next after a break", pressed, "Focus");
 
-await page.locator("summary").click();
+await click(page.locator("summary"));
 await page.getByLabel("Focus (minutes)").fill("10");
 await page.getByLabel("Focus (minutes)").press("Enter");
 await check("a new length changes the clock", time, "10:00");
@@ -108,25 +127,25 @@ await check("a length of one minute", time, "01:00");
 await page.getByLabel("Play a sound at the end").uncheck();
 await check("without sound, the volume has no effect", () => page.getByLabel("Volume").isDisabled(), true);
 for (const next of ["Short break", "Long break"]) {
-  await button("Focus").click();
+  await click(button("Focus"));
   for (const _ of next === "Long break" ? [1, 2] : [1]) {
-    await button("Focus").click();
-    await button("Start").click();
-    await button("Pause").waitFor();
+    await click(button("Focus"));
+    await click(button("Start"));
+    await shown(button("Pause"));
     await ticks(61);
-    await button("Start").waitFor();
+    await shown(button("Start"));
   }
   await check(`the next session is: ${next}`, pressed, next);
 }
 await check("no sound plays", async () => (await notes()).length, 4);
 
-await button("Remove").first().click();
+await click(button("Remove").first());
 await check("a session can go away", async () => (await texts("li")()).length, 3);
-await button("Focus").click();
-await button("Start").click();
-await button("Pause").waitFor();
+await click(button("Focus"));
+await click(button("Start"));
+await shown(button("Pause"));
 await ticks(10);
-await button("Long break").click();
+await click(button("Long break"));
 await check("a new kind starts a new clock", time, "15:00");
 await ticks(120);
 await check("the old clock is gone", title, "15:00 Long break");

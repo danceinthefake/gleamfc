@@ -18,7 +18,7 @@ import gleamfc/codegen
 import gleamfc/template.{
   type Attribute, type Node, type Part, AttributeIf, Call, Case, ClassIf, Code,
   Define, Each, Element, Event, Expression, Flag, If, Key, Let, Literal, RawText,
-  Render, Slot, Spread, StyleOf, Text, Value,
+  Render, Slot, Spread, SpreadList, StyleOf, Text, Value,
 }
 import gleamfc/text
 
@@ -422,7 +422,12 @@ fn node_fragments(node: Node, shadowed: List(String)) -> List(Fragment) {
     Render(code) -> [Fragment("{@render", code, "}")]
     RawText(attributes:, ..) -> list.flat_map(attributes, attribute_fragments)
     Element(tag: "textarea", attributes:, children:) ->
-      case template.value_of(attributes) {
+      case
+        template.value_of(attributes, "value")
+        |> result.lazy_or(fn() {
+          template.value_of(attributes, "default_value")
+        })
+      {
         // The generated code has the value after the other attributes.
         Ok(#(before, value, after)) ->
           list.append(list.flat_map(before, attribute_fragments), [
@@ -554,6 +559,7 @@ fn attribute_fragments(attribute: Attribute) -> List(Fragment) {
     | Spread(code) -> [
       Fragment("{", code, "}"),
     ]
+    SpreadList(code) -> [Fragment("{..", code, "}")]
     AttributeIf(branches:, otherwise:) ->
       if_fragments(branches, list.flat_map(_, attribute_fragments), otherwise)
   }
@@ -1257,7 +1263,12 @@ pub fn hint(message: String) -> Result(String, Nil) {
   let is_function_message =
     string.contains(message, "Element(fn(")
     || string.contains(message, "Attribute(fn(")
+  let is_attribute_list =
+    string.contains(message, "Expected type:\n\n    Attribute(")
+    && string.contains(message, "Found type:\n\n    List(Attribute(")
   case private_type, is_function_message {
+    _, _ if is_attribute_list ->
+      Ok("Hint: To add a list of attributes to a tag, write {..attributes}.")
     Ok(name), _ ->
       Ok(
         "Hint: The views of a component file are public, so this type must be too:

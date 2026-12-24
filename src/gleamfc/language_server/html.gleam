@@ -18,7 +18,11 @@ pub fn value(attribute: String) -> Value {
   let is_aria =
     list.contains(codegen.boolean_aria, attribute)
     || list.contains(codegen.mixed_aria, attribute)
-  case list.contains(codegen.boolean_attributes, attribute) {
+  let is_boolean =
+    list.contains(codegen.boolean_attributes, attribute)
+    || attribute == "default_checked"
+    || attribute == "default_selected"
+  case is_boolean {
     True -> Boolean
     False if is_aria -> Aria
     False -> Text
@@ -76,6 +80,8 @@ pub fn attribute_page(tag: String, name: String) -> Result(String, Nil) {
   let is_own = list.contains(own_attributes(tag), name)
   let is_global = list.contains(global_attributes, name)
   case name {
+    // These are names of Lustre.
+    "default_" <> _ -> Error(Nil)
     "aria-" <> _ ->
       Ok(reference <> "Accessibility/ARIA/Reference/Attributes/" <> name)
     "role" -> Ok(reference <> "Accessibility/ARIA/Reference/Roles")
@@ -161,10 +167,10 @@ const element_attributes = [
     "fetchpriority", "crossorigin", "referrerpolicy", "ismap", "usemap",
   ]),
   #("input", [
-    "type", "value", "name", "placeholder", "checked", "disabled", "required",
-    "readonly", "autocomplete", "min", "max", "step", "minlength", "maxlength",
-    "pattern", "multiple", "accept", "list", "size", "form", "alt", "src",
-    "width", "height", "capture",
+    "type", "value", "default_value", "name", "placeholder", "checked",
+    "default_checked", "disabled", "required", "readonly", "autocomplete", "min",
+    "max", "step", "minlength", "maxlength", "pattern", "multiple", "accept",
+    "list", "size", "form", "alt", "src", "width", "height", "capture",
   ]),
   #("ins", ["cite", "datetime"]),
   #("label", ["for"]),
@@ -179,7 +185,7 @@ const element_attributes = [
   #("object", ["data", "type", "name", "width", "height", "form"]),
   #("ol", ["reversed", "start", "type"]),
   #("optgroup", ["label", "disabled"]),
-  #("option", ["value", "selected", "disabled", "label"]),
+  #("option", ["value", "selected", "default_selected", "disabled", "label"]),
   #("output", ["for", "form", "name"]),
   #("progress", ["value", "max"]),
   #("q", ["cite"]),
@@ -228,8 +234,9 @@ const element_attributes = [
   #("use", ["href", "x", "y", "width", "height"]),
   #("td", ["colspan", "rowspan", "headers"]),
   #("textarea", [
-    "name", "value", "rows", "cols", "placeholder", "required", "disabled",
-    "readonly", "minlength", "maxlength", "wrap", "form", "autocomplete",
+    "name", "value", "default_value", "rows", "cols", "placeholder", "required",
+    "disabled", "readonly", "minlength", "maxlength", "wrap", "form",
+    "autocomplete",
   ]),
   #("th", ["colspan", "rowspan", "headers", "scope", "abbr"]),
   #("time", ["datetime"]),

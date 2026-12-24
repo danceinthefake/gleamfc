@@ -152,7 +152,8 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `on:click={Msg}`, `on:input={Changed}` | Lustre event handlers. |
 | `on:submit={Saved}`, `on:submit={Sent(_)}` | A message for a form, without or with the fields of the form. |
 | `on:input.debounce(300)={Search}` | Event modifiers: `prevent_default`, `stop_propagation`, `debounce(ms)`, `throttle(ms)`, and `decode` for a handler that is a decoder. |
-| `<input {attribute.value(text)} />` | Spread one Lustre `Attribute`. |
+| `<input {attribute.value(text)} />`, `<input {..attributes} />` | Spread one Lustre `Attribute`, or a list of them. |
+| `<input default_value={name} />` | A first value. After that, the browser owns the value of the field. |
 | `{#if c}...{:else if d}...{:else}...{/if}` | Conditions. |
 | `{#each items as item, index}...{/each}` | Lists. |
 | `{#each items as item}...{:else}...{/each}` | A list, with markup for an empty list. |

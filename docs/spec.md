@@ -199,6 +199,7 @@ A `<script>` or `<style>` element in an element or in a control block is a raw t
 | `style:width="{size}px"` | One CSS property, also a custom property such as `style:--size` | `attribute.style("width", { size } <> "px")` |
 | `on:click={Clicked}` | Event handler | `event.on_click(Clicked)` |
 | `{attribute.value(text)}` | Spread one `Attribute` expression | `attribute.value(text)` |
+| `{..attributes}` | Spread an expression of type `List(Attribute(msg))` | `..attributes` |
 
 Use double or single quotes around a static value. An unquoted value is an error. A control block in a tag is also an error.
 
@@ -245,8 +246,21 @@ For a Boolean attribute or one class, the short forms `disabled={busy}` and `cla
 | `<input type="checkbox" checked={on} on:check={Toggled} />` | The same for a checkbox. |
 | `<textarea value={text} on:input={Typed}></textarea>` | The same for a text area. `<textarea>{text}</textarea>` has the same meaning. |
 | `<option value={id} selected={id == choice}>` | The option of the model is selected. |
+| `<input default_value={name} />` | The field starts with this value. After that, the browser owns the value. Also for `<textarea>`. |
+| `<input type="checkbox" default_checked={on} />` | The same for a checkbox. |
+| `<option value={id} default_selected={id == choice}>` | The option is selected at the start. |
 
 HTML has no `value` attribute for `<textarea>`: the value is the text in the element. Thus, the compiler calls `html.textarea`, and a page from a server shows the text. HTML has no `value` attribute for `<select>` too. There, the compiler reports an error, because a browser selects the first option.
+
+Use a default value for a form that sends its fields with `on:submit={Sent(_)}` or with no JavaScript. Then the model does not need the text of each field.
+
+A default value is only the first value. If the person already changed the field, a new default value has no effect. After [hydration](rendering-modes.md#modes-hydration-rules), this is also true for a field that nobody changed, because Lustre writes its value one time. If the field must show a new value from the model, put it in a `{#key}` block. The field then starts again, and text that the person typed is lost:
+
+```html
+{#key task.title}
+  <input name="title" default_value={task.title} />
+{/key}
+```
 
 <a id="spec-template-events"></a>
 #### Events

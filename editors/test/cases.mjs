@@ -31,6 +31,8 @@ export const cases = [
   ["<button on:click", "Clicked", "entity.name.type.gleam", "gleamIdentifier"],
   ['("}")', "}", "string.quoted.double.gleam", "gleamString"],
   ["{attribute.value", "value", "entity.name.function.gleam", "gleamFunction"],
+  ["<input {..extra", "extra", "entity.name.function.gleam", "gleamFunction"],
+  ["<input {..extra", "2", "constant.numeric.decimal.gleam", "gleamNumber"],
   [">Go<", "Go", null, ""],
   ["<button.view", "button", "support.class.component.gleamfc", "gleamfcComponent"],
   ["<button.view", "Increment", "entity.name.type.gleam", "gleamIdentifier"],

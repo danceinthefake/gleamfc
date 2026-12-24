@@ -76,6 +76,8 @@ pub type Attribute {
   ClassIf(name: String, condition: String)
   /// `{expression}` in a tag: one Lustre `Attribute`.
   Spread(String)
+  /// `{..expression}` in a tag: a list of Lustre attributes.
+  SpreadList(String)
   /// `{#if}` in a tag, with its `{:else if}` branches and the `{:else}`
   /// attributes.
   AttributeIf(
@@ -540,28 +542,32 @@ fn element(
       #(Call(tag, attributes, children), rest)
     }
     False -> {
-      let has_value = tag == "textarea" && value_of(attributes) != Error(Nil)
-      case has_value && children != [] {
-        True ->
+      let values =
+        list.filter(["value", "default_value"], fn(name) {
+          value_of(attributes, name) != Error(Nil)
+        })
+      case tag, values, children {
+        "textarea", [_, _], _ | "textarea", [_], [_, ..] ->
           Error(cursor.error(
             start,
-            "This <textarea> has two values. Use the value attribute or the text in the element, not both.",
+            "This <textarea> has two values. Use only one of value, default_value, and the text in the element.",
           ))
-        False -> Ok(#(Element(tag, attributes, children), rest))
+        _, _, _ -> Ok(#(Element(tag, attributes, children), rest))
       }
     }
   }
 }
 
-/// Splits the attributes of an element at its `value` attribute. The result
-/// has the attributes before it, its parts, and the attributes after it.
+/// Splits the attributes of an element at the attribute `name`. The result has
+/// the attributes before it, its parts, and the attributes after it.
 pub fn value_of(
   attributes: List(Attribute),
+  name: String,
 ) -> Result(#(List(Attribute), List(Part), List(Attribute)), Nil) {
   let #(before, after) =
     list.split_while(attributes, fn(attribute) {
       case attribute {
-        Value(name: "value", ..) -> False
+        Value(name: found, ..) -> found != name
         _ -> True
       }
     })
@@ -578,23 +584,28 @@ fn check_value(
   tag: String,
   attributes: List(Attribute),
 ) -> Result(Nil, Diagnostic) {
-  let has_value = value_of(all_attributes(attributes)) != Error(Nil)
+  let has = fn(attributes, name) { value_of(attributes, name) != Error(Nil) }
+  let all = all_attributes(attributes)
+  let has_value = has(all, "value")
+  let has_default = has(all, "default_value")
+  let is_direct = has(attributes, "value") || has(attributes, "default_value")
   case tag {
+    "select" if has_default ->
+      Error(cursor.error(
+        start,
+        "<select> has no default value. Give each <option> the attribute default_selected, for example default_selected={option == model.choice}.",
+      ))
     "select" if has_value ->
       Error(cursor.error(
         start,
         "<select> has no value attribute in HTML. Give each <option> the attribute selected, for example selected={option == model.choice}.",
       ))
     // The value of a text area is its text, so the element always has one.
-    "textarea" if has_value ->
-      case value_of(attributes) {
-        Ok(_) -> Ok(Nil)
-        Error(Nil) ->
-          Error(cursor.error(
-            start,
-            "The value of a <textarea> is not permitted in {#if}. Write the condition in the value, for example value={case a { True -> b False -> \"\" }}.",
-          ))
-      }
+    "textarea" if { has_value || has_default } && !is_direct ->
+      Error(cursor.error(
+        start,
+        "The value of a <textarea> is not permitted in {#if}. Write the condition in the value, for example value={case a { True -> b False -> \"\" }}.",
+      ))
     _ -> Ok(Nil)
   }
 }
@@ -799,7 +810,7 @@ fn check_call(
   let bad =
     list.find_map(attributes, fn(attribute) {
       case attribute {
-        Event(..) | Spread(..) | ClassIf(..) | StyleOf(..) ->
+        Event(..) | Spread(..) | SpreadList(..) | ClassIf(..) | StyleOf(..) ->
           Ok(
             "Event, class, style, and spread attributes are not permitted on a component call. Pass the value as an argument.",
           )
@@ -899,9 +910,14 @@ fn spread(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
     cursor.starts_with(cur, "{#") && !cursor.starts_with(cur, "{#(")
   use <- bool.guard(is_block, Error(cursor.error(cur, message)))
   use #(code, rest) <- result.try(attribute_expression(cur, message))
-  case plain_tag(code) {
-    Ok(message) -> Error(cursor.error(cur, message))
-    Error(Nil) -> Ok(#(Spread(code), rest))
+  case plain_tag(code), code {
+    Ok(message), _ -> Error(cursor.error(cur, message))
+    _, ".." <> list ->
+      case string.trim(list) {
+        "" -> Error(cursor.error(cur, "Expected a list of attributes after .."))
+        list -> Ok(#(SpreadList(list), rest))
+      }
+    _, _ -> Ok(#(Spread(code), rest))
   }
 }
 
@@ -1021,6 +1037,8 @@ fn foreign_syntax(
   case name, prefix, parts {
     "className", _, _ -> Error("Use class, not className.")
     "htmlFor", _, _ -> Error("Use for, not htmlFor.")
+    "defaultValue", _, _ -> Error("Use default_value, not defaultValue.")
+    "defaultChecked", _, _ -> Error("Use default_checked, not defaultChecked.")
     _, "bind", _ ->
       Error(
         "gleamfc has no "

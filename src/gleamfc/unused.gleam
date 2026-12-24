@@ -14,7 +14,7 @@ import gleamfc/cursor.{type Cursor, Cursor}
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/template.{
   type Attribute, type Node, Call, ClassIf, Element, Flag, Literal, Spread,
-  Value,
+  SpreadList, Value,
 }
 import gleamfc/text
 
@@ -299,6 +299,7 @@ fn target(tag: Option(String), attributes: List(Attribute)) -> Target {
         True -> target
         False -> Target(..target, any_class: True, any_id: True)
       }
+    SpreadList(_) -> Target(..target, any_class: True, any_id: True)
     Value(..) | Flag(..) | _ -> target
   }
 }

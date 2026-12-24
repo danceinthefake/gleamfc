@@ -135,6 +135,8 @@ Lustre matches the server HTML to the first client render node by node, in order
 
 If you use `{@render ...}` in an SSR page, follow the same rules in your own code: use `element.fragment([])`, not `element.none()`, for an empty part.
 
+After hydration, a new `default_value` does not change the text in a field. If the text must follow the model, put the field in a `{#key}` block. See [Values of form controls](spec.md#spec-template-forms).
+
 <a id="modes-stateful"></a>
 ### Components with local state
 

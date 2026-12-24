@@ -257,7 +257,8 @@ fn block_attribute(name: String) -> Result(String, Nil) {
 fn html_attribute(tag: String, name: String) -> Result(String, Nil) {
   let example = fn(value) { "`" <> name <> value <> "`" }
   let address = html.attribute_page(tag, name)
-  let is_known = result.is_ok(address) || html.value(name) != html.Text
+  let is_known =
+    list.contains(html.attributes(tag), name) || html.value(name) != html.Text
   use <- bool.guard(!is_known, Error(Nil))
   let text = case html.value(name) {
     html.Boolean ->
@@ -272,7 +273,12 @@ fn html_attribute(tag: String, name: String) -> Result(String, Nil) {
       <> "."
     html.Text -> example("={text}") <> " takes a `String`."
   }
-  Ok(paragraphs([text, page(address)]))
+  let owner = case name {
+    "default_" <> _ ->
+      "The first value of the field. After that, the browser owns the value, so a new render does not change it."
+    _ -> ""
+  }
+  Ok(paragraphs([text, owner, page(address)]))
 }
 
 // EVENTS ----------------------------------------------------------------------

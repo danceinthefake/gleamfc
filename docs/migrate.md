@@ -141,6 +141,8 @@ If a message needs a number, write the conversion in the handler:
 | `element.map(page.view(model.page), PageMsg)` | `{@render element.map(page.view(model.page), PageMsg)}` |
 | `svg.circle(...)`, `element.namespaced(...)` | `<circle />` |
 | An attribute that is not always there, `attribute.none()` | `{#if is_open}href={url}{/if}` in the tag |
+| `[attribute.id("a"), ..attributes]` | `id="a" {..attributes}` |
+| `attribute.default_value(name)` | `default_value={name}` |
 
 If a page converts many numbers, import the function with a short name: `import gleam/int.{to_string as n}`. Then write `{n(count)}`.
 
@@ -148,6 +150,14 @@ If a page converts many numbers, import the function with a short name: `import 
 ### Spaces next to text
 
 In Lustre, there is no space between two elements. In a component file, a line break next to text is one space, as in HTML. If the page must have no space there, put the text and the tag on one line, as in `price_row.gleamfc` above.
+
+<a id="migrate-server"></a>
+### Pages from a server
+
+Two things can change if a server renders the page:
+
+1. An empty `{#if}` keeps the elements after it during [hydration](rendering-modes.md#modes-hydration-rules). In Lustre, `element.none()` makes the browser replace them. A replaced field shows a new `default_value`, but a field that stays does not. If your app depends on this, put the field in a `{#key}` block. See [Values of form controls](spec.md#spec-template-forms).
+2. Lustre puts comments around an `{#if}` in the HTML. If a test of your app searches the HTML for `Late: Monday`, write the full text in one expression, or remove the comments in the test.
 
 <a id="migrate-styles"></a>
 ### Styles
@@ -162,3 +172,5 @@ We moved one open-source Lustre app of another person in this way. It has three 
 Then we moved a second app, for the management of projects, with two large forms and about 2,170 lines of view code. It has 6 component files and about 660 lines now. A part of this difference comes from the removed callbacks and from one view for all fields, and you can do both in Lustre too. After each of 600 random actions, the pages and the requests to the server were the same as in the old app.
 
 The third app controls a drill machine for circuit boards. Its main view is an SVG drawing with many conditions. Four modules had about 3,820 lines with the views and their helper functions, and now 6 component files have about 2,290 lines. All 659 tests of the app pass. After each of more than 3,000 random and planned steps, the elements, the attributes, and the text were the same as in the old app. We also put its 2,200 lines of CSS into the `<style>` of the components, and each element that we compared kept its computed styles. Only the names of the animations changed, because gleamfc scopes them.
+
+The fourth app is a task board that an Erlang server renders. The browser hydrates it, and it also works without JavaScript. Its page had 1,240 lines. The page module and 7 component files now have 1,045 lines together. All 57 tests of the app pass, after we changed one piece of markup for the second point in [Pages from a server](#migrate-server). In two runs with 1,350 random actions and 56 page loads, the pages were the same as in the old app. During hydration, gleamfc kept all 7,295 elements of the server pages. The old app replaced 7,174 of them, because it uses `element.none()` for an absent error message.

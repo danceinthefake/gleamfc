@@ -1008,6 +1008,56 @@ pub fn other_places_of_an_if_in_a_tag_make_one_list_test() {
   )
 }
 
+pub fn a_list_of_attributes_in_a_tag_test() {
+  let has = fn(source, code) {
+    assert string.contains(module_of(source), code)
+  }
+  has("<p {..a} />", "(\"p\", a, [])")
+  has("<p {.. f(a) }{b} />", "gleamfc_list.flatten([f(a), [b]])")
+  has("<p {b} {..a |> f} />", "[b, ..a |> f]")
+  has("<p {#if a}{..b}{/if} />", "True -> b\n")
+  assert mapped("<p\n  {..second(2)} />", "second(2)") == Ok(#(2, 6))
+  assert string.contains(message_of("<p {..} />"), "Expected a list")
+  assert string.contains(message_of("<x.view {..a} />"), "not permitted")
+  assert unused("<p {..a} /><style>.c { x: y; }</style>") == []
+}
+
+pub fn a_default_value_is_a_function_of_lustre_test() {
+  let has = fn(source, code) {
+    assert string.contains(module_of(source), code)
+  }
+  has("<input default_value=\"a{b}\" />", ".default_value(\"a\" <> { b })")
+  has("<input {#if a}default_checked={b}{/if} />", ".default_checked(b)")
+  has("<option default_selected>a</option>", ".default_selected(True)")
+  has(
+    "<textarea default_value={a} rows=\"2\"></textarea>",
+    "\"textarea\", [gleamfc_attribute.attribute(\"rows\", \"2\")], [gleamfc_element.text(a)])",
+  )
+  // A custom element can have an attribute with this name.
+  has("<x-y default_value={a} />", ".attribute(\"default_value\", a)")
+  let bad = fn(markup, part) {
+    assert string.contains(message_of(markup), part)
+  }
+  bad("<select default_value={a} />", "attribute default_selected")
+  bad("<textarea {#if a}default_value={b}{/if} />", "not permitted in {#if}")
+  bad("<textarea default_value={b}>c</textarea>", "Use only one of")
+  bad("<textarea value={a} default_value={b} />", "Use only one of")
+  bad("<input defaultValue={b} />", "Use default_value")
+  assert mapped(
+      "<textarea\n  default_value={second(2)}\n  rows={r} />",
+      "second(2)",
+    )
+    == Ok(#(2, 18))
+}
+
+pub fn a_list_without_dots_has_a_hint_test() {
+  let assert Ok(hint) =
+    sourcemap.hint(
+      "error: Type mismatch\n\nExpected type:\n\n    Attribute(a)\n\nFound type:\n\n    List(Attribute(b))\n",
+    )
+  assert string.contains(hint, "{..attributes}")
+}
+
 pub fn an_if_in_a_tag_with_an_error_test() {
   let bad = fn(markup, part) {
     assert string.contains(message_of(markup), part)

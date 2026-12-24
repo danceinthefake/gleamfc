@@ -161,14 +161,19 @@ function attributes(scope, tag, options) {
 
   if (tag === "input" && chance(0.5)) {
     const { source, value } = attributeValue(scope, options);
-    sources.push(`value=${source}`);
+    sources.push(`${pick(["value", "default_value"])}=${source}`);
     expected.value = value;
   }
   if (tag === "input" && chance(0.3)) {
     const condition = boolean();
-    sources.push('type="checkbox"', `checked={${condition.code}}`);
+    sources.push('type="checkbox"', `${pick(["checked", "default_checked"])}={${condition.code}}`);
     expected.type = "checkbox";
     if (condition.value) expected.checked = "";
+  }
+  if (chance(0.08)) {
+    const names = ["data-l", "data-m"].slice(0, below(3));
+    sources.push(`{..[${names.map((name) => `attribute.attribute("${name}", "1")`).join(", ")}]}`);
+    for (const name of names) expected[name] = "1";
   }
   if (tag === "button" && chance(0.3)) {
     sources.push("disabled");
