@@ -12,6 +12,7 @@ import gleamfc/language_server/html
 import gleamfc/language_server/json_value.{type JsonValue, Null, Object, String}
 import gleamfc/language_server/place.{
   Attribute, Block, Class, ClassCode, ClosingTag, Code, Other, Slot, Tag,
+  TagBlock,
 }
 import gleamfc/language_server/positions.{type Position, Position, Range}
 import gleamfc/language_server/style
@@ -50,7 +51,7 @@ pub fn hover(
     Slot(prefix:, call:) ->
       argument(call, prefix, source, script, project) |> with(prefix)
     Class(prefix:) -> class(prefix, source) |> with(prefix)
-    Block(prefix:, ..) -> block(prefix) |> with(prefix)
+    Block(prefix:, ..) | TagBlock(prefix:, ..) -> block(prefix) |> with(prefix)
     Code | ClassCode(_) | Other -> Error(Nil)
   }
   case found {
@@ -382,7 +383,7 @@ fn block(prefix: String) -> Result(String, Nil) {
     "if" ->
       example(
         "{#if count > 9}Many{:else if count > 0}Some{:else}None{/if}",
-        "Shows the first branch with a condition that is `True`.",
+        "Shows the first branch with a condition that is `True`. In a tag, it can be around attributes.",
       )
     "else" ->
       example(

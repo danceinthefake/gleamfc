@@ -140,7 +140,7 @@ If a message needs a number, write the conversion in the handler:
 | `let` before the element | `{@let total = ...}` as the first content of the element |
 | `element.map(page.view(model.page), PageMsg)` | `{@render element.map(page.view(model.page), PageMsg)}` |
 | `svg.circle(...)`, `element.namespaced(...)` | `<circle />` |
-| An attribute that is not always there | `{attribute}` with an expression that can be `attribute.none()` |
+| An attribute that is not always there, `attribute.none()` | `{#if is_open}href={url}{/if}` in the tag |
 
 If a page converts many numbers, import the function with a short name: `import gleam/int.{to_string as n}`. Then write `{n(count)}`.
 

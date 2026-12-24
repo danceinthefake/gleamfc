@@ -180,9 +180,15 @@ function attributes(scope, tag, options) {
     expected.href = value;
   }
 
+  while (chance(0.2)) {
+    const count = Math.min(below(3), sources.length);
+    const kept = times(count, () => sources.splice(below(sources.length), 1)[0]);
+    sources.push(attributeIf(kept));
+  }
+
   let source = "";
   while (sources.length > 0) {
-    source += pick([" ", " ", "\n  ", "  "]) + sources.splice(below(sources.length), 1)[0];
+    source += attributeSpace() + sources.splice(below(sources.length), 1)[0];
   }
   return {
     source: source + pick(["", "", " ", "\n"]),
@@ -190,6 +196,31 @@ function attributes(scope, tag, options) {
       .map(([name, value]) => ` ${name}="${escape(value)}"`)
       .join(""),
   };
+}
+
+const attributeSpace = () => pick([" ", " ", "\n  ", "  "]);
+
+/**
+ * Puts attributes in an `{#if}` that shows them. Its other branches have
+ * attributes that no page can have.
+ */
+function attributeIf(kept) {
+  const join = (sources) => {
+    const spaces = sources.map((source) => attributeSpace() + source).join("");
+    return pick([spaces, spaces.trimStart()]) + pick(["", " ", "\n"]);
+  };
+  const other = () => join(pick([[], ['title="wrong"'], ['class="wrong"', "hidden"], ['on:click={"wrong"}']]));
+  let source = "";
+  let isShown = false;
+  for (let index = 0, count = 1 + below(3); index < count; index++) {
+    const condition = boolean();
+    const isFirst = condition.value && !isShown;
+    source += `{${index === 0 ? "#if" : ":else if"} ${condition.code}}${isFirst ? join(kept) : other()}`;
+    isShown ||= condition.value;
+  }
+  if (!isShown) source += `{:else}${join(kept)}`;
+  else if (chance(0.5)) source += `{:else}${other()}`;
+  return `${source}{/if}`;
 }
 
 // ELEMENTS --------------------------------------------------------------------

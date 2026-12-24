@@ -16,9 +16,9 @@ import gleam/result
 import gleam/string
 import gleamfc/codegen
 import gleamfc/template.{
-  type Attribute, type Node, type Part, Call, Case, ClassIf, Code, Define, Each,
-  Element, Event, Expression, Flag, If, Key, Let, Literal, RawText, Render, Slot,
-  Spread, StyleOf, Text, Value,
+  type Attribute, type Node, type Part, AttributeIf, Call, Case, ClassIf, Code,
+  Define, Each, Element, Event, Expression, Flag, If, Key, Let, Literal, RawText,
+  Render, Slot, Spread, StyleOf, Text, Value,
 }
 import gleamfc/text
 
@@ -469,16 +469,7 @@ fn node_fragments(node: Node, shadowed: List(String)) -> List(Fragment) {
       ..list.flat_map(body, inner)
     ]
     If(branches:, otherwise:) ->
-      branches
-      |> list.index_map(fn(branch, index) {
-        let before = case index {
-          0 -> "{#if"
-          _ -> "{:elseif"
-        }
-        [Fragment(before, branch.0, "}"), ..list.flat_map(branch.1, inner)]
-      })
-      |> list.flatten
-      |> list.append(list.flat_map(otherwise, inner))
+      if_fragments(branches, list.flat_map(_, inner), otherwise)
     Each(items:, pattern:, index:, key:, body:, otherwise:) -> {
       let name = Fragment("as", pattern, "")
       let names = case index {
@@ -513,6 +504,24 @@ fn node_fragments(node: Node, shadowed: List(String)) -> List(Fragment) {
   }
 }
 
+/// The fragments of an `{#if}`, in the markup or in a tag.
+fn if_fragments(
+  branches: List(#(String, a)),
+  inner: fn(a) -> List(Fragment),
+  otherwise: a,
+) -> List(Fragment) {
+  branches
+  |> list.index_map(fn(branch, index) {
+    let before = case index {
+      0 -> "{#if"
+      _ -> "{:elseif"
+    }
+    [Fragment(before, branch.0, "}"), ..inner(branch.1)]
+  })
+  |> list.flatten
+  |> list.append(inner(otherwise))
+}
+
 fn call_fragment(function: String, shadowed: List(String)) -> Fragment {
   case function {
     "." <> name -> Function(name, codegen.function_name(name, shadowed))
@@ -545,6 +554,8 @@ fn attribute_fragments(attribute: Attribute) -> List(Fragment) {
     | Spread(code) -> [
       Fragment("{", code, "}"),
     ]
+    AttributeIf(branches:, otherwise:) ->
+      if_fragments(branches, list.flat_map(_, attribute_fragments), otherwise)
   }
 }
 

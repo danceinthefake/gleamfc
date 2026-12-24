@@ -16,7 +16,7 @@ import gleamfc/language_server/json_value.{
 }
 import gleamfc/language_server/place.{
   type Open, type Place, Attribute, Block, Class, ClassCode, ClosingTag, Code,
-  OpenBlock, OpenTag, Other, Slot, Tag,
+  OpenBlock, OpenTag, Other, Slot, Tag, TagBlock,
 }
 import gleamfc/language_server/positions.{type Position, Position, Range}
 import gleamfc/language_server/style
@@ -65,7 +65,7 @@ pub fn complete(
     Position(..at, character: at.character - positions.utf16_length(prefix))
   // An editor can add the closing sign when a person types the opening one.
   let closing = case place {
-    Block(..) -> "}"
+    Block(..) | TagBlock(..) -> "}"
     ClosingTag(..) -> ">"
     _ -> ""
   }
@@ -149,6 +149,7 @@ fn items(
       list.map(style.classes(source), fn(name) { plain(name, ClassName, "") }),
     )
     Block(prefix:, open:) -> #(prefix, blocks(prefix, open))
+    TagBlock(prefix:, tag:, in_if:) -> #(prefix, tag_blocks(prefix, tag, in_if))
     Slot(prefix:, call:) -> #(prefix, slots(call, source, script, project))
     Code | ClassCode(_) | Other -> #("", [])
   }
@@ -374,9 +375,7 @@ fn blocks(prefix: String, open: List(Open)) -> List(Item) {
         OpenTag(_) -> Error(Nil)
       }
     })
-  let item = fn(label, insert, detail) {
-    snippet(label, Keyword, insert, detail)
-  }
+  let item = block_item
   case prefix, block {
     "{#" <> _, _ -> {
       let is_in_call = case open {
@@ -397,10 +396,7 @@ fn blocks(prefix: String, open: List(Open)) -> List(Item) {
         False, _ -> []
       })
     }
-    "{:" <> _, Ok("if") -> [
-      item("{:else}", "{:else}", ""),
-      item("{:else if}", "{:else if $1}", ""),
-    ]
+    "{:" <> _, Ok("if") -> else_items()
     "{:" <> _, Ok("each") -> [item("{:else}", "{:else}", "For an empty list")]
     "{:" <> _, Ok("case") -> [item("{:is}", "{:is $1}", "A pattern")]
     "{/" <> _, Ok(name) -> {
@@ -412,6 +408,32 @@ fn blocks(prefix: String, open: List(Open)) -> List(Item) {
       item("{@render}", "{@render $1}", "Show an element"),
     ]
     _, _ -> []
+  }
+}
+
+fn block_item(label: String, insert: String, detail: String) -> Item {
+  snippet(label, Keyword, insert, detail)
+}
+
+fn else_items() -> List(Item) {
+  [
+    block_item("{:else}", "{:else}", ""),
+    block_item("{:else if}", "{:else if $1}", ""),
+  ]
+}
+
+/// The blocks in a tag. A component call and the main tags of the file can have
+/// none.
+fn tag_blocks(prefix: String, tag: String, in_if: Bool) -> List(Item) {
+  let is_call = string.contains(tag, ".") && !string.ends_with(tag, ".element")
+  case prefix {
+    _ if is_call -> []
+    "{#" <> _ -> [
+      block_item("{#if}", "{#if $1}{/if}", "Attributes for a condition"),
+    ]
+    "{:" <> _ if in_if -> else_items()
+    "{/" <> _ if in_if -> [block_item("{/if}", "{/if}", "")]
+    _ -> []
   }
 }
 

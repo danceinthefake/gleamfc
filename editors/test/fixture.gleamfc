@@ -24,6 +24,7 @@ pub fn brace() -> String {
   </form>
   <p style:--size="{size}px">sized</p>
   <p class:active={is_on} title={#("a", 41).0}>tuple</p>
+  <b {#if size > 41}title="big" on:click={Grown}{:else}lang="en"{/if} hidden>b</b>
   {#key model.round}<b>new</b>{/key}
   <Wrong />
   {case draft { "" -> "none" _ -> draft } |> show} rest

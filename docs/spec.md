@@ -208,6 +208,34 @@ ARIA attributes tell assistive technology, for example a screen reader, about an
 
 These attributes of Svelte and React have no effect in HTML, so they are errors: `className`, `htmlFor`, `onclick={...}` and the other event names without a colon, and names that start with `bind:`, `use:`, `transition:`, `in:`, `out:`, or `animate:`. The message tells the gleamfc syntax.
 
+<a id="spec-template-attribute-if"></a>
+#### Attributes with a condition
+
+An `{#if}` in a tag adds its attributes only if the condition is `True`. Otherwise, the element does not have them:
+
+```html
+<svg class="board" {#if is_active}role="button" on:click={Selected}{/if}>
+<a {#if is_open}href={url}{:else}aria-disabled="true"{/if}>
+```
+
+The generated code is a list of attributes with a `case` expression:
+
+```gleam
+[attribute.class("board"), ..case is_active {
+  True -> [attribute.role("button"), event.on_click(Selected)]
+  False -> []
+}]
+```
+
+Rules:
+
+1. A branch can have all types of attributes, also events, `class:name`, spread attributes, and one more `{#if}`. `{:else if}` and `{:else}` are permitted.
+2. `{#if}` is the only control block in a tag. It goes around full attributes and not in a value. For a value with a condition, use a `case` expression.
+3. A component call must have all its arguments, so `{#if}` is not permitted there. An `element` call for one of the [Components with local state](#spec-stateful) takes attributes, so it is permitted.
+4. The value of a `<textarea>` cannot be in an `{#if}`, because its value is the text in the element.
+
+For a Boolean attribute or one class, the short forms `disabled={busy}` and `class:active={on}` are sufficient.
+
 <a id="spec-template-forms"></a>
 #### Values of form controls
 

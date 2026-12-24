@@ -125,14 +125,18 @@ fn used(node: Node) -> List(String) {
   let all = list.flat_map(_, used)
   case node {
     Element(attributes:, children:, ..) ->
-      list.append(list.flat_map(attributes, names), all(children))
+      list.append(classes_of(attributes), all(children))
     Call(function:, attributes:, children:) ->
       case string.ends_with(function, ".element") {
-        True -> list.append(list.flat_map(attributes, names), all(children))
+        True -> list.append(classes_of(attributes), all(children))
         False -> all(children)
       }
     _ -> all(template.inner_nodes(node))
   }
+}
+
+fn classes_of(attributes: List(Attribute)) -> List(String) {
+  template.all_attributes(attributes) |> list.flat_map(names)
 }
 
 fn names(attribute: Attribute) -> List(String) {

@@ -8,7 +8,7 @@ import gleamfc/language_server/json_value.{type JsonValue, Array}
 import gleamfc/language_server/markup
 import gleamfc/language_server/place.{
   Attribute, Block, Class, ClosingTag, Code, OpenBlock, OpenTag, Other, Slot,
-  Tag,
+  Tag, TagBlock,
 }
 import gleamfc/language_server/positions.{Position}
 
@@ -22,6 +22,13 @@ pub fn the_place_of_the_cursor_test() {
     #("<p a=\"1\" on:x={b} c", Attribute("p", "c", ["on:x", "a"])),
     #("<p {..a} b='>' ", Attribute("p", "", ["b"])),
     #("<p class=\"a {b} cd", Class("cd")),
+    #("<p a {#i", TagBlock("{#i", "p", False)),
+    #("<p {#if a}b{:", TagBlock("{:", "p", True)),
+    #("<p {#if a}b{/if} {/", TagBlock("{/", "p", False)),
+    #("<p a {#if a}b {:else}c {/if}d ", Attribute("p", "", ["d", "c", "a"])),
+    #("<p a {#if a}b {:else}", Attribute("p", "", ["a"])),
+    #("<p {#if a", Code),
+    #("<p {#(", Code),
     #("<p id=\"a", Other),
     #("<p id=\"a {b", Code),
     #("<p on:x={a(\"}\", ", Code),
@@ -142,6 +149,12 @@ pub fn the_blocks_fit_the_open_block_test() {
   assert labels("{#case a}{:|") == ["{:is}"]
   assert labels("{#key a}{#if b}{/if}{/|") == ["{/key}"]
   assert labels("a{:|") == []
+  assert labels("<p {#|") == ["{#if}"]
+  assert labels("<p {#if a}b {:|") == ["{:else}", "{:else if}"]
+  assert labels("<p {#if a}b {/|") == ["{/if}"]
+  assert labels("<p {/|") == []
+  assert labels("<button.view {#|") == []
+  assert labels("<button.element {#|") == ["{#if}"]
   // Some editors add the closing brace.
   assert select("{#i|}", "{#if}", True) == "{#if $1}{/if}"
   assert select("<p>a</|>", "p", True) == "<p>a</p>"

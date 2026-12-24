@@ -181,6 +181,7 @@
     },
     "attributes": {
       "patterns": [
+        { "include": "#block-tag" },
         { "include": "#expression" },
         {
           "match": "\\b(on|class|style)(:)([A-Za-z-][A-Za-z0-9_-]*)((?:\\.[a-z_]+(?:\\([0-9]*\\))?)*)",

@@ -973,8 +973,82 @@ pub fn component_calls_must_be_valid_gleam_test() {
 pub fn a_block_in_an_attribute_is_an_error_test() {
   assert string.contains(
     module_of("<p class=\"{#if a}x{/if}\" />"),
-    "A control block is not permitted in a tag",
+    "A control block is not permitted in a value",
   )
+}
+
+// CONDITIONAL ATTRIBUTES ------------------------------------------------------
+
+pub fn an_if_in_a_tag_is_the_rest_of_the_list_test() {
+  let has = fn(source, code) {
+    assert string.contains(module_of(source), code)
+  }
+  has(
+    "<p id=\"i\" {#if a}title=\"b\" hidden{/if} />",
+    "[gleamfc_attribute.attribute(\"id\", \"i\"), ..case a {\nTrue -> [gleamfc_attribute.attribute(\"title\", \"b\"), gleamfc_attribute.attribute(\"hidden\", \"\")]\nFalse -> []\n}]",
+  )
+  has(
+    "<p {#if a}id=\"b\"{:else if c}id=\"d\"{:else}id=\"e\"{/if}></p>",
+    "\"p\", case a {\nTrue -> [gleamfc_attribute.attribute(\"id\", \"b\")]\nFalse -> case c {\nTrue -> [gleamfc_attribute.attribute(\"id\", \"d\")]\nFalse -> [gleamfc_attribute.attribute(\"id\", \"e\")]\n}\n}, [",
+  )
+  has(
+    "<p {#if a}id=\"b\" {#if c}lang=\"d\"{/if}{/if} />",
+    "True -> [gleamfc_attribute.attribute(\"id\", \"b\"), ..case c {\nTrue -> [gleamfc_attribute.attribute(\"lang\", \"d\")]",
+  )
+  has("<x.element {#if a}id=\"b\"{/if} />", "x.element(case a {")
+}
+
+pub fn other_places_of_an_if_in_a_tag_make_one_list_test() {
+  let module =
+    module_of("<p {#if a}id=\"b\"{/if} lang=\"c\" {#if d}{e}{/if} />")
+  assert string.contains(module, "import gleam/list as gleamfc_list")
+  assert string.contains(
+    module,
+    "gleamfc_list.flatten([case a {\nTrue -> [gleamfc_attribute.attribute(\"id\", \"b\")]\nFalse -> []\n}, [gleamfc_attribute.attribute(\"lang\", \"c\")], case d {\nTrue -> [e]\nFalse -> []\n}])",
+  )
+}
+
+pub fn an_if_in_a_tag_with_an_error_test() {
+  let bad = fn(markup, part) {
+    assert string.contains(message_of(markup), part)
+  }
+  bad("<p {#if a}id=\"b\" />", "{/if}")
+  bad("<p {#if a}id=\"b\"{/each} />", "{/if}")
+  bad("<p id=\"b\"{/if} />", "has no open {#if}")
+  bad("<p {:else} />", "has no open {#if}")
+  bad("<p {#each a as b}{b}{/each} />", "{#if} is the only control block")
+  bad("<p {@let a = b} />", "{#if} is the only control block")
+  bad("<p {#if a}b{else}c{/if} />", "Write {:else}")
+  bad("<p {#if a}b{#else}c{/if} />", "Write {:else}")
+  bad("<p {if a}b{/if} />", "Write {#if condition}")
+  assert message_of("<p {#(a, b).0} {// c\n d} />") == ""
+  bad("<p id={#if a}b{/if} />", "Put {#if} around the full attribute")
+  bad("<x.view {#if a}b=\"c\"{/if} />", "not permitted in a component call")
+  bad("<.x {#if a}b=\"c\"{/if} />", "not permitted in a component call")
+  bad("<textarea {#if a}value={b}{/if} />", "value of a <textarea>")
+  bad("<select {#if a}value={b}{/if} />", "<select> has no value")
+}
+
+pub fn an_if_in_a_tag_keeps_its_positions_test() {
+  let source =
+    "<p {#if first(1)}\n  title={second(2)}\n{:else if third(3)}\n  lang={fourth(4)}\n{/if} />"
+  assert mapped(source, "first(1)") == Ok(#(1, 9))
+  assert mapped(source, "second(2)") == Ok(#(2, 10))
+  assert mapped(source, "third(3)") == Ok(#(3, 11))
+  assert mapped(source, "fourth(4)") == Ok(#(4, 9))
+}
+
+pub fn classes_in_an_if_of_a_tag_are_known_test() {
+  let markup =
+    "<p {#if a}class=\"card\"{:else}class:wide={b} id=\"i\"{/if} id=\"j\" />"
+  assert unused(
+      markup <> "<style>.card, .wide, #i, #j, .none { x: y; }</style>",
+    )
+    == [#(".none", 1, string.length(markup) + 30)]
+  assert misspelled_classes(
+      "<p {#if a}class=\"crad\"{/if} />\n<style>.card { x: y; }</style>",
+    )
+    == [#("crad, but it has a rule for card.", 1, 18)]
 }
 
 pub fn statements_in_braces_are_a_block_test() {

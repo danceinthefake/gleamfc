@@ -40,6 +40,15 @@ export const cases = [
   ["<p class:active", "active", "entity.other.attribute-name.event.gleamfc", "gleamfcEvent"],
   ["<p class:active", "41", "constant.numeric.decimal.gleam", "gleamNumber"],
   ["<p class:active", "tuple", null, ""],
+  ["<b {#if", "#if", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["<b {#if", "41", "constant.numeric.decimal.gleam", "gleamNumber"],
+  ["<b {#if", "title", "entity.other.attribute-name.html.gleamfc", "gleamfcAttribute"],
+  ["<b {#if", "big", "string.quoted.html.gleamfc", "gleamfcValue"],
+  ["<b {#if", "Grown", "entity.name.type.gleam", "gleamIdentifier"],
+  ["<b {#if", ":else", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["<b {#if", "lang", "entity.other.attribute-name.html.gleamfc", "gleamfcAttribute"],
+  ["<b {#if", "/if", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["<b {#if", "hidden", "entity.other.attribute-name.html.gleamfc", "gleamfcAttribute"],
   ["<Wrong", "Wrong", "invalid.illegal.tag-name.gleamfc", "gleamfcTagError"],
 
   // The first closing brace ends the case expression, not the markup expression.
@@ -47,8 +56,8 @@ export const cases = [
   ["{case draft", "rest", null, ""],
 
   // Control blocks.
-  ["{#if", "#if", "keyword.control.block.gleamfc", "gleamfcKeyword"],
-  ["{#if", "9", "constant.numeric.decimal.gleam", "gleamNumber"],
+  ["{#if model", "#if", "keyword.control.block.gleamfc", "gleamfcKeyword"],
+  ["{#if model", "9", "constant.numeric.decimal.gleam", "gleamNumber"],
   ["{:else if", ":else if", "keyword.control.block.gleamfc", "gleamfcKeyword"],
   ["{:else if", "2", "constant.numeric.decimal.gleam", "gleamNumber"],
   ["<i>two", "two", null, ""],

@@ -8,10 +8,10 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleamfc/template.{
-  type Attribute, type Modifier, type Node, type Part, Call, Case, ClassIf, Code,
-  Debounce, Decode, Define, Each, Element, Event, Expression, Flag, If, Key, Let,
-  Literal, PreventDefault, RawText, Render, Slot, Spread, StopPropagation,
-  StyleOf, Text, Throttle, Value,
+  type Attribute, type Modifier, type Node, type Part, AttributeIf, Call, Case,
+  ClassIf, Code, Debounce, Decode, Define, Each, Element, Event, Expression,
+  Flag, If, Key, Let, Literal, PreventDefault, RawText, Render, Slot, Spread,
+  StopPropagation, StyleOf, Text, Throttle, Value,
 }
 import gleamfc/text
 
@@ -714,9 +714,9 @@ fn generate_node(
       <> text.gleam_string(aliases.namespace)
       <> ", "
       <> text.gleam_string(tag)
-      <> ", ["
-      <> string.join(list.map(attributes, generate_attribute(_, aliases)), ", ")
-      <> "], "
+      <> ", "
+      <> attribute_list(attributes, [], aliases)
+      <> ", "
       <> text.gleam_string(content)
       <> ")"
     Element(tag: "textarea", attributes:, children:)
@@ -828,9 +828,9 @@ fn element(
   aliases.element
   <> constructor
   <> text.gleam_string(tag)
-  <> ", ["
-  <> string.join(attributes, ", ")
-  <> "], "
+  <> ", "
+  <> attributes
+  <> ", "
   <> node_list(children, aliases, scope)
   <> ")"
 }
@@ -860,9 +860,9 @@ fn textarea(
 ) -> String {
   let call = fn(attributes, value) {
     aliases.html
-    <> ".textarea(["
-    <> string.join(element_attributes(attributes, aliases, scope), ", ")
-    <> "], "
+    <> ".textarea("
+    <> element_attributes(attributes, aliases, scope)
+    <> ", "
     <> value
     <> ")"
   }
@@ -1006,9 +1006,9 @@ fn element_call(
     _ -> function
   }
   function
-  <> "(["
-  <> string.join(element_attributes(attributes, aliases, scope), ", ")
-  <> "], "
+  <> "("
+  <> element_attributes(attributes, aliases, scope)
+  <> ", "
   <> node_list(children, aliases, scope)
   <> ")"
 }
@@ -1017,14 +1017,89 @@ fn element_attributes(
   attributes: List(Attribute),
   aliases: Aliases,
   scope: Option(String),
-) -> List(String) {
+) -> String {
   let scope_attribute = case scope {
     Some(class) -> [
       aliases.attribute <> ".class(" <> text.gleam_string(class) <> ")",
     ]
     None -> []
   }
-  generate_attributes(attributes, aliases) |> list.append(scope_attribute)
+  attribute_list(attributes, scope_attribute, aliases)
+}
+
+/// The code of a list with the attributes of a tag. `more` is the code of
+/// attributes that gleamfc adds.
+fn attribute_list(
+  attributes: List(Attribute),
+  more: List(String),
+  aliases: Aliases,
+) -> String {
+  let #(always, rest) = list.split_while(attributes, is_unconditional)
+  let items = generate_attributes(always, aliases) |> list.append(more)
+  let list = fn(items) { "[" <> string.join(items, ", ") <> "]" }
+  case rest, items {
+    [], _ -> list(items)
+    // One `{#if}` at the end is the rest of the list.
+    [AttributeIf(branches:, otherwise:)], [] ->
+      attribute_if(branches, otherwise, aliases)
+    [AttributeIf(branches:, otherwise:)], _ ->
+      list(
+        list.append(items, [
+          ".." <> attribute_if(branches, otherwise, aliases),
+        ]),
+      )
+    _, _ -> {
+      let groups = attribute_groups(rest, aliases)
+      let groups = case items {
+        [] -> groups
+        _ -> [list(items), ..groups]
+      }
+      aliases.list <> ".flatten(" <> list(groups) <> ")"
+    }
+  }
+}
+
+fn is_unconditional(attribute: Attribute) -> Bool {
+  case attribute {
+    AttributeIf(..) -> False
+    _ -> True
+  }
+}
+
+/// One list for each `{#if}`, and one for the attributes between two of them.
+fn attribute_groups(
+  attributes: List(Attribute),
+  aliases: Aliases,
+) -> List(String) {
+  case attributes {
+    [] -> []
+    [AttributeIf(branches:, otherwise:), ..rest] -> [
+      attribute_if(branches, otherwise, aliases),
+      ..attribute_groups(rest, aliases)
+    ]
+    _ -> {
+      let #(always, rest) = list.split_while(attributes, is_unconditional)
+      [attribute_list(always, [], aliases), ..attribute_groups(rest, aliases)]
+    }
+  }
+}
+
+fn attribute_if(
+  branches: List(#(String, List(Attribute))),
+  otherwise: List(Attribute),
+  aliases: Aliases,
+) -> String {
+  case branches {
+    [] -> attribute_list(otherwise, [], aliases)
+    [#(condition, attributes), ..rest] ->
+      "case "
+      <> condition
+      <> " {\nTrue -> "
+      <> attribute_list(attributes, [], aliases)
+      <> "\nFalse -> "
+      <> attribute_if(rest, otherwise, aliases)
+      <> "\n}"
+  }
 }
 
 fn generate_attributes(
@@ -1176,6 +1251,8 @@ fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
       <> parts_expression(parts)
       <> ")"
     Spread(code) -> argument(code)
+    // `attribute_list` takes these out of each list.
+    AttributeIf(..) -> ""
     Event(name:, modifiers:, handler:) -> {
       let is_decoder = list.contains(modifiers, Decode)
       let on = fn(decoder) {
@@ -1227,7 +1304,8 @@ fn call_argument(attribute: Attribute) -> Result(String, Nil) {
   case attribute {
     Value(name:, parts:) -> Ok(name <> ": " <> parts_expression(parts))
     Flag(name:) -> Ok(name <> ": True")
-    Event(..) | Spread(..) | ClassIf(..) | StyleOf(..) -> Error(Nil)
+    Event(..) | Spread(..) | ClassIf(..) | StyleOf(..) | AttributeIf(..) ->
+      Error(Nil)
   }
 }
 

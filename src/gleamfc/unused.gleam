@@ -271,7 +271,7 @@ fn sets_no_name(code: String) -> Bool {
 
 fn target(tag: Option(String), attributes: List(Attribute)) -> Target {
   use target, attribute <- list.fold(
-    attributes,
+    template.all_attributes(attributes),
     Target(tag:, classes: [], ids: [], any_class: False, any_id: False),
   )
   case attribute {
@@ -290,7 +290,8 @@ fn target(tag: Option(String), attributes: List(Attribute)) -> Target {
         any_class: target.any_class || !is_static,
       )
     }
-    Value(name: "id", parts: [Literal(id)]) -> Target(..target, ids: [id])
+    Value(name: "id", parts: [Literal(id)]) ->
+      Target(..target, ids: [id, ..target.ids])
     Value(name: "id", ..) -> Target(..target, any_id: True)
     ClassIf(name:, ..) -> Target(..target, classes: [name, ..target.classes])
     Spread(code) ->

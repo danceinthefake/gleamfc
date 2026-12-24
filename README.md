@@ -147,6 +147,7 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `{expr}` | Show a `String` as text. |
 | `<a href={url}>`, `<a class="x {y}">` | Dynamic attributes. |
 | `disabled={busy}`, `class:active={on}` | Boolean attributes and conditional classes. |
+| `<a {#if is_open}href={url}{/if}>` | Attributes with a condition. |
 | `aria-pressed={on}` | ARIA attributes that are true or false take a `Bool`. |
 | `on:click={Msg}`, `on:input={Changed}` | Lustre event handlers. |
 | `on:submit={Saved}`, `on:submit={Sent(_)}` | A message for a form, without or with the fields of the form. |

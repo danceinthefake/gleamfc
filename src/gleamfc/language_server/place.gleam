@@ -27,6 +27,9 @@ pub type Place {
   ClassCode(code: String)
   /// The name after `{#`, `{:`, `{/`, or `{@`. The prefix has these signs.
   Block(prefix: String, open: List(Open))
+  /// The same in a tag, where only `{#if}` is permitted. `in_if` is True after
+  /// an `{#if}` of the tag that has no `{/if}` yet.
+  TagBlock(prefix: String, tag: String, in_if: Bool)
   /// The name in `{#slot name}`. `call` is the tag of the component call.
   Slot(prefix: String, call: String)
   /// Text and other places with no list of names.
@@ -102,7 +105,7 @@ fn tag(cur: Cursor, open: List(Open)) -> Place {
     True -> "<" <> name
     False -> name
   }
-  case attributes(rest, block_name, []) {
+  case attributes(rest, block_name, [], []) {
     Error(place) -> place
     Ok(#(is_closed, rest)) -> {
       let is_void =
@@ -122,14 +125,16 @@ fn tag(cur: Cursor, open: List(Open)) -> Place {
 }
 
 /// Reads to the end of a tag. The result is an error with the place if the
-/// text ends in the tag.
+/// text ends in the tag. `ifs` has the attributes before each open `{#if}`,
+/// because two branches can have the same attribute.
 fn attributes(
   cur: Cursor,
   tag: String,
   used: List(String),
+  ifs: List(List(String)),
 ) -> Result(#(Bool, Cursor), Place) {
   let cur = cursor.skip_space(cur)
-  let next = fn(cur) { attributes(cursor.advance(cur), tag, used) }
+  let next = fn(cur) { attributes(cursor.advance(cur), tag, used, ifs) }
   case cursor.peek(cur) {
     Error(Nil) -> Error(Attribute(tag, "", used))
     Ok(">") -> Ok(#(False, cursor.advance(cur)))
@@ -139,8 +144,18 @@ fn attributes(
         False -> next(cur)
       }
     Ok("{") -> {
+      let #(sign, name, after) = block_name(cur)
+      use <- bool.guard(
+        sign != "" && cursor.is_end(after),
+        Error(TagBlock("{" <> sign <> name, tag, ifs != [])),
+      )
       use rest <- result.try(expression(cur))
-      attributes(rest, tag, used)
+      case sign, ifs {
+        "#", _ -> attributes(rest, tag, used, [used, ..ifs])
+        ":", [used, ..] -> attributes(rest, tag, used, ifs)
+        "/", [_, ..ifs] -> attributes(rest, tag, used, ifs)
+        _, _ -> attributes(rest, tag, used, ifs)
+      }
     }
     Ok(_) -> {
       let #(name, rest) = cursor.take_while(cur, is_attribute_char)
@@ -150,11 +165,25 @@ fn attributes(
         Error(Nil) -> Error(Attribute(tag, name, list.drop(used, 1)))
         Ok("=") -> {
           use rest <- result.try(value(cursor.advance(rest), tag, name))
-          attributes(rest, tag, used)
+          attributes(rest, tag, used, ifs)
         }
-        Ok(_) -> attributes(rest, tag, used)
+        Ok(_) -> attributes(rest, tag, used, ifs)
       }
     }
+  }
+}
+
+/// The sign and the name after the `{` of a block, for example `#` and `if`.
+/// The sign is empty for an expression, also for `{#(1, 2)}` and `{// text`.
+fn block_name(cur: Cursor) -> #(String, String, Cursor) {
+  let rest = cursor.advance(cur)
+  let is_code = cursor.starts_with(rest, "#(") || cursor.starts_with(rest, "//")
+  case cursor.peek(rest) {
+    Ok("#" as sign) | Ok(":" as sign) | Ok("/" as sign) if !is_code -> {
+      let #(name, after) = cursor.take_while(cursor.advance(rest), is_tag_char)
+      #(sign, name, after)
+    }
+    _ -> #("", "", rest)
   }
 }
 
