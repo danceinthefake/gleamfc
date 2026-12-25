@@ -621,6 +621,65 @@ pub fn stateful_component_without_style_uses_view_test() {
   assert !string.contains(output.module, "gleamfc_shadow_view")
 }
 
+pub fn stateful_component_without_the_model_test() {
+  let compile = fn(rest) {
+    let source =
+      "<script component=\"my-c\">\nfn init(_) { 1 }\nfn update(m, _) { m }\n</script>\n<slot></slot>"
+      <> rest
+    let assert Ok(output) =
+      compiler.compile(source:, path: "x", module_name: "x")
+    output.module
+  }
+  let plain = compile("")
+  assert string.contains(plain, "pub fn view() {")
+  assert string.contains(plain, "view: fn(_model) { view() }, options: [])")
+  let styled = compile("<style>:host { display: block; }</style>")
+  assert string.contains(styled, "fn gleamfc_shadow_view(_model) {")
+  assert string.contains(styled, "gleamfc_css), view()])")
+}
+
+/// No rule needs the class, so the elements do not get it.
+pub fn style_without_scoped_rules_has_no_scope_class_test() {
+  let module = fn(style) {
+    let source = "<p>a</p><style>" <> style <> "</style>"
+    let assert Ok(output) =
+      compiler.compile(source:, path: "x", module_name: "x")
+    output.module
+  }
+  assert !string.contains(module(":host { color: red; }"), "gleamfc-x")
+  assert !string.contains(module(":global(p) { color: red; }"), "gleamfc-x")
+  assert string.contains(module("p { color: red; }"), "\"gleamfc-x\"")
+  assert string.contains(
+    module(":host { color: red; } p { top: 0; }"),
+    "\"gleamfc-x\"",
+  )
+}
+
+pub fn a_condition_with_a_pattern_is_an_error_test() {
+  let case_message =
+    "A condition must be a Bool. To match a pattern, write {#case user}{:is Some(name)}...{/case}."
+  let has = fn(condition) {
+    message_of("{#if " <> condition <> "}<b>a</b>{/if}")
+  }
+  assert has("user is Some(name)") == case_message
+  assert has("let Some(name) = user") == case_message
+  assert has("let assert Some(name) = user") == case_message
+  assert has("Some(name) = user") == case_message
+  assert string.contains(has("count = 1"), "write ==")
+  assert message_of("{#if a}b{:else if user is Some(name)}c{/if}")
+    == case_message
+  assert message_of("<p {#if user is Some(name)}id={name}{/if} />")
+    == case_message
+  // These conditions are correct Gleam code.
+  use code <- list.each([
+    "is", "a && is", "is == a", "case is { True -> a False -> b }",
+    "a == \" is Some \"", "a == \"b = 1\"", "check({ let a = 1 a })", "a <= 1",
+    "a != b", "a // this is b, c = 1\n",
+  ])
+  let source = "{#if " <> code <> "}<b>a</b>{/if}"
+  assert result.is_ok(compiler.compile(source, "x", "x"))
+}
+
 pub fn stateful_component_errors_test() {
   let compile = fn(attributes, body) {
     let source = "<script " <> attributes <> ">\n" <> body <> "\n</script><p />"
@@ -639,7 +698,7 @@ pub fn stateful_component_errors_test() {
   )
   assert string.contains(
     compile("component=\"my-c\" args=\"a: Int, b: Int\"", both),
-    "exactly one parameter",
+    "only one parameter",
   )
   assert string.contains(
     compile(
@@ -1057,6 +1116,35 @@ pub fn a_list_without_dots_has_a_hint_test() {
       "error: Type mismatch\n\nExpected type:\n\n    Attribute(a)\n\nFound type:\n\n    List(Attribute(b))\n",
     )
   assert string.contains(hint, "{..attributes}")
+}
+
+pub fn an_element_in_braces_has_a_hint_test() {
+  let render =
+    Ok("Hint: {...} shows text. To show an element, write {@render ...}.")
+  assert sourcemap.hint(
+      "error: Type mismatch\n\nExpected type:\n\n    String\n\nFound type:\n\n    gleamfc_element.Element(a)\n",
+    )
+    == render
+  assert sourcemap.hint(
+      "error: Type mismatch\n\nThe <> operator expects arguments of this type:\n\n    String\n\nBut this argument has this type:\n\n    Element(Msg)\n",
+    )
+    == render
+  assert sourcemap.hint(
+      "error: Type mismatch\n\nExpected type:\n\n    String\n\nFound type:\n\n    List(Element(a))\n",
+    )
+    == Error(Nil)
+}
+
+pub fn a_missing_model_has_a_hint_test() {
+  let assert Ok(hint) =
+    sourcemap.hint(
+      "error: Unknown module\n\nNo module has been found with the name `model`.\n",
+    )
+  assert string.contains(hint, "args=\"model: Model\"")
+  assert sourcemap.hint(
+      "error: Unknown module\n\nNo module has been found with the name `int`.\n",
+    )
+    == Error(Nil)
 }
 
 pub fn an_if_in_a_tag_with_an_error_test() {

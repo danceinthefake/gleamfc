@@ -63,6 +63,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8hh. All errors at once | `compile`, `watch`, and `dev` show the errors of Gleam also if a component file has a syntax error. They leave out the messages that can be wrong. See [Errors in more than one file](spec.md#spec-cli-errors). | Done |
 | 8ii. All errors of one file | gleamfc shows all errors of a component file, not only the first one. One mistake gives one message. See [Errors in one file](spec.md#spec-cli-errors-one-file). | Done |
 | 8jj. Missing quotes | If a string or a value has no closing quote, the message is at its first quote, not at a later line. See [Errors in one file](spec.md#spec-cli-errors-one-file). | Done |
+| 8kk. Local state in a library | A component with local state can omit `args` if its view does not use the model. A style with only `:host` adds no scope class. A pattern in an `{#if}`, an element in `{...}`, and a missing `model` have a message with the correct syntax. See [Components with local state](spec.md#spec-stateful). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

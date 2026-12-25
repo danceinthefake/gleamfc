@@ -1173,7 +1173,7 @@ fn attribute_if(
   start: Cursor,
   tag: Tag,
 ) -> Result(#(Attribute, Cursor), Diagnostic) {
-  use #(condition, rest) <- result.try(tagged_expression(start, "{#if"))
+  use #(condition, rest) <- result.try(if_condition(start, "{#if"))
   use #(found, rest) <- result.try(attribute_list(rest, tag, []))
   attribute_branches(start, rest, tag, [#(condition, found)])
 }
@@ -1673,6 +1673,93 @@ fn tagged_expression(
   }
 }
 
+/// Reads the condition of an `{#if}`.
+fn if_condition(
+  cur: Cursor,
+  prefix: String,
+) -> Result(#(String, Cursor), Diagnostic) {
+  use #(condition, rest) <- result.try(tagged_expression(cur, prefix))
+  use rest <- result.map(check_condition(cur, condition, rest))
+  #(condition, rest)
+}
+
+/// Other languages can match a pattern in a condition, for example `if let`.
+/// In Gleam, the result is code that is wrong at a place that the user did not
+/// write.
+fn check_condition(
+  start: Cursor,
+  condition: String,
+  rest: Cursor,
+) -> Result(Cursor, Diagnostic) {
+  case condition_error(condition) {
+    Ok(message) -> cursor.report(rest, cursor.error(start, message))
+    Error(Nil) -> Ok(rest)
+  }
+}
+
+/// The message for a condition with a pattern or with one `=`.
+fn condition_error(condition: String) -> Result(String, Nil) {
+  // The text of a comment is not code.
+  use <- bool.guard(string.contains(condition, "//"), Error(Nil))
+  let pattern_message = fn(value, pattern) {
+    "A condition must be a Bool. To match a pattern, write {#case "
+    <> string.trim(value)
+    <> "}{:is "
+    <> string.trim(pattern)
+    <> "}...{/case}."
+  }
+  case
+    text.split_top_level(condition, " is "),
+    text.split_top_level(condition, " = ")
+  {
+    [value, pattern], _ ->
+      case ends_value(value) && starts_pattern(pattern) {
+        True -> Ok(pattern_message(value, pattern))
+        False -> Error(Nil)
+      }
+    _, [before, value] -> {
+      let pattern = case string.trim(before) {
+        "let assert " <> pattern | "let " <> pattern -> pattern
+        pattern -> pattern
+      }
+      case pattern == string.trim(before) && !has_upper_start(pattern) {
+        True ->
+          Ok("A condition must be a Bool. To compare two values, write ==.")
+        False -> Ok(pattern_message(value, pattern))
+      }
+    }
+    _, _ -> Error(Nil)
+  }
+}
+
+/// True if the code can end a value. Thus, the word after it is not a name.
+fn ends_value(code: String) -> Bool {
+  let code = string.trim(code)
+  let is_word_end = case string.last(code) {
+    Ok(char) -> is_word_char(char) || string.contains(")]}\"", char)
+    Error(Nil) -> False
+  }
+  is_word_end && code != "case"
+}
+
+fn starts_pattern(code: String) -> Bool {
+  case string.first(string.trim_start(code)) {
+    Ok(char) -> is_word_char(char) || string.contains("#[\"", char)
+    Error(Nil) -> False
+  }
+}
+
+fn is_word_char(char: String) -> Bool {
+  text.is_name_char(string.lowercase(char))
+}
+
+fn has_upper_start(code: String) -> Bool {
+  case string.first(code) {
+    Ok(char) -> string.lowercase(char) != char
+    Error(Nil) -> False
+  }
+}
+
 /// Reports a string with no closing quote in the expression at `start`. A
 /// tolerant parser goes on after the first `}` that can end the expression.
 fn open_string(
@@ -1889,8 +1976,13 @@ type Closer {
 fn closer(cur: Cursor) -> Result(#(Closer, Cursor), Diagnostic) {
   case first_prefix(cur, ["{:", "{/", "</"]) {
     "{:" -> {
-      use #(code, rest) <- result.map(tagged_expression(cur, "{:"))
-      #(branch_tag(code), rest)
+      use #(code, rest) <- result.try(tagged_expression(cur, "{:"))
+      let tag = branch_tag(code)
+      use rest <- result.map(case tag {
+        ElseIf(condition) -> check_condition(cur, condition, rest)
+        _ -> Ok(rest)
+      })
+      #(tag, rest)
     }
     "{/" -> {
       use #(code, rest) <- result.map(tagged_expression(cur, "{/"))
@@ -1932,7 +2024,7 @@ fn if_block(
   context: Context,
 ) -> Result(#(Node, Cursor), Diagnostic) {
   let context = inside_block(context, start, "if")
-  use #(condition, rest) <- result.try(tagged_expression(start, "{#if"))
+  use #(condition, rest) <- result.try(if_condition(start, "{#if"))
   use #(children, rest) <- result.try(branch(rest, context))
   if_branches(start, rest, context, [#(condition, children)])
 }

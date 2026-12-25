@@ -571,7 +571,7 @@ Rules:
 
 1. The value of `component` is the tag name of the custom element. It must be lowercase, start with a letter, and contain a hyphen.
 2. The script must define `init` and `update` with the signatures of `lustre.component`: `fn(Nil) -> #(Model, Effect(Msg))` and `fn(Model, Msg) -> #(Model, Effect(Msg))`.
-3. The `args` attribute must have exactly one parameter: the model.
+3. The `args` attribute can have only one parameter: the model. If the view does not use the model, omit `args`.
 4. If the script defines `options`, the compiler passes `options()` to `lustre.component`. Use it for `component.on_attribute_change` and the other Lustre component options. Otherwise, the options are `[]`.
 5. The script must not define `tag_name`, `component`, `register`, or `element`. The compiler makes them.
 6. The package must have `gleamfc` as a regular dependency, not a dev dependency, because the generated module imports `gleamfc/component`.
@@ -589,6 +589,8 @@ A component does not stop its effects when the page removes it. For example, a t
 
 The app from `component()` also runs on a server. See [Server components](rendering-modes.md#modes-live).
 
+A `<style>` cannot contain a value from the model. If a property of `:host` depends on the model, render a second style in the markup: `{@render html.style([], host_style(model))}`. Here, `host_style` is a function of your script that returns the CSS.
+
 The view of the component is in a shadow root, so the document CSS does not apply there before JavaScript runs. Thus, the compiler puts the scoped CSS of the style block in the shadow root as a `<style>` element. Lustre also adopts the document styles when the component starts, because `adopt_styles` is `True` by default.
 
 <a id="spec-style"></a>
@@ -596,7 +598,7 @@ The view of the component is in a shadow root, so the document CSS does not appl
 
 The style block contains CSS.
 
-1. By default, the style is scoped. The compiler adds the scope class to each HTML element of the markup. The compiler also adds the scope class to the last compound selector of each CSS selector.
+1. By default, the style is scoped. The compiler adds the scope class to each HTML element of the markup. If no rule of the style needs the class, for example in a style with only `:host`, the elements do not get it. The compiler also adds the scope class to the last compound selector of each CSS selector.
 2. The compiler puts the scope class before a pseudo-element. For example, `.btn:hover::after` becomes `.btn:hover.gleamfc-ui-button::after`.
 3. To make one selector global, write `:global(selector)`. The compiler removes `:global(...)` and does not scope that selector.
 4. To make all of the block global, write `<style global>`.
@@ -722,7 +724,7 @@ The map also has the positions of the defaults in `args` and of the argument nam
 
 Gleam sometimes marks a range that starts in generated code. The location then goes to the first code in that range that comes from the component file. If the range has no such code, the map has no source position. The output then keeps the generated location and adds the path of the component file.
 
-If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`.
+If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`. A pattern in a condition, such as `{#if user is Some(name)}`, is an error of gleamfc, and the message shows the `{#case}` to write.
 
 If the type of the messages in some markup is a function, an event handler has no arguments. Gleam often reports the markup around the handler. gleamfc then adds a hint to the message.
 

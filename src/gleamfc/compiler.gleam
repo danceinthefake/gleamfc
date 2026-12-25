@@ -82,13 +82,22 @@ pub fn compile_in_project(
       Some(block), Some(class) -> Some(css.scope(block.content, class))
     }
     |> option.then(non_empty)
+  // If the style has only rules for `:host` or global rules, then no rule
+  // needs the scope class, and the elements do not get it.
+  let used_class =
+    option.then(scope_class, fn(class) {
+      case string.contains(option.unwrap(style_css, ""), "." <> class) {
+        True -> Some(class)
+        False -> None
+      }
+    })
   use stateful <- result.try(stateful(component.script, view, style_css))
   let module =
     codegen.module(
       source_path: path,
       script:,
       views:,
-      scope_class:,
+      scope_class: used_class,
       stateful:,
       optional: optional_arguments(source, script, components),
     )
@@ -333,7 +342,7 @@ fn defines(line: String, name: String) -> Bool {
 
 /// Reads the `component` attribute of the script. For a component with
 /// local state, the script must define `init` and `update`, and the view
-/// must have exactly one parameter: the model.
+/// can have only one parameter: the model.
 fn stateful(
   script: Option(Block),
   view: Option(codegen.View),
@@ -370,14 +379,15 @@ fn stateful(
           error(
             "A component needs the functions init and update in the script.",
           )
-        _, _, count if count != 1 ->
+        _, _, count if count > 1 ->
           error(
-            "A component view needs exactly one parameter, the model, for example args=\"model: Model\".",
+            "A component view can have only one parameter, the model, for example args=\"model: Model\".",
           )
         _, _, _ ->
           Ok(
             Some(codegen.Stateful(
               tag:,
+              has_model: parameters == 1,
               has_options: has("options"),
               css: option.unwrap(css, ""),
             )),

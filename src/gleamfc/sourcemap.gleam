@@ -1295,7 +1295,27 @@ pub fn hint(message: String) -> Result(String, Nil) {
   let is_attribute_list =
     string.contains(message, "Expected type:\n\n    Attribute(")
     && string.contains(message, "Found type:\n\n    List(Attribute(")
+  let is_element_as_text =
+    ["Found type:", "But this argument has this type:"]
+    |> list.any(fn(start) {
+      case string.split_once(message, start) {
+        Ok(#(before, found)) ->
+          string.contains(before, "\n\n    String\n")
+          && is_element_type(string.trim_start(found))
+        Error(Nil) -> False
+      }
+    })
+  let has_no_model =
+    string.contains(message, "error: Unknown ")
+    && string.contains(message, "name `model`")
   case private_type, is_function_message {
+    _, _ if is_element_as_text ->
+      Ok("Hint: {...} shows text. To show an element, write {@render ...}.")
+    _, _ if has_no_model ->
+      Ok(
+        "Hint: A view gets only its own arguments. For the main markup, write them in
+the script tag, for example <script args=\"model: Model\">.",
+      )
     _, _ if is_attribute_list ->
       Ok("Hint: To add a list of attributes to a tag, write {..attributes}.")
     Ok(name), _ ->
@@ -1311,6 +1331,14 @@ pub type "
 its arguments. If it gets the value of the event, write _ there, for
 example on:submit={Sent(_)}.",
       )
+  }
+}
+
+/// True for `Element(a)` and `gleamfc_element.Element(a)`, but not for a list.
+fn is_element_type(type_: String) -> Bool {
+  case string.split_once(type_, "(") {
+    Ok(#(name, _)) -> name == "Element" || string.ends_with(name, ".Element")
+    Error(Nil) -> False
   }
 }
 

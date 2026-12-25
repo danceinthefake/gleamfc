@@ -40,7 +40,7 @@ pub fn main_view(args: String, nodes: List(Node)) -> View {
 /// A component with local state: `<script component="tag-name">`.
 /// `css` is the scoped CSS of the file. It goes into the shadow root.
 pub type Stateful {
-  Stateful(tag: String, has_options: Bool, css: String)
+  Stateful(tag: String, has_model: Bool, has_options: Bool, css: String)
 }
 
 /// The aliases that the generated code uses for the modules that it needs.
@@ -197,15 +197,25 @@ fn stateful_code(stateful: Stateful, aliases: Aliases) -> String {
     True -> "options()"
     False -> "[]"
   }
-  let #(view_name, style_code) = case stateful.css {
-    "" -> #("view", "")
-    css -> #(
+  // A view that does not use the state has no parameter for the model.
+  let #(parameter, view_call) = case stateful.has_model {
+    True -> #("model", "view(model)")
+    False -> #("_model", "view()")
+  }
+  let #(view_name, style_code) = case stateful.css, stateful.has_model {
+    "", True -> #("view", "")
+    "", False -> #("fn(_model) { view() }", "")
+    css, _ -> #(
       "gleamfc_shadow_view",
-      "\n\n/// The view in the shadow root, with the styles of the component.\nfn gleamfc_shadow_view(model) {\n"
+      "\n\n/// The view in the shadow root, with the styles of the component.\nfn gleamfc_shadow_view("
+        <> parameter
+        <> ") {\n"
         <> aliases.element
         <> ".fragment(["
         <> aliases.element
-        <> ".unsafe_raw_html(\"\", \"style\", [], gleamfc_css), view(model)])\n}\n\nconst gleamfc_css = "
+        <> ".unsafe_raw_html(\"\", \"style\", [], gleamfc_css), "
+        <> view_call
+        <> "])\n}\n\nconst gleamfc_css = "
         <> text.gleam_string(css),
     )
   }

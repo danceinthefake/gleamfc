@@ -55,6 +55,9 @@ function read(document) {
 
 const codes = (text) => [...text.matchAll(/`([^`]+)`/g)].map(([, code]) => code);
 
+/** True for markup with a value or an end tag. The name of a tag or of a block, such as `<style>` or `{#each}`, is not an example. */
+const isMarkup = (code) => /^<(?!script|style)[a-z.].*(\{|<\/)/.test(code) || /^\{[#@.]\w* .*\}/.test(code);
+
 // COMPONENTS
 
 /** The definitions, the messages, and the imports that the code of an example needs. */
@@ -176,6 +179,9 @@ for (const document of documentsIn("")) {
     if (own.length === 0) problems.push(`${document}: There is no table after the anchor ${anchor}.`);
     for (const row of own) addRow(row, table.example);
   }
+  // The plan only names the features. The other documents teach them.
+  const unknown = document !== "docs/plan.md" && rows.find((row) => !tables[document]?.[row.anchor] && row.cells.some(({ codes }) => codes.some(isMarkup)));
+  if (unknown) problems.push(`${document}:${unknown.line}: This table has markup. Add it to check/snippets_context.mjs.`);
 }
 
 const { status, stdout, stderr } = spawnSync(

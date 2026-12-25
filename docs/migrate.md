@@ -146,6 +146,23 @@ If a message needs a number, write the conversion in the handler:
 
 If a page converts many numbers, import the function with a short name: `import gleam/int.{to_string as n}`. Then write `{n(count)}`.
 
+<a id="migrate-stateful"></a>
+### Components with local state
+
+A module that calls `lustre.component` becomes a file with `<script component="tag-name">`. Keep the types, `init`, and `update` in the script. The types of the model and of the messages must be public. See [Components with local state](spec.md#spec-stateful).
+
+| Lustre | gleamfc |
+| --- | --- |
+| The function with `lustre.component` and `lustre.register` | gleamfc makes it. Put the list of options in `pub fn options()`. |
+| A constant with the tag name | gleamfc makes `tag_name`. |
+| A function that calls `element.element(tag, ...)` | gleamfc makes `element(attributes, children)`. |
+| `html.style([], ":host { ... }")` in the view | `:host { ... }` in the `<style>` |
+| `component.default_slot([on_close(Closed)], [])` | `<slot {on_close(Closed)}></slot>` |
+| `component.named_slot("title", [], [])` | `<slot name="title"></slot>` |
+| `fn view(_)` | No `args` attribute |
+
+If you call `keyed.element(menu.tag_name, attributes, children)`, call `menu.register()` before you start the app, because only `menu.element` registers the component for you.
+
 <a id="migrate-space"></a>
 ### Spaces next to text
 
@@ -174,3 +191,5 @@ Then we moved a second app, for the management of projects, with two large forms
 The third app controls a drill machine for circuit boards. Its main view is an SVG drawing with many conditions. Four modules had about 3,820 lines with the views and their helper functions, and now 6 component files have about 2,290 lines. All 659 tests of the app pass. After each of more than 3,000 random and planned steps, the elements, the attributes, and the text were the same as in the old app. We also put its 2,200 lines of CSS into the `<style>` of the components, and each element that we compared kept its computed styles. Only the names of the animations changed, because gleamfc scopes them.
 
 The fourth app is a task board that an Erlang server renders. The browser hydrates it, and it also works without JavaScript. Its page had 1,240 lines. The page module and 7 component files now have 1,045 lines together. All 57 tests of the app pass, after we changed one piece of markup for the second point in [Pages from a server](#migrate-server). In two runs with 1,350 random actions and 56 page loads, the pages were the same as in the old app. During hydration, gleamfc kept all 7,295 elements of the server pages. The old app replaced 7,174 of them, because it uses `element.none()` for an absent error message.
+
+The fifth project is a library of accessible components: an accordion, tabs, toggles, and a tooltip. Its 16 custom elements have local state, and most of their views are only a `<slot>`. Thus, the number of lines changed only from about 4,470 to about 4,090. After each of 1,500 random clicks, keys, and pointer moves, the elements, the attributes, the custom states, the focus, and the form data were the same as in the old version. Outside a browser, `element` now also renders the content of the shadow root. In the old version, that content needs JavaScript.

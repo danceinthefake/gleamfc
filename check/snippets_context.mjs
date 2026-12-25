@@ -351,6 +351,14 @@ pub fn update(model: Nil, _msg: Nil) {
     },
   },
   "docs/migrate.md": {
+    "migrate-stateful": {
+      accepts: ({ cells }) => cells.at(-1).codes[0]?.startsWith("<slot"),
+      example: ({ cells }) => ({
+        markup: cells.at(-1).codes[0],
+        values: { on_close: 'pub fn on_close(message) {\n  event.on("close", decode.success(message))\n}' },
+        messages: { Closed: "" },
+      }),
+    },
     "migrate-table": {
       accepts: ({ cells }) => cells.length === 2 && cells[1].codes.length > 0,
       example({ cells }) {
