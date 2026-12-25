@@ -230,7 +230,7 @@ The generated code is a list of attributes with a `case` expression:
 
 Rules:
 
-1. A branch can have all types of attributes, also events, `class:name`, spread attributes, and one more `{#if}`. `{:else if}` and `{:else}` are permitted.
+1. A branch can have all types of attributes, also events, `class:name`, spread attributes, and one more `{#if}`. `{:else if}` and `{:else}` are permitted. The condition can match a pattern, as in `{#if link is Some(url)}href={url}{/if}`.
 2. `{#if}` is the only control block in a tag. It goes around full attributes and not in a value. For a value with a condition, use a `case` expression.
 3. A component call must have all its arguments, so `{#if}` is not permitted there. An `element` call for one of the [Components with local state](#spec-stateful) takes attributes, so it is permitted.
 4. The value of a `<textarea>` cannot be in an `{#if}`, because its value is the text in the element.
@@ -392,9 +392,15 @@ The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character refe
   <li>{task.title}</li>
 {/each}
 
-{#case model.user}
-  {:is Some(user)}<p>Hello, {user.name}</p>
-  {:is None}<p>Sign in</p>
+{#if model.user is Some(user)}
+  <p>Hello, {user.name}</p>
+{:else}
+  <p>Sign in</p>
+{/if}
+
+{#case model.page}
+  {:is Home}<p>Home</p>
+  {:is Results(text)}<p>Results for {text}</p>
 {/case}
 ```
 
@@ -402,6 +408,7 @@ The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character refe
 | --- | --- |
 | `{#if c}A{:else}B{/if}` | `case c { True -> A False -> B }` |
 | `{#if c}A{/if}` | `case c { True -> A False -> element.fragment([]) }` |
+| `{#if v is P}A{:else}B{/if}` | `case v { P -> A _ -> B }` |
 | `{#each xs as x}A{/each}` | `element.fragment(list.map(xs, fn(x) { A }))` |
 | `{#each xs as x, i}A{/each}` | `element.fragment(list.index_map(xs, fn(x, i) { A }))` |
 | `{#each xs as x}A{:else}B{/each}` | `case list.map(xs, fn(x) { A }) { [] -> B items -> element.fragment(items) }` |
@@ -419,6 +426,8 @@ Rules:
 6. In a `{#case}` block, only white space is permitted before the first `{:is}` clause.
 7. If the value of a `{#key}` block changes, Lustre removes its content and makes new elements. Thus, a component with local state in the block starts again with a new state. The value can have any type.
 8. The `{:else}` branch of an `{#each}` block shows if the list is empty. The compiler reads the list only once.
+9. A condition of `{#if}` or `{:else if}` can match a pattern, for example `user is Some(name)`. The names in the pattern are valid only in that branch. A guard can follow the pattern, for example `user is Some(name) if is_open`. The operators `&&` and `||` are permitted only in the guard. A comment cannot be between the value and `is`.
+10. Use `{#case}` if the markup must handle each value of a type. If the type then gets a new value, Gleam reports the missing pattern. An `{#if}` with a pattern gives no such message, because it uses its `{:else}` branch.
 
 <a id="spec-template-components"></a>
 ### Component calls
@@ -724,7 +733,7 @@ The map also has the positions of the defaults in `args` and of the argument nam
 
 Gleam sometimes marks a range that starts in generated code. The location then goes to the first code in that range that comes from the component file. If the range has no such code, the map has no source position. The output then keeps the generated location and adds the path of the component file.
 
-If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`. A pattern in a condition, such as `{#if user is Some(name)}`, is an error of gleamfc, and the message shows the `{#case}` to write.
+If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`. If the pattern of a condition matches each value, Gleam reports the generated `_`. gleamfc shows the message at the condition and tells you to use `{@let}`.
 
 If the type of the messages in some markup is a function, an event handler has no arguments. Gleam often reports the markup around the handler. gleamfc then adds a hint to the message.
 

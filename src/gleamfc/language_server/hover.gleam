@@ -389,7 +389,7 @@ fn block(prefix: String) -> Result(String, Nil) {
     "if" ->
       example(
         "{#if count > 9}Many{:else if count > 0}Some{:else}None{/if}",
-        "Shows the first branch with a condition that is `True`. In a tag, it can be around attributes.",
+        "Shows the first branch with a condition that is `True`. A condition can also match a pattern, for example `{#if user is Some(name)}`. In a tag, it can be around attributes.",
       )
     "else" ->
       example(

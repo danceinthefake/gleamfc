@@ -655,29 +655,90 @@ pub fn style_without_scoped_rules_has_no_scope_class_test() {
   )
 }
 
-pub fn a_condition_with_a_pattern_is_an_error_test() {
-  let case_message =
-    "A condition must be a Bool. To match a pattern, write {#case user}{:is Some(name)}...{/case}."
-  let has = fn(condition) {
-    message_of("{#if " <> condition <> "}<b>a</b>{/if}")
+pub fn a_condition_with_a_pattern_test() {
+  let module = fn(markup) {
+    let assert Ok(output) =
+      compiler.compile(source: markup, path: "x", module_name: "x")
+    output.module
   }
-  assert has("user is Some(name)") == case_message
-  assert has("let Some(name) = user") == case_message
-  assert has("let assert Some(name) = user") == case_message
-  assert has("Some(name) = user") == case_message
-  assert string.contains(has("count = 1"), "write ==")
-  assert message_of("{#if a}b{:else if user is Some(name)}c{/if}")
-    == case_message
-  assert message_of("<p {#if user is Some(name)}id={name}{/if} />")
-    == case_message
-  // These conditions are correct Gleam code.
+  assert string.contains(
+    module("{#if user is Some(name)}<b>{name}</b>{:else}<i />{/if}"),
+    "case user {\nSome(name) -> gleamfc_element.element(\"b\", [], [gleamfc_element.text(name)])\n_ -> gleamfc_element.element(\"i\", [], [])\n}",
+  )
+  assert string.contains(
+    module("{#if a}<b />{:else if n is 1 | 2 if b && c}<i />{/if}"),
+    "False -> case n {\n1 | 2 if b && c -> gleamfc_element.element(\"i\", [], [])\n_ -> gleamfc_element.fragment([])\n}",
+  )
+  assert string.contains(
+    module("<p {#if user is Some(name)}title={name}{/if} />"),
+    "case user {\nSome(name) -> [gleamfc_attribute.attribute(\"title\", name)]\n_ -> []\n}",
+  )
+  // The value hides the view with the same name.
+  assert string.contains(
+    module(
+      "{#if a is Some(row)}<.row row={row} />{/if}{#view row(row: Int)}<b />{/view}",
+    ),
+    "Some(row) -> gleamfc_row(row: row)",
+  )
+}
+
+pub fn a_condition_can_have_the_name_is_test() {
   use code <- list.each([
     "is", "a && is", "is == a", "case is { True -> a False -> b }",
     "a == \" is Some \"", "a == \"b = 1\"", "check({ let a = 1 a })", "a <= 1",
     "a != b", "a // this is b, c = 1\n",
   ])
   let source = "{#if " <> code <> "}<b>a</b>{/if}"
-  assert result.is_ok(compiler.compile(source, "x", "x"))
+  let assert Ok(output) = compiler.compile(source, "x", "x")
+  assert string.contains(output.module, "True -> ")
+}
+
+pub fn a_wrong_condition_is_an_error_test() {
+  let has = fn(condition) {
+    message_of("{#if " <> condition <> "}<b>a</b>{/if}")
+  }
+  let write =
+    "To match a pattern in a condition, write {#if user is Some(name)}."
+  assert has("let Some(name) = user") == write
+  assert has("let assert Some(name) = user") == write
+  assert has("Some(name) = user") == write
+  assert string.contains(has("count = 1"), "write ==")
+  assert string.contains(has("count is other"), "matches each value")
+  assert string.contains(has("count is _"), "matches each value")
+  assert has("count is other if other > 3") == ""
+  assert string.contains(has("a && b is Some(c)"), "after the pattern with if")
+  assert string.contains(has("b is Some(c) && a"), "after the pattern with if")
+  assert string.contains(has("b is Some(c) || a"), "after the pattern with if")
+  assert has("b is Some(c) if a && c") == ""
+  assert message_of("{#if a}b{:else if Some(name) = user}c{/if}") == write
+  assert message_of("<p {#if Some(name) = user}id={name}{/if} />") == write
+}
+
+pub fn a_condition_with_a_pattern_keeps_its_positions_test() {
+  let source =
+    "{#if first(1) is Some(a) if second(2)}<b>{third(3)}</b>\n{:else if fourth(4)\n  is Ok(five)}<i />{/if}"
+  assert mapped(source, "first(1)") == Ok(#(1, 6))
+  assert mapped(source, "Some(a)") == Ok(#(1, 18))
+  assert mapped(source, "second(2)") == Ok(#(1, 29))
+  assert mapped(source, "third(3)") == Ok(#(1, 43))
+  assert mapped(source, "fourth(4)") == Ok(#(2, 11))
+  assert mapped(source, "Ok(five)") == Ok(#(3, 6))
+}
+
+pub fn a_condition_that_is_always_true_test() {
+  let #(module, map) = map_for("{#if pair is #(a, b)}<b>{a <> b}</b>{/if}")
+  let #(line, column) = last_position(module, "_ -> ")
+  assert sourcemap.condition(map, #(line, column)) == Ok(#(#(1, 6), #(1, 9)))
+  let message =
+    sourcemap.condition_message(
+      "warning: Unreachable pattern\n\nThis pattern cannot be reached as a previous pattern matches the same\nvalues.\n\nHint: It can be safely removed.\n",
+    )
+  assert string.starts_with(
+    message,
+    "warning: Unreachable pattern\n\nThe pattern",
+  )
+  assert string.contains(message, "{@let pattern = value}")
+  assert !string.contains(message, "removed")
 }
 
 pub fn stateful_component_errors_test() {

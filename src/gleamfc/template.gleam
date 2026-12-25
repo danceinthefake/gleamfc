@@ -86,6 +86,31 @@ pub type Attribute {
   )
 }
 
+/// The condition of a branch of an `{#if}`.
+pub type Condition {
+  /// An expression that is a `Bool`.
+  IsTrue(code: String)
+  /// `subject is pattern`. The pattern can have a guard.
+  Matches(subject: String, pattern: String)
+}
+
+/// Reads the text between `{#if` and `}`. In Gleam, `is` is not a keyword, so
+/// it can be a name. Between a value and a pattern, a name is not possible.
+pub fn condition(code: String) -> Condition {
+  case text.split_top_level(code, " is ") {
+    [subject, first, ..rest] -> {
+      let pattern = string.join([first, ..rest], " is ")
+      let has_comment = list.length(text.split_top_level(subject, "//")) > 1
+      case !has_comment && ends_value(subject) && starts_pattern(pattern) {
+        // A line break at the end of the pattern can end a comment.
+        True -> Matches(string.trim(subject), string.trim_start(pattern))
+        False -> IsTrue(code)
+      }
+    }
+    _ -> IsTrue(code)
+  }
+}
+
 /// The attributes of a tag, with those in all branches of each `{#if}`.
 pub fn all_attributes(attributes: List(Attribute)) -> List(Attribute) {
   use attribute <- list.flat_map(attributes)
@@ -1683,9 +1708,8 @@ fn if_condition(
   #(condition, rest)
 }
 
-/// Other languages can match a pattern in a condition, for example `if let`.
-/// In Gleam, the result is code that is wrong at a place that the user did not
-/// write.
+/// Reports a wrong condition. Without this check, Gleam reports generated code
+/// that the user did not write.
 fn check_condition(
   start: Cursor,
   condition: String,
@@ -1697,26 +1721,12 @@ fn check_condition(
   }
 }
 
-/// The message for a condition with a pattern or with one `=`.
-fn condition_error(condition: String) -> Result(String, Nil) {
+/// The message for a condition that is not correct.
+fn condition_error(code: String) -> Result(String, Nil) {
   // The text of a comment is not code.
-  use <- bool.guard(string.contains(condition, "//"), Error(Nil))
-  let pattern_message = fn(value, pattern) {
-    "A condition must be a Bool. To match a pattern, write {#case "
-    <> string.trim(value)
-    <> "}{:is "
-    <> string.trim(pattern)
-    <> "}...{/case}."
-  }
-  case
-    text.split_top_level(condition, " is "),
-    text.split_top_level(condition, " = ")
-  {
-    [value, pattern], _ ->
-      case ends_value(value) && starts_pattern(pattern) {
-        True -> Ok(pattern_message(value, pattern))
-        False -> Error(Nil)
-      }
+  use <- bool.guard(string.contains(code, "//"), Error(Nil))
+  case condition(code), text.split_top_level(code, " = ") {
+    Matches(subject, pattern), _ -> pattern_error(subject, pattern)
     _, [before, value] -> {
       let pattern = case string.trim(before) {
         "let assert " <> pattern | "let " <> pattern -> pattern
@@ -1725,9 +1735,44 @@ fn condition_error(condition: String) -> Result(String, Nil) {
       case pattern == string.trim(before) && !has_upper_start(pattern) {
         True ->
           Ok("A condition must be a Bool. To compare two values, write ==.")
-        False -> Ok(pattern_message(value, pattern))
+        False ->
+          Ok(
+            "To match a pattern in a condition, write {#if "
+            <> string.trim(value)
+            <> " is "
+            <> string.trim(pattern)
+            <> "}.",
+          )
       }
     }
+    _, _ -> Error(Nil)
+  }
+}
+
+fn pattern_error(subject: String, pattern: String) -> Result(String, Nil) {
+  let #(start, guard) = case text.split_top_level(pattern, " if ") {
+    [start] -> #(start, "")
+    [start, ..rest] -> #(start, " if " <> string.join(rest, " if "))
+    [] -> #(pattern, "")
+  }
+  let has_operator = fn(code) {
+    list.any(["&&", "||"], fn(operator) {
+      list.length(text.split_top_level(code, operator)) > 1
+    })
+  }
+  use <- bool.guard(
+    has_operator(subject) || has_operator(start),
+    Ok(
+      "Only one value can be before is, and only its pattern after it. Write another test after the pattern with if, for example {#if user is Some(name) if is_open}.",
+    ),
+  )
+  case text.is_name(start) || start == "_", guard {
+    True, "" ->
+      Ok(
+        "The pattern "
+        <> start
+        <> " matches each value. To compare two values, write ==.",
+      )
     _, _ -> Error(Nil)
   }
 }
@@ -1744,7 +1789,7 @@ fn ends_value(code: String) -> Bool {
 
 fn starts_pattern(code: String) -> Bool {
   case string.first(string.trim_start(code)) {
-    Ok(char) -> is_word_char(char) || string.contains("#[\"", char)
+    Ok(char) -> is_word_char(char) || string.contains("#[<-\"", char)
     Error(Nil) -> False
   }
 }

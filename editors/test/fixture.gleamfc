@@ -36,6 +36,9 @@ pub fn brace() -> String {
   {:else}
     none
   {/if}
+  {#if model.owner is Some(user) if user.admin}
+    <b>{user.name}</b>
+  {/if}
   {#each model.items as item, index (item.id)}
     <li>{item.name}</li>
   {/each}

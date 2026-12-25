@@ -135,6 +135,7 @@ If a message needs a number, write the conversion in the handler:
 | `event.on_input(Typed)` | `on:input={Typed}` |
 | `list.map(items, row)`, `list.index_map` | `{#each items as item}`, `{#each items as item, index}` |
 | A private helper function that returns an `Element` | `{#view name(args)}` and `<.name />` |
+| `case user { Some(user) -> ... None -> element.none() }` | `{#if user is Some(user)}...{/if}` |
 | `case items { [] -> ... }` around a list | `{:else}` in `{#each}` |
 | `keyed.ul`, `keyed.div` | `{#each items as item (item.id)}` |
 | `let` before the element | `{@let total = ...}` as the first content of the element |

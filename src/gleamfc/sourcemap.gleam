@@ -7,6 +7,7 @@
 //// script maps by the text of its line, or by its statement if the formatter
 //// changed the line breaks.
 
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
@@ -521,7 +522,14 @@ fn if_fragments(
       0 -> "{#if"
       _ -> "{:elseif"
     }
-    [Fragment(before, branch.0, "}"), ..inner(branch.1)]
+    let condition = case template.condition(branch.0) {
+      template.IsTrue(code) -> [Fragment(before, code, "}")]
+      template.Matches(subject, pattern) -> [
+        Fragment(before, subject, "is"),
+        Fragment("is", pattern, "}"),
+      ]
+    }
+    list.append(condition, inner(branch.1))
   })
   |> list.flatten
   |> list.append(inner(otherwise))
@@ -1074,7 +1082,7 @@ fn rewrite_lines(
               }),
             )
             use #(from, to) <- result.map(condition(module.map, start))
-            #(first_line([from, to], from), swap_first_message(rest))
+            #(first_line([from, to], from), first_condition_message(rest))
           }
           case found {
             Error(Nil) ->
@@ -1217,8 +1225,10 @@ pub fn public_view(
 /// these patterns and not the condition. The result is the source position of
 /// the first and the last character of the condition.
 ///
-/// Gleam then expects the type of the condition and finds a `Bool`. Use
-/// `swap_types` to correct the message.
+/// Gleam then expects the type of the condition and finds a `Bool`. If the
+/// condition has a pattern that matches each value, Gleam reports the `_`
+/// after it, and the result is the position of the value. Use
+/// `condition_message` to correct the message.
 pub fn condition(
   map: SourceMap,
   at: #(Int, Int),
@@ -1226,7 +1236,7 @@ pub fn condition(
   use line <- result.try(nth(map.generated_lines, at.0 - 1))
   let code = text.drop_start(line, at.1 - 1)
   let is_branch =
-    string.starts_with(code, "True ->") || string.starts_with(code, "False ->")
+    list.any(["True ->", "False ->", "_ ->"], string.starts_with(code, _))
   use <- guard(!is_branch || lookup(map, at.0, at.1) != Error(Nil), Error(Nil))
   let places =
     marks(string.join(map.generated_lines, "\n"), True)
@@ -1256,8 +1266,12 @@ fn before_open_brace(marks: List(Mark), depth: Int) -> List(Mark) {
   }
 }
 
-/// Changes the expected type and the found type in a message of Gleam.
-pub fn swap_types(message: String) -> String {
+/// The message for a condition, from the message of Gleam about a pattern that
+/// gleamfc generated for it. The expected type and the found type change
+/// places.
+pub fn condition_message(message: String) -> String {
+  let is_always_true = string.contains(message, "pattern cannot be reached")
+  use <- bool.guard(is_always_true, always_true(message))
   string.split(message, "\n")
   |> list.map(fn(line) {
     case line {
@@ -1269,12 +1283,27 @@ pub fn swap_types(message: String) -> String {
   |> string.join("\n")
 }
 
-/// `swap_types` for the lines before the next message.
-fn swap_first_message(lines: List(String)) -> List(String) {
+/// Keeps the title and the snippet, and changes the text after them.
+fn always_true(message: String) -> String {
+  let before =
+    string.split(message, "\n")
+    |> list.take_while(fn(line) { !string.starts_with(line, "This pattern") })
+  let text = [
+    "The pattern of this condition matches each value, so the condition is always",
+    "true.",
+    "",
+    "Hint: To give a name to a part of a value, write {@let pattern = value}.",
+    "",
+  ]
+  string.join(list.append(before, text), "\n")
+}
+
+/// `condition_message` for the lines before the next message.
+fn first_condition_message(lines: List(String)) -> List(String) {
   let #(message, others) =
     list.split_while(lines, fn(line) { !is_message_start(line) })
   string.join(message, "\n")
-  |> swap_types
+  |> condition_message
   |> string.split("\n")
   |> list.append(others)
 }

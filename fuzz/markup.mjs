@@ -235,7 +235,7 @@ function attributeIf(kept) {
   let source = "";
   let isShown = false;
   for (let index = 0, count = 1 + below(3); index < count; index++) {
-    const condition = boolean();
+    const condition = ifCondition();
     const isFirst = condition.value && !isShown;
     source += `{${index === 0 ? "#if" : ":else if"} ${condition.code}}${isFirst ? join(kept) : other()}`;
     isShown ||= condition.value;
@@ -345,11 +345,26 @@ function control(scope, place, depth) {
   }
 }
 
+/** A condition of an `{#if}`: an expression, or a value and its pattern. */
+function ifCondition() {
+  if (chance(0.6)) return { ...boolean(), names: {} };
+  const [name, text] = [unique("found"), pick(oddTexts)];
+  const isSome = chance(0.6);
+  const subject = isSome ? `some(${gleamString(text)})` : "none()";
+  const [code, value] = pick([
+    [`Some(${name})`, isSome],
+    [`Some(${name}) if ${name} != "no text has this value"`, isSome],
+    [`Some(${name}) if ${name} == "no text has this value"`, false],
+  ]);
+  return { code: `${subject}${pick([" ", " ", "\n  "])}is ${code}`, value, names: { [name]: text } };
+}
+
 function ifBlock(branch) {
   let source = "";
   let html = null;
   for (let index = 0, count = 1 + below(3); index < count; index++) {
-    const [condition, body] = [boolean(), branch()];
+    const condition = ifCondition();
+    const body = branch(condition.names);
     source += `{${index === 0 ? "#if" : ":else if"} ${condition.code}}${body.source}`;
     if (condition.value) html ??= body.html;
   }

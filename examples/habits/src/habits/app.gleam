@@ -265,7 +265,7 @@ pub fn view(model model: Model) {
                   ),
                 ],
               )
-            None -> gleamfc_element.fragment([])
+            _ -> gleamfc_element.fragment([])
           },
         ],
       ),

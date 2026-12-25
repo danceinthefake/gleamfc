@@ -253,7 +253,10 @@
           },
           "end": "\\}",
           "endCaptures": { "0": { "name": "punctuation.section.embedded.end.gleamfc" } },
-          "patterns": [{ "include": "#gleam-code" }]
+          "patterns": [
+            { "match": "(?<=\\s)is(?=\\s)", "name": "keyword.control.block.gleamfc" },
+            { "include": "#gleam-code" }
+          ]
         }
       ]
     },

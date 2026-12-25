@@ -5,7 +5,7 @@ import lustre/attribute as gleamfc_attribute
 import lustre/element as gleamfc_element
 
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{Some}
 import tracker/page/detail
 import tracker/page/issues
 import tracker/page/new
@@ -156,7 +156,7 @@ pub fn view(model model: Model) {
           on_confirm: state.DeleteConfirmed(issue.id),
           on_cancel: state.DeleteCancelled,
         )
-      None -> gleamfc_element.fragment([])
+      _ -> gleamfc_element.fragment([])
     },
   ])
 }

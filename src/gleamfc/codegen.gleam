@@ -372,6 +372,13 @@ fn bound_code(node: Node) -> List(String) {
   case node {
     Each(pattern:, index:, ..) -> [pattern, option.unwrap(index, "")]
     Case(clauses:, ..) -> list.map(clauses, fn(clause) { clause.0 })
+    If(branches:, ..) ->
+      list.map(branches, fn(branch) {
+        case template.condition(branch.0) {
+          template.Matches(_, pattern) -> pattern
+          template.IsTrue(_) -> ""
+        }
+      })
     Slot(parameters:, ..) -> parameters
     Let(code) -> text.split_top_level(code, "=") |> list.take(1)
     _ -> []
@@ -1150,13 +1157,11 @@ fn attribute_if(
   case branches {
     [] -> attribute_list(otherwise, [], aliases)
     [#(condition, attributes), ..rest] ->
-      "case "
-      <> condition
-      <> " {\nTrue -> "
-      <> attribute_list(attributes, [], aliases)
-      <> "\nFalse -> "
-      <> attribute_if(rest, otherwise, aliases)
-      <> "\n}"
+      branch(
+        condition,
+        attribute_list(attributes, [], aliases),
+        attribute_if(rest, otherwise, aliases),
+      )
   }
 }
 
@@ -1236,14 +1241,31 @@ fn if_chain(
   case branches {
     [] -> group(otherwise, aliases, scope)
     [#(condition, children), ..rest] ->
-      "case "
-      <> condition
-      <> " {\nTrue -> "
-      <> group(children, aliases, scope)
-      <> "\nFalse -> "
-      <> if_chain(rest, otherwise, aliases, scope)
-      <> "\n}"
+      branch(
+        condition,
+        group(children, aliases, scope),
+        if_chain(rest, otherwise, aliases, scope),
+      )
   }
+}
+
+/// The code of one branch of an `{#if}`, and the code for all other values.
+fn branch(condition: String, body: String, otherwise: String) -> String {
+  let #(subject, pattern, others) = case template.condition(condition) {
+    template.IsTrue(code) -> #(code, "True", "False")
+    template.Matches(subject, pattern) -> #(subject, pattern, "_")
+  }
+  "case "
+  <> subject
+  <> " {\n"
+  <> pattern
+  <> " -> "
+  <> body
+  <> "\n"
+  <> others
+  <> " -> "
+  <> otherwise
+  <> "\n}"
 }
 
 /// The Boolean attributes of HTML. Lustre has a function for each of them.

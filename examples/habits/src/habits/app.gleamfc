@@ -85,14 +85,12 @@ fn days_text(count: Int) -> String {
   </ol>
 
   <div role="status">
-    {#case model.removed}
-      {:is Some(#(name, _))}
-        <div class="undo">
-          <span>“{name}” is removed.</span>
-          <button.view label="Undo" on_press={UndoPressed} />
-        </div>
-      {:is None}
-    {/case}
+    {#if model.removed is Some(#(name, _))}
+      <div class="undo">
+        <span>“{name}” is removed.</span>
+        <button.view label="Undo" on_press={UndoPressed} />
+      </div>
+    {/if}
   </div>
 
   <form on:submit={AddPressed}>

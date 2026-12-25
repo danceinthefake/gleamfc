@@ -1,6 +1,6 @@
 <script args="model: Model">
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{Some}
 import tracker/page/detail
 import tracker/page/issues
 import tracker/page/new
@@ -59,16 +59,14 @@ const links = [
   {/case}
 </main>
 
-{#case model.deleting}
-  {:is Some(issue)}
-    <confirm.view
-      question="Delete “{issue.title}”?"
-      action="Delete"
-      on_confirm={state.DeleteConfirmed(issue.id)}
-      on_cancel={state.DeleteCancelled}
-    />
-  {:is None}
-{/case}
+{#if model.deleting is Some(issue)}
+  <confirm.view
+    question="Delete “{issue.title}”?"
+    action="Delete"
+    on_confirm={state.DeleteConfirmed(issue.id)}
+    on_cancel={state.DeleteCancelled}
+  />
+{/if}
 
 <style>
 :global(body) {

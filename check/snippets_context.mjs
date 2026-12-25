@@ -28,6 +28,7 @@ export const names = {
     size: 'pub const size = "9"',
     text: 'pub const text = "text"',
     url: 'pub const url = "/next"',
+    user: 'pub const user = Some("Ada")',
     v: "pub type Pattern {\n  P\n}\n\npub const v = P",
     value: 'pub const value = Some("x")',
     w: 'pub const w = "9"',
@@ -260,7 +261,12 @@ pub type User {
 }
 
 pub type Model {
-  Model(count: Int, items: List(String), tasks: List(Task), user: option.Option(User))
+  Model(count: Int, items: List(String), tasks: List(Task), user: option.Option(User), page: Page)
+}
+
+pub type Page {
+  Home
+  Results(text: String)
 }`,
         },
         imports: { option: "gleam/option.{None, Some}" },

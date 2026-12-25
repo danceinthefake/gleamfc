@@ -76,10 +76,11 @@ fn step(model: Model, count: Int) -> Model {
     <button.view label="Save" on_press={NoteSaved} />
   </div>
   <p class="hint" hidden={model.draft == ""}>Press Save to keep the note.</p>
-  {#case model.note}
-    {:is Some(note)}<p>Saved note: <strong>{note}</strong></p>
-    {:is None}<p class="empty">No note saved.</p>
-  {/case}
+  {#if model.note is Some(note)}
+    <p>Saved note: <strong>{note}</strong></p>
+  {:else}
+    <p class="empty">No note saved.</p>
+  {/if}
 </section>
 
 <style>

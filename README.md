@@ -155,6 +155,7 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `<input {attribute.value(text)} />`, `<input {..attributes} />` | Spread one Lustre `Attribute`, or a list of them. |
 | `<input default_value={name} />` | A first value. After that, the browser owns the value of the field. |
 | `{#if c}...{:else if d}...{:else}...{/if}` | Conditions. |
+| `{#if value is Some(x)}...{:else}...{/if}` | A condition with a Gleam pattern. |
 | `{#each items as item, index}...{/each}` | Lists. |
 | `{#each items as item}...{:else}...{/each}` | A list, with markup for an empty list. |
 | `{#each items as item (item.id)}...{/each}` | Keyed lists. Use a key if the items can change order. |

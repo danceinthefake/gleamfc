@@ -11,10 +11,9 @@ import gleam/option.{type Option, None, Some}
 <div class="field">
   <label for={id}>{label}</label>
   {@render children}
-  {#case error}
-    {:is Some(message)}<p id="{id}-error" class="error" role="alert">{message}</p>
-    {:is None}
-  {/case}
+  {#if error is Some(message)}
+    <p id="{id}-error" class="error" role="alert">{message}</p>
+  {/if}
 </div>
 
 <style>

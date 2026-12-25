@@ -23,7 +23,8 @@ syntax region gleamfcComment start=/<!--/ end=/-->/ contains=@Spell
 
 " Gleam in braces. The braces of the expression itself are balanced.
 syntax region gleamfcExpression matchgroup=gleamfcBrace start=/{\%(#\%((\)\@!\|[:\/@]\)\@!/ end=/}/ contains=gleamfcNestedBraces,@gleamfcGleam
-syntax region gleamfcBlock matchgroup=gleamfcKeyword start=/{\%(#\%(if\|each\|case\|key\|slot\|view\)\|:else if\|:else\|:is\|@render\|@let\)\>/ end=/}/ contains=gleamfcNestedBraces,@gleamfcGleam
+syntax region gleamfcBlock matchgroup=gleamfcKeyword start=/{\%(#\%(if\|each\|case\|key\|slot\|view\)\|:else if\|:else\|:is\|@render\|@let\)\>/ end=/}/ contains=gleamfcNestedBraces,@gleamfcGleam,gleamfcIs
+syntax match gleamfcIs /\%(\s\|^\)\@1<=is\%(\s\|$\)\@=/ contained
 syntax match gleamfcKeyword /{\/\%(if\|each\|case\|key\|slot\|view\)\s*}/
 syntax region gleamfcNestedBraces start=/{/ end=/}/ contained transparent contains=gleamfcNestedBraces,@gleamfcGleam
 
@@ -57,6 +58,7 @@ highlight default link gleamfcEntity Special
 highlight default link gleamfcComment Comment
 highlight default link gleamfcBrace Delimiter
 highlight default link gleamfcKeyword Keyword
+highlight default link gleamfcIs Keyword
 highlight default link gleamfcTagDelimiter Delimiter
 highlight default link gleamfcTagName Tag
 highlight default link gleamfcComponent Function

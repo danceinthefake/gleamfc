@@ -209,7 +209,7 @@ pub fn view(model model: Model) {
               ),
             ],
           )
-        None ->
+        _ ->
           gleamfc_element.element(
             "p",
             [

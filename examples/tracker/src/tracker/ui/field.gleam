@@ -43,7 +43,7 @@ pub fn view(
             ],
             [gleamfc_element.text(message)],
           )
-        None -> gleamfc_element.fragment([])
+        _ -> gleamfc_element.fragment([])
       },
     ],
   )

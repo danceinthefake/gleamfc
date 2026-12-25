@@ -1629,7 +1629,7 @@ fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {
     _, Ok(range) ->
       item
       |> json_value.set("range", positions.range_to_json(range))
-      |> json_value.set("message", String(sourcemap.swap_types(message)))
+      |> json_value.set("message", String(sourcemap.condition_message(message)))
     Error(Nil), Error(Nil) -> {
       let start = Position(0, 0)
       item
