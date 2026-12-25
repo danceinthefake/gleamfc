@@ -641,7 +641,7 @@ If a component file has an error, the compiler keeps the previous CSS file. If a
 | `gleam run -m gleamfc -- dev [root]` | Start a server that shows each change in the browser. See [The development server](#spec-cli-dev). |
 | `gleam run -m gleamfc -- build [root]` | Compile each `.gleamfc` file in `root/src`. Write the modules and the CSS file. |
 | `gleam run -m gleamfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
-| `gleam run -m gleamfc -- compile [root]` | Do `build`, then run `gleam build`. Show each error and warning in a generated module at its place in the component file. Exit with the code of `gleam build`. |
+| `gleam run -m gleamfc -- compile [root]` | Do `build`, then run `gleam build`. Show each error and warning in a generated module at its place in the component file. Exit with code 1 if there is an error. See [Errors in more than one file](#spec-cli-errors). |
 | `gleam run -m gleamfc -- watch [root]` | Do `compile`, then do it again each time a file in `root/src` changes. |
 | `gleam run -m gleamfc -- format [root]` | Format the script and the arguments of each `.gleamfc` file in `root/src`. See [Format the component files](#spec-cli-format). |
 | `gleam run -m gleamfc -- lsp` | Start the language server. An editor runs this command. See [Language server](editors.md#editors-lsp). |
@@ -660,6 +660,18 @@ For `compile` and `watch`, the option `--target=erlang` or `--target=javascript`
 An error message has the format `path:line:column: error: message`, or `warning` in place of `error`, and then the source line and a caret.
 
 The watch mode compares the files by their content each 300 milliseconds. It takes its snapshot (the list of files and their content) after each run. Thus, the files that gleamfc writes do not start one more run. After each run, it prints `gleamfc: waiting for changes.`, so that an editor knows that the run is done.
+
+<a id="spec-cli-errors"></a>
+### Errors in more than one file
+
+If a component file has an error, gleamfc does not write its module, and the module from before stays. `compile` still runs `gleam build`, so you see the errors of the other files at the same time.
+
+A file that uses the component is then compiled with the old module. gleamfc compares the old module with the component file: the arguments of its views, and the public types, constants, and functions of its script.
+
+1. If they are the same, all messages of Gleam are correct, and `compile` shows them.
+2. If they are different, or if there is no old module, the files that use the component can have wrong messages. `compile` does not show these messages. It writes one line with the names of the files.
+
+gleamfc shows only the first syntax error of each component file.
 
 <a id="spec-cli-init"></a>
 ### A new project

@@ -1019,6 +1019,33 @@ pub fn rewrite(output: String, modules: List(Module)) -> String {
   |> string.join("\n")
 }
 
+/// Removes the messages about some files from the output of `rewrite`. The
+/// result also has the files that had a message.
+pub fn hide(output: String, files: List(String)) -> #(String, List(String)) {
+  let #(kept, hidden) =
+    string.split(output, "\n")
+    |> split_messages([])
+    |> list.map(fn(message) {
+      let file =
+        list.find(files, fn(file) { list.any(message, is_at(_, file)) })
+      #(message, file)
+    })
+    |> list.partition(fn(message) { message.1 == Error(Nil) })
+  let text = list.flat_map(kept, fn(message) { message.0 }) |> string.join("\n")
+  let files = list.filter_map(hidden, fn(message) { message.1 })
+  #(text, list.unique(files))
+}
+
+/// Does a line of a message give a place in a file?
+fn is_at(line: String, file: String) -> Bool {
+  case string.split_once(line, "┌─ ") {
+    Ok(#(_, place)) ->
+      string.starts_with(place, file <> ":")
+      || string.contains(place, "/" <> file <> ":")
+    Error(Nil) -> False
+  }
+}
+
 fn rewrite_lines(
   lines: List(String),
   modules: List(Module),

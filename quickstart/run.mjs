@@ -97,6 +97,21 @@ check("a used port has a short message", code === 1 && /port of the server is in
 if (code === undefined) dev.stop();
 other.close();
 
+// ERRORS IN TWO FILES
+
+const main = `${project}/src/my_app.gleam`;
+const correct = [component, main].map((path) => [path, readFileSync(path, "utf8")]);
+const [[, app], [, start]] = correct;
+writeFileSync(main, `${start}\npub fn wrong() -> Int {\n  "a"\n}\n`);
+writeFileSync(component, app.replace("</h1>", "</h2>"));
+const both = run("gleam run -m gleamfc -- compile");
+check("compile shows the errors of gleamfc and of Gleam", both.status === 1 && /Expected <\/h1>/.test(both.output) && /my_app\.gleam:\d+:\d+[^]*Expected type/.test(both.output), both.output);
+// The main module can have a wrong message now, so compile does not show it.
+writeFileSync(component, app.replace("</h1>", "</h2>").replace("pub fn update(", "pub fn wrong() { 1 }\n\npub fn update("));
+const one = run("gleam run -m gleamfc -- compile");
+check("compile tells which messages it does not show", one.status === 1 && /use a component that has an error[^]*src\/my_app\.gleam/.test(one.output) && !/Expected type/.test(one.output), one.output);
+for (const [path, text] of correct) writeFileSync(path, text);
+
 // RELEASE
 
 run("gleam run -m gleamfc -- compile");

@@ -19,6 +19,7 @@ import gleamfc/formatter
 import gleamfc/language_server
 import gleamfc/project
 import gleamfc/sourcemap
+import gleamfc/stale
 import gleamfc/text
 import simplifile
 
@@ -258,12 +259,19 @@ fn run(mode: Mode, root: String, css_path: String) -> Bool {
       // does not load the page again.
       let css_ok = failed || emit_css(mode, root, css_path, compiled)
       // Handle each module, also if there is an error in one of them.
-      let modules_ok =
-        compiled |> list.map(emit_module(mode, _)) |> list.all(fn(ok) { ok })
+      let #(written, not_written) =
+        list.partition(compiled, emit_module(mode, _))
       let orphans_ok = report_orphans(mode, source_dir, files)
-      let gleamfc_ok = !failed && modules_ok && css_ok && orphans_ok
+      let gleamfc_ok = !failed && not_written == [] && css_ok && orphans_ok
       case mode {
-        Compile(target) if gleamfc_ok -> gleam_build(root, target, compiled)
+        Compile(target) -> {
+          let current = list.map(written, fn(compiled) { compiled.source })
+          let old =
+            list.map(files, fn(file) { relative_to(file, source_dir) })
+            |> list.filter(fn(file) { !list.contains(current, "src/" <> file) })
+          // Also if there is an error, so that all errors show at once.
+          gleam_build(root, target, written, old) && gleamfc_ok
+        }
         _ -> gleamfc_ok
       }
     }
@@ -473,11 +481,13 @@ fn write(target: String, content: String, label: String) -> Bool {
 // COMPILE ---------------------------------------------------------------------
 
 /// Runs `gleam build` in root and prints its output. Each location in a
-/// generated module is shown at its place in the component file.
+/// generated module is shown at its place in the component file. `old` has the
+/// component files in root/src that have an error, so their modules are old.
 fn gleam_build(
   root: String,
   target: Option(String),
   compiled: List(Compiled),
+  old: List(String),
 ) -> Bool {
   let arguments = case target {
     Some(target) -> ["build", "--target", target]
@@ -488,12 +498,82 @@ fn gleam_build(
     compiled
     |> list.filter(fn(c) { string.contains(output, c.generated_path) })
     |> list.map(fn(c) { c.map() })
-  let output = sourcemap.rewrite(output, modules)
+  let #(output, _) =
+    sourcemap.rewrite(output, modules)
+    |> sourcemap.hide(
+      list.flat_map(old, fn(file) { files_of(module_of(file)) }),
+    )
+  let #(output, hidden) = sourcemap.hide(output, wrong_files(root, old))
+  let output = case hidden {
+    [] -> output
+    // The last message can be gone, and its line break too.
+    _ -> string.trim_end(output) <> "\n\n"
+  }
   case status {
     0 -> print(output)
     _ -> print_error(output)
   }
+  case hidden {
+    [] -> Nil
+    _ ->
+      println_error(
+        "gleamfc: These files use a component that has an error. Correct that component first, and then gleamfc shows their messages from Gleam: "
+        <> string.join(hidden, ", "),
+      )
+  }
   status == 0
+}
+
+/// The files that can have a wrong message from Gleam, because they use an old
+/// module, and the public part of its component is different now.
+fn wrong_files(root: String, old: List(String)) -> List(String) {
+  let source_dir = source_dir(root)
+  let changed =
+    list.map(old, module_of)
+    |> list.filter(fn(module) {
+      let file = filepath.join(source_dir, module)
+      let is_current = {
+        use source <- result.try(simplifile.read(file <> ".gleamfc"))
+        use previous <- result.map(simplifile.read(file <> ".gleam"))
+        stale.is_current(
+          source:,
+          path: "src/" <> module <> ".gleamfc",
+          module_name: module,
+          previous:,
+          format: fn(code) {
+            let scratch = filepath.join(scratch_dir(root), "format.gleam")
+            formatter.gleam(code, scratch, module) |> result.replace_error(Nil)
+          },
+        )
+      }
+      is_current != Ok(True)
+    })
+  use <- bool.guard(changed == [], [])
+  let project = {
+    use folder <- list.flat_map(["src", "test", "dev"])
+    let directory = in_root(root, folder)
+    use file <- list.filter_map(
+      simplifile.get_files(directory) |> result.unwrap([]),
+    )
+    use <- bool.guard(!string.ends_with(file, ".gleam"), Error(Nil))
+    use code <- result.map(simplifile.read(file) |> result.replace_error(Nil))
+    #(module_of(relative_to(file, directory)), code)
+  }
+  stale.dependents(of: changed, in: project) |> list.flat_map(files_of)
+}
+
+/// The module of a file, for example `ui/button` for `ui/button.gleamfc`.
+fn module_of(file: String) -> String {
+  filepath.strip_extension(file)
+}
+
+/// The files that a message can name for a module.
+fn files_of(module: String) -> List(String) {
+  use folder <- list.flat_map(["src", "test", "dev"])
+  [
+    folder <> "/" <> module <> ".gleamfc",
+    folder <> "/" <> module <> ".gleam",
+  ]
 }
 
 // FORMAT ----------------------------------------------------------------------
