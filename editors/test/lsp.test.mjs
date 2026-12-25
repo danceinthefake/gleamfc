@@ -199,6 +199,17 @@ for (const target of ["javascript", "erlang"]) {
       const noPattern = edit("{#case model.count == 1}{:is True}one{/case}");
       const complete = await act(noPattern, "{#case mod|el.count", "Add missing patterns");
       assert.equal(complete, noPattern.replace("one{/case}", "one{:is False}{/case}"));
+      // A block with an empty branch becomes an `{#if}`, but not if a pattern is missing.
+      const toIf = "Change to `{#if model.note is Some(note)}`";
+      const emptyBranch = edit("{#case model.note}{:is Some(note)}{note}{:is None}{/case}");
+      client.change(file, emptyBranch);
+      await client.waitFor(file, (items) => items.length === 0);
+      const short = await act(emptyBranch, "{#ca|se model.note", toIf);
+      assert.equal(short, edit("{#if model.note is Some(note)}{note}{/if}"));
+      const isIncomplete = emptyBranch.replace("{:is None}", '{:is Some("a")}');
+      client.change(file, isIncomplete);
+      await client.waitFor(file, (items) => items.some((item) => item.message.startsWith("Inexhaustive")));
+      assert.equal(await client.action(file, isIncomplete, "{#ca|se model.note", toIf), undefined);
       client.change(file, source);
 
       // Completion in the markup, also in text that is not complete.

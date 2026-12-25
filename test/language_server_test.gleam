@@ -7,6 +7,7 @@ import gleam/result
 import gleam/string
 import gleamfc/compiler
 import gleamfc/language_server.{type Action, ToEditor, ToGleam, WriteModule}
+import gleamfc/language_server/case_to_if
 import gleamfc/language_server/json_value.{type JsonValue}
 import gleamfc/language_server/positions.{Position, Range}
 
@@ -1162,4 +1163,81 @@ pub fn a_rename_after_text_that_is_not_ascii_test() {
   let assert [ToGleam(third)] = actions
   let #(_, actions) = gleam_renames(state, third, text, ["view(|title| "])
   assert same(actions) == renamed(source, ["'|title|:", "⚠ {|title|}"])
+}
+
+/// The conditions and the new texts for all blocks in a source.
+fn to_if(source: String) -> List(#(String, String)) {
+  let end = Position(list.length(string.split(source, "\n")), 0)
+  case_to_if.changes(source, Range(Position(0, 0), end))
+  |> list.map(fn(change) { #(change.condition, change.text) })
+}
+
+pub fn a_case_with_an_empty_branch_becomes_an_if_test() {
+  assert to_if(
+      "<div>
+  {#case user}
+    {:is Some(name)}
+      <p title=\"a
+      b\">{f(
+        name,
+      )}</p>
+    {:is None}
+  {/case}
+</div>",
+    )
+    == [
+      #(
+        "user is Some(name)",
+        "{#if user is Some(name)}
+    <p title=\"a
+      b\">{f(
+      name,
+    )}</p>
+  {/if}",
+      ),
+    ]
+  // The empty branch can be the first one if no value matches both patterns.
+  assert to_if("{#case a}{:is None}{:is Some(b) if b}<p>x</p>{/case}")
+    == [#("a is Some(b) if b", "{#if a is Some(b) if b}<p>x</p>{/if}")]
+  assert to_if("{#case a}{:is []}{:is [b, ..]}{b}{/case}")
+    == [#("a is [b, ..]", "{#if a is [b, ..]}{b}{/if}")]
+  assert to_if("{#case a}{:is True}<b>x</b>{:is False}{/case}")
+    == [#("a", "{#if a}<b>x</b>{/if}")]
+  assert to_if("{#case a}{:is m.B(c)}{\"{/case}\"}{:is _}{/case}")
+    == [#("a is m.B(c)", "{#if a is m.B(c)}{\"{/case}\"}{/if}")]
+}
+
+pub fn a_case_that_must_stay_a_case_test() {
+  // Both branches have markup, or a third value has a branch.
+  assert to_if("{#case a}{:is Some(b)}{b}{:is None}no{/case}") == []
+  assert to_if("{#case a}{:is A}x{:is B}{:is C}{/case}") == []
+  // The kept branch depends on the pattern before it.
+  assert to_if("{#case a}{:is \"\"}{:is b}{b}{/case}") == []
+  assert to_if("{#case a}{:is Some(\"\")}{:is Some(b)}{b}{/case}") == []
+  assert to_if("{#case a}{:is []}{:is [..b]}{f(b)}{/case}") == []
+  assert to_if("{#case a}{:is A | B}{:is C(b)}{b}{/case}") == []
+  // An `{#if}` has only one value and no comment before `is`.
+  assert to_if("{#case a, b}{:is Some(c), _}{c}{:is _, _}{/case}") == []
+  assert to_if("{#case a // b\n}{:is Some(c)}{c}{:is _}{/case}") == []
+  // A comment in the empty branch must not disappear, and a space is a text.
+  assert to_if("{#case a}{:is Some(b)}{b}{:is _}<!-- no -->{/case}") == []
+  assert to_if("{#case a}{:is Some(b)}{b}{:is _} {/case}") == []
+  assert to_if("<pre>{#case a}{:is Some(b)}{b}{:is _}\n{/case}</pre>") == []
+  assert to_if("<!-- {#case a}{:is Some(b)}{b}{:is _}{/case} -->") == []
+}
+
+pub fn only_the_block_at_the_cursor_changes_test() {
+  let source =
+    "é😀{#case a}{:is Some(b)}{#case b}{:is Ok(c)}{c}{:is _}{/case}{:is _}{/case}"
+  let conditions = fn(character) {
+    let at = Position(0, character)
+    case_to_if.changes(source, Range(at, at))
+    |> list.map(fn(change) { #(change.condition, change.block) })
+  }
+  let outer = Range(Position(0, 3), Position(0, string.length(source) + 1))
+  assert conditions(4) == [#("a is Some(b)", outer)]
+  assert conditions(30)
+    == [#("b is Ok(c)", Range(Position(0, 25), Position(0, 62)))]
+  // The content of a branch is not a part of the tags.
+  assert conditions(46) == []
 }

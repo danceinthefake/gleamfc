@@ -24,6 +24,7 @@ import gleamfc/compiler
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/formatter
 import gleamfc/language_server/actions
+import gleamfc/language_server/case_to_if
 import gleamfc/language_server/classes
 import gleamfc/language_server/components
 import gleamfc/language_server/definition
@@ -827,10 +828,11 @@ fn own_actions(
     use range <- result.try(range)
     use document <- result.try(dict.get(state.documents, file))
     use positions <- result.map(option.to_result(document.positions, Nil))
-    list.append(
+    list.flatten([
       class_actions(file, document, range),
       import_actions(state, file, document, positions, range),
-    )
+      block_actions(state, file, document, positions, range),
+    ])
   }
   result.unwrap(actions, [])
 }
@@ -921,6 +923,51 @@ fn import_actions(
   let modules = importable(state, file)
   use missing <- list.flat_map(missing)
   imports.actions(missing, file, document.source, own, modules)
+}
+
+/// The actions that change a `{#case}` with an empty branch into an `{#if}`.
+fn block_actions(
+  state: State,
+  file: String,
+  document: Document,
+  positions: Positions,
+  range: Range,
+) -> List(JsonValue) {
+  use <- bool.guard(document.errors != [], [])
+  let missing = missing_patterns(document, positions)
+  let source = string.replace(document.source, "\r\n", "\n")
+  use change <- list.filter_map(case_to_if.changes(source, range))
+  // An `{#if}` hides a missing pattern, so Gleam must not report one.
+  let misses_pattern = list.any(missing, tokens.touches(_, change.block))
+  use <- bool.guard(misses_pattern, Error(Nil))
+  let before = positions.split_at(source, change.block.start).0
+  let after = positions.split_at(source, change.block.end).1
+  use _ <- result.map(
+    compile(state, before <> change.text <> after, file)
+    |> result.replace_error(Nil),
+  )
+  let edit =
+    Object([
+      #("range", positions.range_to_json(change.block)),
+      #("newText", String(change.text)),
+    ])
+  Object([
+    #("title", String("Change to `{#if " <> change.condition <> "}`")),
+    #("kind", String("refactor.rewrite")),
+    #("edit", Object([#("changes", Object([#(file, Array([edit]))]))])),
+  ])
+}
+
+/// The places where Gleam reports a missing pattern.
+fn missing_patterns(document: Document, positions: Positions) -> List(Range) {
+  use item <- list.filter_map(document.gleam_diagnostics)
+  use message <- result.try(json_value.get_string(item, ["message"]))
+  case string.starts_with(message, "Inexhaustive patterns") {
+    True ->
+      json_value.get(gleam_diagnostic(positions, item), ["range"])
+      |> result.try(positions.range_from_json)
+    False -> Error(Nil)
+  }
 }
 
 fn module_name(file: String) -> String {

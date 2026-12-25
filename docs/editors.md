@@ -255,9 +255,12 @@ A code action is a change that the server offers for the code below the cursor. 
 - **Import a name.** For `Some(1)` or the type `Model` with no import, the action adds `import gleam/option.{Some}` or adds the name to the import that is there. If more than one module has the name, there is one action for each module.
 - **Correct a class.** If gleamfc shows a warning for a misspelled class, the action changes it to the class of the rule. If no element uses the class of the rule, a second action changes the rule. See [The style block](spec.md#spec-style).
 - **Add missing patterns.** In a `{#case}` block, the action adds an empty `{:is}` branch for each pattern that is not there.
+- **Change a `{#case}` to an `{#if}`.** If a `{#case}` has two branches and one of them is empty, the action writes the short form, for example `{#if user is Some(name)}`. Put the cursor on a tag of the block. See [Control blocks](spec.md#spec-template-blocks).
 - **Generate a function.** For `{format(price)}` with no function `format`, the action adds the function to the end of the script. Its body is `todo`.
 
-gleamfc makes the actions for one name and for a class. For a name, it looks for public types and constructors in your project and in the dependencies of your `gleam.toml`. It omits the internal modules of a dependency, and each module that already imports your component. The other actions come from `gleam lsp`, and gleamfc changes their edits to the component file. gleamfc does not offer an action of `gleam lsp` in these cases:
+gleamfc makes the actions for one name, for a class, and for an `{#if}`. gleamfc offers the `{#if}` only if the page stays the same. Thus, there is no action if the empty branch has a comment, or if Gleam reports a missing pattern. After the change, an import such as `None` can be unused, and Gleam then has an action to remove it.
+
+For a name, gleamfc looks for public types and constructors in your project and in the dependencies of your `gleam.toml`. It omits the internal modules of a dependency, and each module that already imports your component. The other actions come from `gleam lsp`, and gleamfc changes their edits to the component file. gleamfc does not offer an action of `gleam lsp` in these cases:
 
 - An edit has no place in the component file, because it changes only generated code.
 - The new text has an error that gleamfc reports.

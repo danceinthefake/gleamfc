@@ -65,6 +65,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8jj. Missing quotes | If a string or a value has no closing quote, the message is at its first quote, not at a later line. See [Errors in one file](spec.md#spec-cli-errors-one-file). | Done |
 | 8kk. Local state in a library | A component with local state can omit `args` if its view does not use the model. A style with only `:host` adds no scope class. An element in `{...}` and a missing `model` have a message with the correct syntax. See [Components with local state](spec.md#spec-stateful). | Done |
 | 8ll. Patterns in conditions | `{#if user is Some(name)}` matches a pattern, in the markup and in a tag. Many views need only one of the two values of an `Option`, and `{#case}` then has an empty branch. See [Control blocks](spec.md#spec-template-blocks). | Done |
+| 8mm. Action for a short condition | An editor action changes a `{#case}` with an empty branch to an `{#if}` with a pattern. Components from before step 8ll can use the short form with no work by hand. See [Correct code with an action](editors.md#editors-actions). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |
