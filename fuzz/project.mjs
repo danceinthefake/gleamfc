@@ -1,17 +1,9 @@
 // Writes random components into a Gleam project in `build/` and compiles it.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { boxSource, script } from "./expressions.mjs";
-
-const gleamToml = `name = "fuzz"
-target = "javascript"
-
-[dependencies]
-gleamfc = { path = "../../.." }
-gleam_json = ">= 3.0.0 and < 4.0.0"
-gleam_stdlib = ">= 1.0.0 and < 2.0.0"
-lustre = ">= 5.8.0 and < 6.0.0"
-`;
 
 /** A component with local state sends each message to the page as an event. */
 const localScript = `import gleam/json
@@ -87,12 +79,31 @@ export function run(command, args, cwd) {
   });
 }
 
+/**
+ * Gives a project the packages of an example. With the manifest and the
+ * downloads, Gleam sends no requests to Hex, which limits them.
+ */
+export function usePackages(example, to, name = example) {
+  const from = new URL(`../examples/${example}/`, import.meta.url);
+  mkdirSync(to, { recursive: true });
+  for (const file of ["gleam.toml", "manifest.toml"]) {
+    const text = readFileSync(new URL(file, from), "utf8").replaceAll('"../.."', JSON.stringify(pathToGleamfc(to)));
+    writeFileSync(new URL(file, to), text.replace(/^name = .*$/m, `name = "${name}"`));
+  }
+  const packages = new URL("build/packages", from);
+  if (!existsSync(packages)) return;
+  cpSync(packages, new URL("build/packages", to), { recursive: true, force: true, verbatimSymlinks: true });
+}
+
+const pathToGleamfc = (project) => relative(fileURLToPath(project), fileURLToPath(new URL("..", import.meta.url)));
+
 /** Writes and compiles the project. It gives an error if the compiler does. */
 export async function build(name, cases) {
-  const root = new URL(`build/${name}/`, import.meta.url).pathname;
+  const folder = new URL(`build/${name}/`, import.meta.url);
+  const root = fileURLToPath(folder);
   rmSync(`${root}src`, { recursive: true, force: true });
   mkdirSync(`${root}src/fuzz`, { recursive: true });
-  writeFileSync(`${root}gleam.toml`, gleamToml);
+  usePackages("timer", folder, "fuzz");
   writeFileSync(`${root}src/fuzz/box.gleamfc`, boxSource);
   writeFileSync(`${root}src/main.gleam`, indexModule(cases));
   cases.forEach((one, index) =>

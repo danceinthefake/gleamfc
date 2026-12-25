@@ -1017,6 +1017,7 @@ pub fn a_list_of_attributes_in_a_tag_test() {
   has("<p {b} {..a |> f} />", "[b, ..a |> f]")
   has("<p {#if a}{..b}{/if} />", "True -> b\n")
   assert mapped("<p\n  {..second(2)} />", "second(2)") == Ok(#(2, 6))
+  assert mapped("<p id=\"a\"\n  {..second} />", "second") == Ok(#(2, 6))
   assert string.contains(message_of("<p {..} />"), "Expected a list")
   assert string.contains(message_of("<x.view {..a} />"), "not permitted")
   assert unused("<p {..a} /><style>.c { x: y; }</style>") == []

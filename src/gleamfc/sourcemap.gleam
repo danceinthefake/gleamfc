@@ -903,8 +903,10 @@ fn marks_loop(
         True, InString, "\"", _ if previous != "\\" -> Plain
         _, _, _, _ -> place
       }
-      // Two backslashes are one escaped backslash. It escapes nothing.
+      // Two backslashes are one escaped backslash. It escapes nothing. A name
+      // after two dots is a list, not a field.
       let previous = case previous, char {
+        ".", "." -> ".."
         "\\", "\\" -> ""
         _, _ -> char
       }

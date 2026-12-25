@@ -79,7 +79,7 @@ This markup, with `<script args="model: Model">`:
 <button.view label="+1" on_press={Increment} />
 ```
 
-gives this view function (shortened):
+gives this view function, if the `<style>` of the file has a rule:
 
 ```gleam
 pub fn view(model model: Model) {
@@ -90,10 +90,7 @@ pub fn view(model model: Model) {
         gleamfc_attribute.attribute("class", "count"),
         gleamfc_attribute.class("gleamfc-components-counter"),
       ],
-      [
-        gleamfc_element.text("Count: "),
-        gleamfc_element.text(int.to_string(model.count)),
-      ],
+      [gleamfc_element.text("Count: " <> { int.to_string(model.count) })],
     ),
     button.view(label: "+1", on_press: Increment),
   ])
@@ -103,7 +100,7 @@ pub fn view(model model: Model) {
 <a id="how-runtime"></a>
 ### At run time
 
-gleamfc adds no run-time library to views. The generated code calls Lustre only. The same view works for client-side rendering, server-side rendering, and static site generation. See [Rendering modes: CSR, SSR, and SSG](rendering-modes.md). A component file fits the Lustre model-view-update loop: the script defines `init` and `update`, and gleamfc makes `view`.
+gleamfc adds almost no run-time code to views. The generated code calls Lustre. Only an event with modifiers and no handler, and a component with local state, use small helpers of gleamfc. The same view works for client-side rendering, server-side rendering, and static site generation. See [Rendering modes: CSR, SSR, and SSG](rendering-modes.md). A component file fits the Lustre model-view-update loop: the script defines `init` and `update`, and gleamfc makes `view`.
 
 ```mermaid
 sequenceDiagram
@@ -198,6 +195,7 @@ You can also run each part from the repository root:
 | Command | What it shows |
 | --- | --- |
 | `gleam test` and `gleam test --target erlang` | 258 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `node check/snippets.mjs` | The code examples in the documents compile, also those in the tables of the syntax. If the text shows the generated code, gleamfc generates the same code. A new example needs an entry in `check/snippets_context.mjs`. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, files with errors do not crash the compiler, and the language server gives correct places during random edits. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |
 | `cd quickstart && node tutorial.mjs` | Each step of the [tutorial](tutorial.md) works, and the messages are the same as in the text. |

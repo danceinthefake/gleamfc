@@ -35,6 +35,7 @@ const together = {
     await job.run("gleam test");
     await job.run("gleam test --target erlang");
   },
+  snippets: (job) => job.run("node check/snippets.mjs"),
   oldest: oldestPackages,
   common: commonPackages,
   async counter(job) {

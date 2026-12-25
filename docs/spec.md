@@ -222,8 +222,8 @@ An `{#if}` in a tag adds its attributes only if the condition is `True`. Otherwi
 The generated code is a list of attributes with a `case` expression:
 
 ```gleam
-[attribute.class("board"), ..case is_active {
-  True -> [attribute.role("button"), event.on_click(Selected)]
+[attribute.attribute("class", "board"), ..case is_active {
+  True -> [attribute.attribute("role", "button"), event.on_click(Selected)]
   False -> []
 }]
 ```
@@ -280,7 +280,7 @@ A `submit` handler that is only a message does not get the fields of the form. T
 ```html
 <form on:submit={Saved}>
 <form on:submit={Sent(_)}>
-<form on:submit={fn(fields) { Sent(room, fields) }}>
+<form on:submit={fn(fields) { SentTo(room, fields) }}>
 ```
 
 gleamfc does not know the types. Thus, in `on:submit={Sent}`, `Sent` is a message. If it is a function, the Gleam compiler reports a type error, and gleamfc adds a hint about `_`.
@@ -388,8 +388,8 @@ The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character refe
   <li>{int.to_string(index)}: {item}</li>
 {/each}
 
-{#each model.todos as todo (todo.id)}
-  <li>{todo.title}</li>
+{#each model.tasks as task (task.id)}
+  <li>{task.title}</li>
 {/each}
 
 {#case model.user}
@@ -412,15 +412,13 @@ The compiler decodes `&#NNN;`, `&#xHHH;`, `&apos;`, and the named character refe
 Rules:
 
 1. A branch with no children gives `element.fragment([])`. A branch with text or with two or more children gives `element.fragment([...])`.
-2. If an `{#if}` block has no `{:else}` branch, the false branch is `element.fragment([])`.
-
-The compiler does not use `element.none()` for an empty branch. On a server, `none()` renders nothing, but in a browser it is an empty text node. That difference moves the siblings that follow, and hydration then replaces them. An empty fragment renders comment markers that Lustre reads back during hydration.
+2. If an `{#if}` block has no `{:else}` branch, the false branch is `element.fragment([])`. The compiler does not use `element.none()` for an empty branch. On a server, `none()` renders nothing, but in a browser it is an empty text node. That difference moves the siblings that follow, and hydration then replaces them. An empty fragment renders comment markers that Lustre reads back during hydration.
 3. The `as` part of `{#each}` can be any Gleam pattern. If the pattern is not one name, the compiler matches it with a `case` expression.
 4. A key (a value that identifies one item of a list) is optional. Write it in parentheses at the end of the `{#each}` header, after a space. The key can have any type, for example `Int`, and each item must have a different key. With a key, Lustre moves the element of an item when the order changes. Without a key, Lustre compares the items by position. Thus, a component with local state in a list that changes order must have a key.
 5. A `{:is}` clause can have a guard, for example `{:is Some(n) if n > 0}`.
 6. In a `{#case}` block, only white space is permitted before the first `{:is}` clause.
 7. If the value of a `{#key}` block changes, Lustre removes its content and makes new elements. Thus, a component with local state in the block starts again with a new state. The value can have any type.
-7. The `{:else}` branch of an `{#each}` block shows if the list is empty. The compiler reads the list only once.
+8. The `{:else}` branch of an `{#each}` block shows if the list is empty. The compiler reads the list only once.
 
 <a id="spec-template-components"></a>
 ### Component calls
@@ -544,6 +542,7 @@ A component file is stateless by default: the app keeps all state in one model. 
 
 ```html
 <script component="my-clicker" args="model: Model">
+import gleam/int
 import lustre/effect.{type Effect}
 
 pub type Model {

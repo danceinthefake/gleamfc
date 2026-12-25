@@ -1,9 +1,10 @@
 // Edits the files of an example as a person does, and asks the language server
 // for everything at random places.
-import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Client } from "../editors/test/lsp_client.mjs";
+import { usePackages } from "./project.mjs";
 import { below, chance, pick, restore, save, times } from "./random.mjs";
 
 const methods = [
@@ -21,10 +22,7 @@ function copy(name) {
   const [from, to] = [`../examples/${name}/`, `build/editor/${name}/`].map((path) => new URL(path, import.meta.url));
   rmSync(new URL("src/", to), { recursive: true, force: true });
   cpSync(new URL("src/", from), new URL("src/", to), { recursive: true });
-  for (const file of ["gleam.toml", "manifest.toml"]) {
-    const text = readFileSync(new URL(file, from), "utf8");
-    writeFileSync(new URL(file, to), text.replaceAll('"../.."', '"../../../.."'));
-  }
+  usePackages(name, to);
   return fileURLToPath(to).replace(/\/$/, "");
 }
 
