@@ -671,7 +671,16 @@ A file that uses the component is then compiled with the old module. gleamfc com
 1. If they are the same, all messages of Gleam are correct, and `compile` shows them.
 2. If they are different, or if there is no old module, the files that use the component can have wrong messages. `compile` does not show these messages. It writes one line with the names of the files.
 
-gleamfc shows only the first syntax error of each component file.
+<a id="spec-cli-errors-one-file"></a>
+### Errors in one file
+
+gleamfc shows all errors that it finds in a component file, in the order of the file. This is also true for the messages in the editor.
+
+One mistake must give one message. Thus, gleamfc does not report an error that is probably only a result of an earlier one. After you correct the first errors, new ones can come.
+
+1. Most errors do not hide the text after them, for example a wrong attribute or an unknown block. gleamfc goes on directly after them.
+2. Some errors hide the end of their element, for example a quote or a brace that is not closed. gleamfc then goes on at the next line that starts with a tag, `{#if}`, `{#each}`, `{#case}`, `{#key}`, or `{#view}` and has no space before it.
+3. After a comment, a `<script>`, or a `<style>` that is not closed, gleamfc does not read the rest of the file.
 
 <a id="spec-cli-init"></a>
 ### A new project

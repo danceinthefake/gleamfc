@@ -3,8 +3,10 @@
 //// generated module and the CSS.
 
 import gleam/bool
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/order
 import gleam/result
 import gleam/string
 import gleamfc/codegen
@@ -60,14 +62,7 @@ pub fn compile_in_project(
   let #(blocks, markup) = list.partition(component.markup, template.is_view)
   let view = view(component.script, markup)
   let views =
-    list.filter_map(blocks, fn(node) {
-      case node {
-        template.Define(name:, args:, body:, start:, end:) ->
-          Ok(codegen.View(name:, args:, nodes: body, place: Some(#(start, end))))
-        _ -> Error(Nil)
-      }
-    })
-    |> list.append(option.values([view]), _)
+    list.append(option.values([view]), list.filter_map(blocks, block_view))
   use Nil <- result.try(check_views(component.script, views))
   use style <- result.try(
     check_attributes(component.style, "style", ["global"]),
@@ -109,6 +104,48 @@ pub fn compile_in_project(
     _, _ -> []
   }
   Ok(Output(module:, css: style_css, views:, script: script_position, warnings:))
+}
+
+/// Finds all errors of a component file. `first` is the error that `compile`
+/// gives for the same text. The result is in the order of the file.
+pub fn errors(
+  source source: String,
+  first first: Diagnostic,
+) -> List(Diagnostic) {
+  let #(syntax, component) = sfc.errors(source, first)
+  let #(blocks, markup) = list.partition(component.markup, template.is_view)
+  let view = view(component.script, markup)
+  let views =
+    list.append(option.values([view]), list.filter_map(blocks, block_view))
+  [
+    failed(script(component.script)),
+    failed(check_views(component.script, views)),
+    failed(check_attributes(component.style, "style", ["global"])),
+    failed(stateful(component.script, view, None)),
+  ]
+  |> list.flatten
+  |> list.append(syntax, _)
+  |> list.unique
+  |> list.sort(fn(a, b) {
+    int.compare(a.line, b.line)
+    |> order.break_tie(int.compare(a.column, b.column))
+  })
+}
+
+fn failed(check: Result(a, Diagnostic)) -> List(Diagnostic) {
+  case check {
+    Ok(_) -> []
+    Error(error) -> [error]
+  }
+}
+
+/// The function of a `{#view}` block. A block with a wrong header has no name.
+fn block_view(node: Node) -> Result(codegen.View, Nil) {
+  case node {
+    template.Define(name:, args:, body:, start:, end:) if name != "" ->
+      Ok(codegen.View(name:, args:, nodes: body, place: Some(#(start, end))))
+    _ -> Error(Nil)
+  }
 }
 
 /// Finds the component calls in the markup and reads the component file of

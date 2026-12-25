@@ -360,8 +360,10 @@ fn compile_file(
           },
         )
       {
-        Error(diagnostic) -> {
-          println_error(diagnostic.to_string(diagnostic, display, source))
+        Error(first) -> {
+          list.each(compiler.errors(source:, first:), fn(error) {
+            println_error(diagnostic.to_string(error, display, source))
+          })
           Error(Nil)
         }
         Ok(output) -> {

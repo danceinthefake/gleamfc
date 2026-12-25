@@ -31,6 +31,34 @@ pub fn parse(source: String) -> Result(Component, Diagnostic) {
   let source = string.replace(source, "\r\n", "\n")
   let views = views(source) |> list.map(fn(view) { view.0 })
   file(cursor.new(source, 1, 1), views, Component(None, None, []))
+  |> result.map(fn(found) { found.0 })
+}
+
+/// Finds all syntax errors of a file. `first` is the error of `parse`. The
+/// result also has the parts of the file that the parser can read.
+pub fn errors(
+  source: String,
+  first: Diagnostic,
+) -> #(List(Diagnostic), Component) {
+  let source = string.replace(source, "\r\n", "\n")
+  let views = views(source) |> list.map(fn(view) { view.0 })
+  let empty = Component(None, None, [])
+  let #(component, end) =
+    file(cursor.tolerant(source), views, empty)
+    |> result.unwrap(#(empty, cursor.tolerant("")))
+  let errors =
+    list.fold([first, ..cursor.errors(end)], [], fn(found, error) {
+      // Two errors at one place have the same cause.
+      case list.any(found, is_same_place(_, error)) {
+        True -> found
+        False -> [error, ..found]
+      }
+    })
+  #(errors, component)
+}
+
+fn is_same_place(a: Diagnostic, b: Diagnostic) -> Bool {
+  a.line == b.line && a.column == b.column
 }
 
 /// Reads only the names and the arguments of the `{#view}` blocks. As
@@ -123,7 +151,7 @@ fn file(
   cur: Cursor,
   views: List(String),
   found: Component,
-) -> Result(Component, Diagnostic) {
+) -> Result(#(Component, Cursor), Diagnostic) {
   use #(nodes, rest) <- result.try(template.segment(
     cur,
     after: found.markup,
@@ -131,14 +159,34 @@ fn file(
   ))
   let found = Component(..found, markup: list.append(found.markup, nodes))
   case cursor.is_end(rest) {
-    True -> Ok(found)
+    True -> Ok(#(found, rest))
     False -> {
       let #(name, after_name) =
         cursor.take_while(cursor.advance(rest), is_name_char)
-      use #(block, after) <- result.try(block(name, rest, after_name))
-      use found <- result.try(store(found, name, block, rest))
+      let block = {
+        use #(block, after) <- result.try(block(name, rest, after_name))
+        use found <- result.map(store(found, name, block, rest))
+        #(found, after)
+      }
+      use #(found, after) <- result.try(case block {
+        Ok(block) -> Ok(block)
+        Error(error) -> {
+          use rest <- result.map(cursor.report(rest, error))
+          #(found, after_block(rest, name))
+        }
+      })
       file(after, views, found)
     }
+  }
+}
+
+/// Moves over a block with an error. If the block has no end, the rest of the
+/// file is a part of it.
+fn after_block(cur: Cursor, name: String) -> Cursor {
+  let close = "</" <> name <> ">"
+  case cursor.take_until(cur, close) {
+    Ok(#(_, rest)) -> cursor.skip(rest, close)
+    Error(Nil) -> cursor.stop(cur, None)
   }
 }
 

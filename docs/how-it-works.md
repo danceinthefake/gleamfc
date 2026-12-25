@@ -44,7 +44,7 @@ flowchart LR
 ```
 
 1. The file parser reads the file like HTML. It takes out the top-level `<script>` and `<style>` blocks and records their line and column, for error messages.
-2. The markup parser changes all other top-level content into a tree of nodes: elements, text, expressions, and control blocks. The file parser and the markup parser use one cursor, so each error has the correct line and column.
+2. The markup parser changes all other top-level content into a tree of nodes: elements, text, expressions, and control blocks. The file parser and the markup parser use one cursor, so each error has the correct line and column. They stop at the first error. Only then, they read the file one more time and go on after each error, to find all errors of the file. See [Errors in one file](spec.md#spec-cli-errors-one-file).
 3. The code generator writes the module: a header, the imports, the script, and one function for each view. Then gleamfc formats the module with `gleam format`.
 4. The CSS scoper adds the scope class to each selector. gleamfc writes the CSS of all components to one file.
 5. `gleam build` compiles the generated modules with all other Gleam code.
@@ -195,9 +195,9 @@ You can also run each part from the repository root:
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 262 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 276 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `node check/snippets.mjs` | The code examples in the documents compile, also those in the tables of the syntax. If the text shows the generated code, gleamfc generates the same code. A new example needs an entry in `check/snippets_context.mjs`. |
-| `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, files with errors do not crash the compiler, and the language server gives correct places during random edits. |
+| `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, files with errors do not crash the compiler, each known error gives one message, and the language server gives correct places during random edits. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |
 | `cd quickstart && node tutorial.mjs` | Each step of the [tutorial](tutorial.md) works, and the messages are the same as in the text. |
 | `cd editors/test && npm test` | The editors highlight the syntax, and the language server gives correct positions on both targets and in Neovim. |

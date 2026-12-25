@@ -17,6 +17,20 @@ const references = [
   ["&nbsp;", "\u00a0"], ["&quot;", '"'], ["&apos;", "'"], ["&eacute;", "é"], ["&#123;", "{"],
 ];
 
+export const mistakeMark = "\ue000";
+
+/** Errors that do not hide the attribute or the node after them. */
+const wrongAttributes = [
+  '~className="a"', "~on:click.foo={x}", "~on:click", "~bind:value={x}", "title=~word", 'title="a ~&foo; b"',
+  "title=~{}", '~class:a="b"', "~onclick={x}",
+];
+const wrongNodes = [
+  "~{else}", "~{#foo a}<i>x</i>{/foo}", "<b>~&foo; x</b>", '~<Button label="x">y</Button>', "~{}", "~{@foo x}",
+  "~{#each names}<i>x</i>{/each}", "~{#if }<i>x</i>{/if}", "<i>x ~</srong>", "{#if a}<i>x~{:else}y</i>{/if}",
+  "{#key a}<i>x~{/key}", "~<select value={x}></select>", "{#case a}~x{:is b}y{/case}", "~{if a}x{/if}",
+];
+const wrong = (kinds) => pick(kinds).replace("~", mistakeMark);
+
 const voidTags = ["input", "br", "img"];
 const phrasingTags = ["b", "i", "span", "a", "button", "em", "label", "code"];
 const flowTags = [
@@ -37,6 +51,8 @@ const escape = (text) =>
  * - `events`: use `on:click`. The attributes `data-message`, `data-stop`, and
  *   `data-prevent` tell the test what a click must do.
  * - `marks`: give each string of an expression its own mark.
+ * - `mistakes`: add errors. The character `mistakeMark` is directly before the
+ *   place that the compiler must report.
  */
 export function markup(options) {
   const views = [];
@@ -185,6 +201,7 @@ function attributes(scope, tag, options) {
     expected.href = value;
   }
 
+  if (options.mistakes && chance(0.1)) sources.push(wrong(wrongAttributes));
   while (chance(0.2)) {
     const count = Math.min(below(3), sources.length);
     const kept = times(count, () => sources.splice(below(sources.length), 1)[0]);
@@ -507,6 +524,9 @@ function content(scope, place, depth, { trimmed = false, noLet = false } = {}) {
     if (kind === "element") nodes.push(element(scope, place, depth));
     if (kind === "control") nodes.push(control(scope, place, depth));
     space(index === count - 1);
+    if (place.options.mistakes && ["flow", "phrasing"].includes(place.kind) && chance(0.1)) {
+      nodes.push({ kind: "mistake", source: wrong(wrongNodes) });
+    }
   }
   const source = binding + nodes.map((node) => node.source).join("");
   return { source, html: contentHtml(nodes, place.preserved) };

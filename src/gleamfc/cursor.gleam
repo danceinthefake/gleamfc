@@ -1,18 +1,37 @@
 //// A read position in a text. The parsers move a cursor forward one
 //// grapheme at a time and keep the line and column for error messages.
 
+import gleam/bool
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
 
 pub type Cursor {
-  Cursor(chars: List(String), line: Int, column: Int)
+  Cursor(chars: List(String), line: Int, column: Int, mode: Mode)
+}
+
+/// What a parser does after an error.
+pub type Mode {
+  /// It stops at the first error.
+  Strict
+  /// It goes on to find more errors. `errors` has the errors before the
+  /// cursor, the last one first. After an error that hides the end of its
+  /// element, the cursor is at the end of the input, and `resume` is the next
+  /// place where the parser can read again.
+  Tolerant(errors: List(Diagnostic), resume: Option(Cursor), stopped: Bool)
 }
 
 /// Makes a cursor at the start of `text`. `line` and `column` give the
 /// position of the first grapheme in the original file.
 pub fn new(text: String, line: Int, column: Int) -> Cursor {
-  Cursor(chars: string.to_graphemes(text), line:, column:)
+  Cursor(chars: string.to_graphemes(text), line:, column:, mode: Strict)
+}
+
+/// Makes a cursor at the start of `text` for a parser that finds all errors.
+pub fn tolerant(text: String) -> Cursor {
+  let mode = Tolerant(errors: [], resume: None, stopped: False)
+  Cursor(..new(text, 1, 1), mode:)
 }
 
 pub fn is_end(cursor: Cursor) -> Bool {
@@ -27,7 +46,8 @@ pub fn peek(cursor: Cursor) -> Result(String, Nil) {
 pub fn advance(cursor: Cursor) -> Cursor {
   case cursor.chars {
     [] -> cursor
-    ["\n", ..rest] -> Cursor(chars: rest, line: cursor.line + 1, column: 1)
+    ["\n", ..rest] ->
+      Cursor(..cursor, chars: rest, line: cursor.line + 1, column: 1)
     [_, ..rest] -> Cursor(..cursor, chars: rest, column: cursor.column + 1)
   }
 }
@@ -163,4 +183,67 @@ fn take_string(cursor: Cursor, taken: List(String)) -> #(List(String), Cursor) {
 
 pub fn error(cursor: Cursor, message: String) -> Diagnostic {
   Diagnostic(message:, line: cursor.line, column: cursor.column)
+}
+
+// MORE THAN ONE ERROR ---------------------------------------------------------
+
+pub fn is_tolerant(cursor: Cursor) -> Bool {
+  cursor.mode != Strict
+}
+
+/// The errors before the cursor, in the order of the parser.
+pub fn errors(cursor: Cursor) -> List(Diagnostic) {
+  case cursor.mode {
+    Strict -> []
+    Tolerant(errors:, ..) -> list.reverse(errors)
+  }
+}
+
+/// Reports an error that does not hide the text after it. A strict parser
+/// stops. A tolerant parser goes on with the cursor in the result.
+pub fn report(cursor: Cursor, error: Diagnostic) -> Result(Cursor, Diagnostic) {
+  case cursor.mode {
+    Strict -> Error(error)
+    // The end of the input is not the end of the file, so an error such as a
+    // missing closing tag is not real.
+    Tolerant(stopped: True, ..) -> Ok(cursor)
+    Tolerant(errors:, ..) as mode ->
+      Ok(Cursor(..cursor, mode: Tolerant(..mode, errors: [error, ..errors])))
+  }
+}
+
+/// The same as `report`, for an error that is often only a result of an
+/// earlier error. `start` is the start of the element or the block. After an
+/// error in it, there is no report.
+pub fn report_result(
+  cursor: Cursor,
+  start: #(Int, Int),
+  error: Diagnostic,
+) -> Result(Cursor, Diagnostic) {
+  use <- bool.guard(has_error_from(cursor, start), Ok(cursor))
+  report(cursor, error)
+}
+
+/// True if a tolerant parser found an error at `start` or after it.
+pub fn has_error_from(cursor: Cursor, start: #(Int, Int)) -> Bool {
+  list.any(errors(cursor), fn(error) {
+    error.line > start.0 || error.line == start.0 && error.column >= start.1
+  })
+}
+
+/// Moves a tolerant cursor to the end of the input. The parser can read again
+/// at `resume`.
+pub fn stop(cursor: Cursor, resume: Option(Cursor)) -> Cursor {
+  let mode =
+    Tolerant(errors: list.reverse(errors(cursor)), resume:, stopped: True)
+  Cursor(..cursor, chars: [], mode:)
+}
+
+/// The place where the parser can read again after `stop`.
+pub fn resume(cursor: Cursor) -> Result(Cursor, Nil) {
+  case cursor.mode {
+    Tolerant(errors:, resume: Some(place), ..) ->
+      Ok(Cursor(..place, mode: Tolerant(errors:, resume: None, stopped: False)))
+    _ -> Error(Nil)
+  }
 }

@@ -160,6 +160,14 @@ pub fn a_gleamfc_error_keeps_the_module_test() {
   let assert Ok(json_value.Object(_)) = hover(state, 0, 1)
 }
 
+pub fn all_gleamfc_errors_have_diagnostics_test() {
+  let #(_, actions) = open("<p className=\"a\">\n  <b>{}</b></p>")
+  let assert [ToEditor(message)] = actions
+  let assert Ok(json_value.Array([_, second])) =
+    json_value.get(message, ["params", "diagnostics"])
+  assert json_value.get_int(second, ["range", "start", "line"]) == Ok(1)
+}
+
 /// The answer of gleamfc, without a question to Gleam.
 fn hover(state, line: Int, character: Int) {
   let request =

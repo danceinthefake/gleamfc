@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { inBrowser } from "./browser.mjs";
 import { edit } from "./editor.mjs";
 import { boxSource } from "./expressions.mjs";
-import { markup } from "./markup.mjs";
+import { markup, mistakeMark } from "./markup.mjs";
 import { build, componentFile, run } from "./project.mjs";
 import { below, chance, pick, start, times } from "./random.mjs";
 import { styles } from "./styles.mjs";
@@ -22,6 +22,8 @@ const cases = (make) =>
     start(seed * 100003 + index);
     return make(index);
   });
+
+const isSame = (a, b) => a.message === b.message && a.line === b.line && a.column === b.column;
 
 const withStyles = (component) => ({ ...component, css: styles(component.html) });
 
@@ -137,9 +139,14 @@ const checks = {
       try {
         const result = compiler.compile(source, "x", "x");
         const lines = source.replaceAll("\r\n", "\n").split("\n");
-        const { line, column, message } = result.isOk() ? { line: 1, column: 1 } : result[0];
-        if (!(line >= 1 && column >= 1 && column <= lines[line - 1]?.length + 1)) {
-          keep(`the position ${line}:${column} is not in the file: ${message}`);
+        const errors = result.isOk() ? [] : compiler.errors(source, result[0]).toArray();
+        if (!result.isOk() && !errors.some((error) => isSame(error, result[0]))) {
+          keep("the first error is not in the list of all errors");
+        }
+        for (const { line, column, message } of errors) {
+          if (!(line >= 1 && column >= 1 && column <= lines[line - 1]?.length + 1)) {
+            keep(`the position ${line}:${column} is not in the file: ${message}`);
+          }
         }
       } catch (error) {
         keep(`the compiler crashes: ${error.message}`);
@@ -147,6 +154,44 @@ const checks = {
       if (performance.now() - before > 2000) keep("the compiler needs more than 2 seconds");
     }
     return { problems, summary: `${runs} files with errors` };
+  },
+
+  /** Files with known errors: the compiler must report these and no others. */
+  async errors() {
+    const root = new URL("..", import.meta.url).pathname;
+    const { code, all } = await run("gleam", ["build"], root);
+    if (code !== 0) throw new Error(all);
+    const compiler = await import(`${root}build/dev/javascript/gleamfc/gleamfc/compiler.mjs`);
+    const problems = [];
+    const characters = new Intl.Segmenter("en");
+    let expected = 0;
+    mkdirSync(new URL("build/errors/", import.meta.url), { recursive: true });
+    for (let index = 0; index < count * 5; index++) {
+      start(seed * 100003 + index);
+      const marked = componentFile(markup({ calls: true, mistakes: true }), index);
+      const pieces = marked.split(mistakeMark);
+      const source = pieces.join("");
+      const want = pieces.slice(0, -1).map((_, last) => {
+        const lines = pieces.slice(0, last + 1).join("").split("\n");
+        return `${lines.length}:${[...characters.segment(lines.at(-1))].length + 1}`;
+      });
+      expected += want.length;
+      const result = compiler.compile(source, "x", "x");
+      const errors = result.isOk() ? [] : compiler.errors(source, result[0]).toArray();
+      const got = errors.map(({ line, column }) => `${line}:${column}`);
+      const extra = errors.filter((_, place) => !want.includes(got[place]));
+      const missing = want.filter((place) => !got.includes(place));
+      if (extra.length + missing.length > 0) {
+        const name = `build/errors/${problems.length}.gleamfc`;
+        writeFileSync(new URL(name, import.meta.url), source);
+        const first = extra[0];
+        const message = first
+          ? `a false error at ${first.line}:${first.column}: ${first.message}`
+          : `no error at ${missing[0]}`;
+        problems.push({ index: null, message: `${message}. See ${name}` });
+      }
+    }
+    return { problems, summary: `${expected} errors in ${count * 5} files` };
   },
 
   /** The language server, during random edits of one example. */

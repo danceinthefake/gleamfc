@@ -82,7 +82,7 @@ type Document {
     /// The generated module that `gleam lsp` has. It is `None` if the text
     /// has an error that gleamfc reports.
     positions: Option(Positions),
-    error: Option(Diagnostic),
+    errors: List(Diagnostic),
     /// The names and the arguments of the views of the last text with no
     /// gleamfc error.
     views: List(#(String, String)),
@@ -378,7 +378,7 @@ fn change(
       Document(
         source: "",
         positions: None,
-        error: None,
+        errors: [],
         views: [],
         warnings: [],
         version: 0,
@@ -386,12 +386,12 @@ fn change(
       ),
     )
   let #(document, actions) = case compile(state, source, file) {
-    Error(error) -> #(
+    Error(first) -> #(
       Document(
         ..previous,
         source:,
         positions: None,
-        error: Some(error),
+        errors: compiler.errors(source:, first:),
         warnings: [],
       ),
       [],
@@ -404,7 +404,7 @@ fn change(
           ..previous,
           source:,
           positions: Some(positions),
-          error: None,
+          errors: [],
           views: list.map(output.views, fn(view) { #(view.name, view.args) }),
           warnings: output.warnings,
           version:,
@@ -420,15 +420,15 @@ fn change(
   // `gleam lsp` sends its diagnostics again only if they change. Thus, after
   // a change of the gleamfc diagnostics, show the previous ones.
   let show =
-    document.error != None
-    || previous.error != None
+    document.errors != []
+    || previous.errors != []
     || document.warnings != previous.warnings
   let actions = case show {
     True -> list.append(actions, [ToEditor(report(file, document))])
     False -> actions
   }
   // During an error, a caller can compile with arguments that are not complete.
-  let is_correct_again = previous.error != None && document.error == None
+  let is_correct_again = previous.errors != [] && document.errors == []
   case is_correct_again || document.views != previous.views {
     True -> change_callers(state, file, actions)
     False -> #(state, actions)
@@ -613,7 +613,7 @@ fn about_class(
       })
       |> Array
       |> answer(id, _)
-    _ if document.error != None ->
+    _ if document.errors != [] ->
       search.refuse(message, "Correct the error in this file first.")
     _ -> {
       let new_name =
@@ -1042,7 +1042,7 @@ fn start_search(
 ) -> #(State, List(Action)) {
   let document = dict.get(state.documents, file)
   let has_error = case document {
-    Ok(document) -> document.error != None
+    Ok(document) -> document.errors != []
     Error(Nil) -> False
   }
   let place = {
@@ -1555,15 +1555,16 @@ fn diagnostics(file: String, items: List(JsonValue)) -> JsonValue {
 
 /// The diagnostics of an open component file.
 fn report(file: String, document: Document) -> JsonValue {
-  let items = case document.error, document.positions {
-    Some(error), _ -> [gleamfc_diagnostic(document.source, error, 1)]
-    None, Some(positions) ->
+  let items = case document.errors, document.positions {
+    [_, ..] as errors, _ ->
+      list.map(errors, gleamfc_diagnostic(document.source, _, 1))
+    [], Some(positions) ->
       list.map(document.gleam_diagnostics, gleam_diagnostic(positions, _))
       |> list.unique
       |> list.append(
         list.map(document.warnings, gleamfc_diagnostic(document.source, _, 2)),
       )
-    None, None -> []
+    [], None -> []
   }
   diagnostics(file, items)
 }

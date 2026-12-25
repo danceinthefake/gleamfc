@@ -129,6 +129,9 @@ type Context {
     text_only: String,
     /// The names of the `{#view}` blocks of the file.
     views: List(String),
+    /// The open elements and blocks with their start, the inner one first. Only
+    /// a tolerant parser uses them.
+    open: List(#(Closer, #(Int, Int))),
   )
 }
 
@@ -140,6 +143,7 @@ const root =
     continues: False,
     text_only: "",
     views: [],
+    open: [],
   )
 
 /// Parses template text that has no top-level blocks. `line` and `column`
@@ -315,7 +319,9 @@ fn nodes_loop(
     && !cursor.starts_with(cur, "{//")
     || top
     && is_block_start(cur)
-  use <- bool.guard(at_closer, Ok(#(list.reverse(found), cur)))
+  use <- bool.lazy_guard(at_closer, fn() {
+    after_closer(cur, context, top, found)
+  })
   let parsed = case cursor.peek(cur) {
     Ok("<") ->
       case cursor.starts_with(cur, "<!--") {
@@ -330,8 +336,181 @@ fn nodes_loop(
       }
     _ -> static_text(cur, context)
   }
-  use #(nodes, rest) <- result.try(parsed)
+  use #(nodes, rest) <- result.try(case parsed {
+    Error(error) if cur.mode != cursor.Strict ->
+      Ok(#([], give_up(cur, context, top, error)))
+    _ -> parsed
+  })
   nodes_loop(rest, context, top, list.append(list.reverse(nodes), found))
+}
+
+/// Ends the list of nodes. A tolerant parser first moves over each closer that
+/// closes no open element or block.
+fn after_closer(
+  cur: Cursor,
+  context: Context,
+  top: Bool,
+  found: List(Node),
+) -> Result(#(List(Node), Cursor), Diagnostic) {
+  let done = Ok(#(list.reverse(found), cur))
+  let is_block = top && is_block_start(cur)
+  use <- bool.guard(is_block || !cursor.is_tolerant(cur), done)
+  case closer(cur), context.open {
+    Ok(#(EndOfInput, _)), _ if top ->
+      case cursor.resume(cur) {
+        Ok(place) -> nodes_loop(place, context, top, found)
+        Error(Nil) -> done
+      }
+    Ok(#(EndOfInput, _)), _ -> done
+    Error(error), _ ->
+      nodes_loop(give_up(cur, context, top, error), context, top, found)
+    Ok(#(stop, rest)), open -> {
+      let closes = list.any(open, fn(open) { can_close(stop, open.0) })
+      use <- bool.guard(closes, done)
+      let rest = after_tag_name(stop, rest)
+      let start = open_start(context)
+      use rest <- result.try(case open, check_end(cur) {
+        [#(CloseTag(tag), _), ..], _ ->
+          cursor.report_result(rest, start, tag_error(cur, tag, start.0))
+        _, Error(error) -> cursor.report_result(rest, start, error)
+        _, Ok(Nil) -> Ok(rest)
+      })
+      nodes_loop(rest, context, top, found)
+    }
+  }
+}
+
+fn after_tag_name(stop: Closer, rest: Cursor) -> Cursor {
+  let end = cursor.skip_space(rest)
+  case stop, cursor.peek(end) {
+    CloseTag(_), Ok(">") -> cursor.advance(end)
+    _, _ -> rest
+  }
+}
+
+/// True if a closer or a branch tag can belong to an open element or block.
+fn can_close(stop: Closer, open: Closer) -> Bool {
+  case stop, open {
+    Else, End("if") | Else, End("each") -> True
+    ElseIf(_), End("if") -> True
+    Is(_), End("case") -> True
+    _, _ -> stop == open
+  }
+}
+
+/// Reports an error that hides the end of its node, for example a quote with
+/// no end. The parser can read again at the next node that starts a line,
+/// because this is usually a top-level node.
+fn give_up(
+  cur: Cursor,
+  context: Context,
+  top: Bool,
+  error: Diagnostic,
+) -> Cursor {
+  // A {#view} in an element is often after a wrong closing tag.
+  let is_result = case list.last(context.open) {
+    Ok(#(_, start)) ->
+      cursor.starts_with(cur, "{#view") && cursor.has_error_from(cur, start)
+    Error(Nil) -> False
+  }
+  let reported = case is_result {
+    True -> cur
+    False -> cursor.report(cur, error) |> result.unwrap(cur)
+  }
+  let is_at_start = error.line == cur.line && error.column == cur.column
+  // The text in one of these is not markup.
+  let hides_all =
+    is_at_start
+    && list.any(["<!--", "<script", "<style"], cursor.starts_with(cur, _))
+  use <- bool.lazy_guard(hides_all, fn() { cursor.stop(reported, None) })
+  let from = case top || !cursor.starts_with(cur, "{#view") {
+    True -> cursor.advance(cur)
+    False -> cur
+  }
+  cursor.stop(reported, next_line_start(from, error))
+}
+
+/// Finds the next line that starts with a node and that is not before the
+/// error.
+fn next_line_start(cur: Cursor, error: Diagnostic) -> Option(Cursor) {
+  let is_before =
+    cur.line < error.line || cur.line == error.line && cur.column < error.column
+  let blocks = ["{#view", "{#if", "{#each", "{#case", "{#key"]
+  case cur.chars {
+    [] -> None
+    _ if is_before -> next_line_start(cursor.advance(cur), error)
+    ["<", "!", "-", "-", ..] ->
+      case cursor.take_until(cur, "-->") {
+        Ok(#(_, rest)) -> next_line_start(rest, error)
+        Error(Nil) -> None
+      }
+    ["<", char, ..] if cur.column == 1 && char != "/" && char != "!" -> Some(cur)
+    ["{", "#", ..] if cur.column == 1 ->
+      case first_prefix(cur, blocks) {
+        "" -> next_line_start(cursor.advance(cur), error)
+        _ -> Some(cur)
+      }
+    _ -> next_line_start(cursor.advance(cur), error)
+  }
+}
+
+/// Reports the error of a check. A tolerant parser goes on.
+fn checked(
+  cur: Cursor,
+  check: Result(Nil, Diagnostic),
+) -> Result(Cursor, Diagnostic) {
+  case check {
+    Ok(Nil) -> Ok(cur)
+    Error(error) -> cursor.report(cur, error)
+  }
+}
+
+/// Reports a node that a browser moves. The element around it gets only one
+/// such error, because its other nodes usually have the same cause, for example a `<p>`
+/// with no end.
+fn report_nesting(
+  cur: Cursor,
+  context: Context,
+  error: Diagnostic,
+) -> Result(Cursor, Diagnostic) {
+  let start =
+    list.find(context.open, fn(open) {
+      case open.0 {
+        CloseTag(name) ->
+          string.contains(error.message, " in <" <> name <> ">,")
+        _ -> False
+      }
+    })
+    |> result.map(fn(open) { open.1 })
+    |> result.unwrap(open_start(context))
+  let is_known =
+    list.any(cursor.errors(cur), fn(other) {
+      string.contains(other.message, "because a browser")
+      && is_after(other, start)
+    })
+  use <- bool.guard(is_known, Ok(cur))
+  cursor.report(cur, error)
+}
+
+fn is_after(error: Diagnostic, place: #(Int, Int)) -> Bool {
+  error.line > place.0 || error.line == place.0 && error.column >= place.1
+}
+
+/// The start of the element or the block around the nodes.
+fn open_start(context: Context) -> #(Int, Int) {
+  case context.open {
+    [#(_, start), ..] -> start
+    [] -> #(1, 1)
+  }
+}
+
+fn position(cur: Cursor) -> #(Int, Int) {
+  #(cur.line, cur.column)
+}
+
+/// The context in a control block with the name `name`.
+fn inside_block(context: Context, start: Cursor, name: String) -> Context {
+  Context(..context, open: [#(End(name), position(start)), ..context.open])
 }
 
 /// Parses the children of a control block branch.
@@ -394,11 +573,11 @@ fn static_text(
     True -> #([], raw, [])
     False -> clean_space(raw)
   }
-  use Nil <- result.try(case string.trim(content) {
-    "" -> Ok(Nil)
-    _ -> check_text(cursor.skip_space(cur), context)
+  use rest <- result.try(case string.trim(content) {
+    "" -> Ok(rest)
+    _ -> check_text(cursor.skip_space(cur), context, rest)
   })
-  use content <- result.map(decode_entities(cur, content))
+  use #(content, rest) <- result.map(decode_entities(cur, content, rest))
   let content = case content {
     "" -> []
     _ -> [Text(content)]
@@ -406,25 +585,44 @@ fn static_text(
   #(list.flatten([before, content, after]), rest)
 }
 
-/// Makes sure that a browser keeps text at this place.
-fn check_text(cur: Cursor, context: Context) -> Result(Nil, Diagnostic) {
-  nesting.check_text(context.parents) |> result.map_error(cursor.error(cur, _))
+/// Makes sure that a browser keeps text at this place. The result is `rest`.
+fn check_text(
+  cur: Cursor,
+  context: Context,
+  rest: Cursor,
+) -> Result(Cursor, Diagnostic) {
+  case nesting.check_text(context.parents) {
+    Ok(Nil) -> Ok(rest)
+    Error(message) -> report_nesting(rest, context, cursor.error(cur, message))
+  }
 }
 
 /// Decodes the character references in a text that starts at the cursor. The
-/// position of the error is the position of the unknown reference.
-fn decode_entities(cur: Cursor, content: String) -> Result(String, Diagnostic) {
-  use unknown <- result.map_error(entities.decode(content))
-  let at = case cursor.take_until(cur, unknown) {
-    Ok(#(_, at)) -> at
-    Error(Nil) -> cur
+/// position of the error is the position of the unknown reference. `rest` is
+/// the cursor after the text.
+fn decode_entities(
+  cur: Cursor,
+  content: String,
+  rest: Cursor,
+) -> Result(#(String, Cursor), Diagnostic) {
+  case entities.decode(content) {
+    Ok(content) -> Ok(#(content, rest))
+    Error(unknown) -> {
+      let at = case cursor.take_until(cur, unknown) {
+        Ok(#(_, at)) -> at
+        Error(Nil) -> cur
+      }
+      let error =
+        cursor.error(
+          at,
+          "Unknown character reference "
+            <> unknown
+            <> ". Write the character itself. To write &, use &amp;.",
+        )
+      use rest <- result.map(cursor.report(rest, error))
+      #(content, rest)
+    }
   }
-  cursor.error(
-    at,
-    "Unknown character reference "
-      <> unknown
-      <> ". Write the character itself. To write &, use &amp;.",
-  )
 }
 
 /// Changes each white space run of a text to one space. A run with a line
@@ -478,15 +676,21 @@ fn element(
     ))
   })
   let #(tag, after_tag) = cursor.take_while(cursor.advance(start), is_tag_char)
-  use Nil <- result.try(check_tag(start, tag))
-  use Nil <- result.try(check_dot(start, tag, context))
-  use Nil <- result.try(check_text_only(start, context))
-  let is_call = string.contains(tag, ".")
-  use Nil <- result.try(case is_call {
+  let is_name = check_tag(start, tag)
+  use after_tag <- result.try(checked(after_tag, is_name))
+  use <- bool.guard(tag == "", Ok(#(Text("<"), after_tag)))
+  // A name such as `Button` is usually a component call.
+  let is_call = string.contains(tag, ".") || is_name != Ok(Nil)
+  use after_tag <- result.try(checked(after_tag, check_dot(start, tag, context)))
+  use after_tag <- result.try(check_text_only(start, context, after_tag))
+  let nesting = case is_call {
     True -> Ok(Nil)
-    False ->
-      nesting.check(tag, context.parents)
-      |> result.map_error(cursor.error(start, _))
+    False -> nesting.check(tag, context.parents)
+  }
+  use after_tag <- result.try(case nesting {
+    Ok(Nil) -> Ok(after_tag)
+    Error(message) ->
+      report_nesting(after_tag, context, cursor.error(start, message))
   })
   // The arguments of a component call can have each Gleam name.
   let is_html = !is_call || string.ends_with(tag, ".element")
@@ -498,10 +702,13 @@ fn element(
     { tag == "script" || tag == "style" } && !self_closing,
     fn() { raw_text(start, tag, attributes, rest) },
   )
-  use Nil <- result.try(case is_call {
-    True -> check_call(start, tag, attributes)
-    False -> check_value(start, tag, attributes)
-  })
+  use rest <- result.try(
+    checked(rest, case is_call, is_name {
+      True, Ok(Nil) -> check_call(start, tag, attributes)
+      True, _ -> Ok(Nil)
+      False, _ -> check_value(start, tag, attributes)
+    }),
+  )
   let no_children =
     self_closing || { !is_call && list.contains(void_elements, tag) }
   let is_pre = tag == "pre" || tag == "textarea"
@@ -514,7 +721,7 @@ fn element(
     True -> Ok(#([], rest))
     False -> {
       // The elements around the children of a component call are unknown.
-      let parents = case is_call {
+      let parents = case is_call || nesting != Ok(Nil) {
         True -> []
         False -> nesting.inside(tag, context.parents)
       }
@@ -532,13 +739,20 @@ fn element(
           continues: False,
           text_only:,
           views: context.views,
+          open: [#(CloseTag(tag), position(start)), ..context.open],
         )
       children(start, tag, rest, context)
     }
   })
   case is_call {
     True -> {
-      use children <- result.map(call_children(start, tag, attributes, children))
+      use #(children, rest) <- result.map(call_children(
+        start,
+        tag,
+        attributes,
+        children,
+        rest,
+      ))
       #(Call(tag, attributes, children), rest)
     }
     False -> {
@@ -546,14 +760,16 @@ fn element(
         list.filter(["value", "default_value"], fn(name) {
           value_of(attributes, name) != Error(Nil)
         })
-      case tag, values, children {
-        "textarea", [_, _], _ | "textarea", [_], [_, ..] ->
-          Error(cursor.error(
-            start,
-            "This <textarea> has two values. Use only one of value, default_value, and the text in the element.",
-          ))
-        _, _, _ -> Ok(#(Element(tag, attributes, children), rest))
+      let node = Element(tag, attributes, children)
+      let has_two_values = case tag, values, children {
+        "textarea", [_, _], _ | "textarea", [_], [_, ..] -> True
+        _, _, _ -> False
       }
+      use <- bool.guard(!has_two_values, Ok(#(node, rest)))
+      let message =
+        "This <textarea> has two values. Use only one of value, default_value, and the text in the element."
+      cursor.report_result(rest, position(start), cursor.error(start, message))
+      |> result.map(fn(rest) { #(node, rest) })
     }
   }
 }
@@ -611,17 +827,26 @@ fn check_value(
 }
 
 /// A browser shows markup in a `<textarea>` or a `<title>` as text. This also
-/// applies to the comments that Lustre writes for a control block.
-fn check_text_only(cur: Cursor, context: Context) -> Result(Nil, Diagnostic) {
+/// applies to the comments that Lustre writes for a control block. The result
+/// is `rest`.
+fn check_text_only(
+  cur: Cursor,
+  context: Context,
+  rest: Cursor,
+) -> Result(Cursor, Diagnostic) {
   case context.text_only {
-    "" -> Ok(Nil)
+    "" -> Ok(rest)
     tag ->
-      Error(cursor.error(
-        cur,
-        "<"
-          <> tag
-          <> "> can have only text and {expressions}. For a condition, use a case expression.",
-      ))
+      cursor.report_result(
+        rest,
+        open_start(context),
+        cursor.error(
+          cur,
+          "<"
+            <> tag
+            <> "> can have only text and {expressions}. For a condition, use a case expression.",
+        ),
+      )
   }
 }
 
@@ -632,7 +857,8 @@ fn call_children(
   tag: String,
   attributes: List(Attribute),
   children: List(Node),
-) -> Result(List(Node), Diagnostic) {
+  rest: Cursor,
+) -> Result(#(List(Node), Cursor), Diagnostic) {
   let #(slots, others) =
     list.partition(children, fn(node) {
       case node {
@@ -657,8 +883,8 @@ fn call_children(
     )
   let duplicate =
     list.find(names, fn(name) { list.count(names, fn(n) { n == name }) > 1 })
-  case slots, string.ends_with(tag, ".element"), duplicate {
-    [], _, _ -> Ok(children)
+  let check = case slots, string.ends_with(tag, ".element"), duplicate {
+    [], _, _ -> Ok(Nil)
     _, True, _ ->
       Error(cursor.error(
         start,
@@ -669,11 +895,13 @@ fn call_children(
         start,
         "This component call has two values for the argument " <> name <> ".",
       ))
-    _, _, _ ->
-      case list.all(others, is_blank) {
-        True -> Ok(slots)
-        False -> Ok(trim_space_nodes(children))
-      }
+    _, _, _ -> Ok(Nil)
+  }
+  use rest <- result.map(checked(rest, check))
+  case slots, list.all(others, is_blank) {
+    [], _ -> #(children, rest)
+    _, True -> #(slots, rest)
+    _, False -> #(trim_space_nodes(children), rest)
   }
 }
 
@@ -706,19 +934,29 @@ fn children(
   let closes = cursor.starts_with(rest, "</") && name == tag
   case closes && cursor.peek(after) == Ok(">") {
     True -> Ok(#(children, cursor.advance(after)))
-    False ->
-      Error(cursor.error(
-        rest,
-        "Expected </"
-          <> tag
-          <> ">"
-          <> " to close the <"
-          <> tag
-          <> "> on line "
-          <> int.to_string(start.line)
-          <> ".",
-      ))
+    False -> {
+      let error = tag_error(rest, tag, start.line)
+      let rest = case closes {
+        True -> after
+        False -> rest
+      }
+      use rest <- result.map(cursor.report_result(rest, position(start), error))
+      #(children, rest)
+    }
   }
+}
+
+fn tag_error(at: Cursor, tag: String, line: Int) -> Diagnostic {
+  cursor.error(
+    at,
+    "Expected </"
+      <> tag
+      <> "> to close the <"
+      <> tag
+      <> "> on line "
+      <> int.to_string(line)
+      <> ".",
+  )
 }
 
 fn is_tag_char(char: String) -> Bool {
@@ -843,19 +1081,25 @@ fn check_call(
 
 // ATTRIBUTES ------------------------------------------------------------------
 
+/// The tag that has the attributes. `start` is the place after its name.
+type Tag {
+  Tag(is_html: Bool, start: #(Int, Int))
+}
+
 /// Reads the attributes and the end of a tag. The `Bool` is True for `/>`.
 fn attributes(
   cur: Cursor,
   is_html: Bool,
 ) -> Result(#(List(Attribute), Bool, Cursor), Diagnostic) {
-  use #(found, cur) <- result.try(attribute_list(cur, is_html, []))
+  let tag = Tag(is_html:, start: position(cur))
+  use #(found, cur) <- result.try(attribute_list(cur, tag, []))
   case cursor.peek(cur) {
-    Error(Nil) -> Error(cursor.error(cur, "This tag has no closing >."))
+    Error(Nil) -> Error(cause(cur, tag, "This tag has no closing >."))
     Ok(">") -> Ok(#(found, False, cursor.advance(cur)))
     Ok("/") ->
       case cursor.starts_with(cur, "/>") {
         True -> Ok(#(found, True, cursor.skip(cur, "/>")))
-        False -> Error(cursor.error(cur, "Expected /> here."))
+        False -> Error(cause(cur, tag, "Expected /> here."))
       }
     Ok(_) ->
       Error(cursor.error(
@@ -869,7 +1113,7 @@ fn attributes(
 /// branch of an `{#if}`.
 fn attribute_list(
   cur: Cursor,
-  is_html: Bool,
+  tag: Tag,
   found: List(Attribute),
 ) -> Result(#(List(Attribute), Cursor), Diagnostic) {
   let cur = cursor.skip_space(cur)
@@ -882,14 +1126,18 @@ fn attribute_list(
     Ok("{") if ends_branch -> Ok(#(list.reverse(found), cur))
     Ok("{") -> {
       use #(attribute, rest) <- result.try(case tag_word(cur, "{#") {
-        "if" -> attribute_if(cur, is_html)
+        "if" -> attribute_if(cur, tag)
         _ -> spread(cur)
       })
-      attribute_list(rest, is_html, [attribute, ..found])
+      attribute_list(rest, tag, [attribute, ..found])
     }
     Ok(_) -> {
-      use #(attribute, rest) <- result.try(attribute(cur, is_html))
-      attribute_list(rest, is_html, [attribute, ..found])
+      use #(attribute, rest) <- result.try(attribute(cur, tag))
+      attribute_list(
+        rest,
+        tag,
+        option.values([attribute]) |> list.append(found),
+      )
     }
   }
 }
@@ -923,27 +1171,27 @@ fn spread(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
 
 fn attribute_if(
   start: Cursor,
-  is_html: Bool,
+  tag: Tag,
 ) -> Result(#(Attribute, Cursor), Diagnostic) {
   use #(condition, rest) <- result.try(tagged_expression(start, "{#if"))
-  use #(found, rest) <- result.try(attribute_list(rest, is_html, []))
-  attribute_branches(start, rest, is_html, [#(condition, found)])
+  use #(found, rest) <- result.try(attribute_list(rest, tag, []))
+  attribute_branches(start, rest, tag, [#(condition, found)])
 }
 
 fn attribute_branches(
   start: Cursor,
   cur: Cursor,
-  is_html: Bool,
+  tag: Tag,
   branches: List(#(String, List(Attribute))),
 ) -> Result(#(Attribute, Cursor), Diagnostic) {
   use #(stop, rest) <- result.try(closer(cur))
   case stop {
     ElseIf(condition) -> {
-      use #(found, rest) <- result.try(attribute_list(rest, is_html, []))
-      attribute_branches(start, rest, is_html, [#(condition, found), ..branches])
+      use #(found, rest) <- result.try(attribute_list(rest, tag, []))
+      attribute_branches(start, rest, tag, [#(condition, found), ..branches])
     }
     Else -> {
-      use #(otherwise, rest) <- result.try(attribute_list(rest, is_html, []))
+      use #(otherwise, rest) <- result.try(attribute_list(rest, tag, []))
       use rest <- result.map(expect_end(start, rest, "if"))
       #(AttributeIf(list.reverse(branches), otherwise), rest)
     }
@@ -953,14 +1201,26 @@ fn attribute_branches(
   }
 }
 
+/// Without its first quote, a value can end with a character that is wrong in a
+/// tag. The value is then the real error.
+fn cause(cur: Cursor, tag: Tag, message: String) -> Diagnostic {
+  let value =
+    list.find(cursor.errors(cur), fn(error) {
+      error.message == no_quotes && is_after(error, tag.start)
+    })
+  result.unwrap(value, cursor.error(cur, message))
+}
+
+/// Reads one attribute. After an error that does not hide the next attribute,
+/// a tolerant parser goes on, and the result has no attribute.
 fn attribute(
   cur: Cursor,
-  is_html: Bool,
-) -> Result(#(Attribute, Cursor), Diagnostic) {
+  tag: Tag,
+) -> Result(#(Option(Attribute), Cursor), Diagnostic) {
   let #(name, rest) = cursor.take_while(cur, is_attribute_char)
   use <- bool.guard(
     name == "",
-    Error(cursor.error(cur, "Expected an attribute name here.")),
+    Error(cause(cur, tag, "Expected an attribute name here.")),
   )
   let is_quoted =
     cursor.starts_with(rest, "=\"") || cursor.starts_with(rest, "='")
@@ -971,12 +1231,30 @@ fn attribute(
     }
     _ -> Ok(#(None, rest))
   })
-  use Nil <- result.try(case is_html {
+  let foreign = case tag.is_html {
     True ->
       foreign_syntax(name, parts) |> result.map_error(cursor.error(cur, _))
     False -> Ok(Nil)
-  })
-  use attribute <- result.map(case name, parts {
+  }
+  case
+    result.try(foreign, fn(_) { typed_attribute(cur, name, parts, is_quoted) })
+  {
+    Ok(attribute) -> Ok(#(Some(attribute), rest))
+    Error(error) -> {
+      use rest <- result.map(cursor.report(rest, error))
+      #(None, rest)
+    }
+  }
+}
+
+/// Finds the type of an attribute from its name.
+fn typed_attribute(
+  cur: Cursor,
+  name: String,
+  parts: Option(List(Part)),
+  is_quoted: Bool,
+) -> Result(Attribute, Diagnostic) {
+  case name, parts {
     "on:" <> event, Some([Code(handler)]) if event != "" ->
       event_attribute(cur, event, Some(handler))
     "on:" <> event, None if event != "" -> event_attribute(cur, event, None)
@@ -1001,8 +1279,7 @@ fn attribute(
       Ok(Value(name, [Literal(""), ..parts]))
     _, Some(parts) -> Ok(Value(name, parts))
     _, None -> Ok(Flag(name))
-  })
-  #(attribute, rest)
+  }
 }
 
 fn no_handler(cur: Cursor) -> Diagnostic {
@@ -1226,6 +1503,8 @@ fn is_attribute_char(char: String) -> Bool {
   && !list.contains(["=", ">", "/", "{", "}", "\"", "'", "<"], char)
 }
 
+const no_quotes = "Put the attribute value in quotes or braces."
+
 const block_in_value =
   "A control block is not permitted in a value. Put {#if} around the full attribute, or use a case expression or class:name={condition}."
 
@@ -1237,8 +1516,19 @@ fn attribute_value(cur: Cursor) -> Result(#(List(Part), Cursor), Diagnostic) {
     }
     Ok("\"" as quote) | Ok("'" as quote) ->
       quoted_parts(cursor.advance(cur), cur, quote, cursor.advance(cur), [], [])
-    _ ->
-      Error(cursor.error(cur, "Put the attribute value in quotes or braces."))
+    _ -> {
+      let error = cursor.error(cur, no_quotes)
+      let #(word, rest) = cursor.take_while(cur, is_attribute_char)
+      let is_complete = case cursor.peek(rest) {
+        Ok(">") -> True
+        Ok("/") -> cursor.starts_with(rest, "/>")
+        Ok(char) -> cursor.is_space(char)
+        Error(Nil) -> False
+      }
+      use <- bool.guard(word == "" || !is_complete, Error(error))
+      use rest <- result.map(cursor.report(rest, error))
+      #([Literal(word)], rest)
+    }
   }
 }
 
@@ -1254,22 +1544,22 @@ fn quoted_parts(
 ) -> Result(#(List(Part), Cursor), Diagnostic) {
   let flush = fn() {
     case literal {
-      [] -> Ok(parts)
+      [] -> Ok(#(parts, cur))
       _ -> {
         let content = string.concat(list.reverse(literal))
-        use content <- result.map(decode_entities(from, content))
-        [Literal(content), ..parts]
+        use #(content, cur) <- result.map(decode_entities(from, content, cur))
+        #([Literal(content), ..parts], cur)
       }
     }
   }
   case cursor.peek(cur) {
     Error(Nil) -> Error(cursor.error(start, "This value has no closing quote."))
     Ok(char) if char == quote -> {
-      use parts <- result.map(flush())
+      use #(parts, cur) <- result.map(flush())
       #(list.reverse(parts), cursor.advance(cur))
     }
     Ok("{") -> {
-      use parts <- result.try(flush())
+      use #(parts, cur) <- result.try(flush())
       use #(code, rest) <- result.try(attribute_expression(cur, block_in_value))
       quoted_parts(rest, start, quote, rest, [], [Code(code), ..parts])
     }
@@ -1299,8 +1589,11 @@ fn tagged_expression(
 ) -> Result(#(String, Cursor), Diagnostic) {
   case cursor.take_expression(cursor.skip(cur, prefix)) {
     Error(Nil) -> Error(cursor.error(cur, "This { has no matching }."))
-    Ok(#("", _)) ->
-      Error(cursor.error(cur, "Expected a Gleam expression in the braces."))
+    Ok(#("", rest)) -> {
+      let message = "Expected a Gleam expression in the braces."
+      use rest <- result.map(cursor.report(rest, cursor.error(cur, message)))
+      #("", rest)
+    }
     Ok(found) -> Ok(found)
   }
 }
@@ -1314,9 +1607,9 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     && !cursor.starts_with(cur, "{#(")
   let word = tag_word(cur, "{#")
   let at_word = tag_word(cur, "{@")
-  use Nil <- result.try(case is_tag {
-    True -> check_text_only(cur, context)
-    False -> Ok(Nil)
+  use cur <- result.try(case is_tag {
+    True -> check_text_only(cur, context, cur)
+    False -> Ok(cur)
   })
   case is_tag, cursor.starts_with(cur, "{#"), word {
     True, True, "if" -> if_block(cur, context)
@@ -1325,32 +1618,50 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     True, True, "key" -> key_block(cur, context)
     True, True, "slot" -> slot_block(cur, context)
     True, True, _ ->
-      Error(cursor.error(
+      wrong_tag(
         cur,
         correct_tag(word)
           |> result.unwrap(
             "Unknown block. Use {#if}, {#each}, {#case}, {#key}, {#slot}, or {#view}.",
           ),
-      ))
+      )
     True, False, _ if at_word == "render" -> {
       use #(code, rest) <- result.map(tagged_expression(cur, "{@render"))
       #(Render(code), rest)
     }
     True, False, _ ->
-      Error(cursor.error(
+      wrong_tag(
         cur,
         correct_tag(at_word)
           |> result.unwrap(
             "Unknown tag. Use {@render element} or {@let name = value}.",
           ),
-      ))
+      )
     False, _, _ -> {
-      use Nil <- result.try(check_text(cur, context))
+      use cur <- result.try(check_text(cur, context, cur))
       use #(code, rest) <- result.try(expression(cur))
-      case plain_tag(code) {
-        Ok(message) -> Error(cursor.error(cur, message))
-        Error(Nil) -> Ok(#(Expression(code), rest))
-      }
+      use rest <- result.map(
+        checked(rest, case plain_tag(code) {
+          Ok(message) -> Error(cursor.error(cur, message))
+          Error(Nil) -> Ok(Nil)
+        }),
+      )
+      #(Expression(code), rest)
+    }
+  }
+}
+
+/// Reports a wrong tag. A tolerant parser goes on after its `}`.
+fn wrong_tag(
+  cur: Cursor,
+  message: String,
+) -> Result(#(Node, Cursor), Diagnostic) {
+  let error = cursor.error(cur, message)
+  case cursor.take_expression(cursor.advance(cur)) {
+    Error(Nil) -> Error(error)
+    Ok(#(code, rest)) -> {
+      use rest <- result.map(cursor.report(rest, error))
+      #(Expression(code), rest)
     }
   }
 }
@@ -1410,33 +1721,41 @@ fn let_tag(
   context: Context,
   found: List(Node),
 ) -> Result(#(Node, Cursor), Diagnostic) {
-  let error = fn(message) { Error(cursor.error(cur, message)) }
   use #(code, rest) <- result.try(tagged_expression(cur, "{@let"))
   let is_binding = case text.split_top_level(code, "=") {
     [pattern, value, ..] ->
       string.trim(pattern) != "" && string.trim(value) != ""
     _ -> False
   }
-  case is_binding, context.in_call, context.continues || has_content(found) {
-    False, _, _ -> error("Expected {@let name = value}.")
+  let is_late = context.continues || has_content(found)
+  let start = open_start(context)
+  let error = cursor.error(cur, _)
+  use rest <- result.map(case is_binding, context.in_call, is_late {
+    False, _, _ -> cursor.report(rest, error("Expected {@let name = value}."))
     _, True, _ ->
-      error(
-        "A {@let} is not permitted directly in a component call. Put it in a {#slot} or in the element around the call.",
+      cursor.report(
+        rest,
+        error(
+          "A {@let} is not permitted directly in a component call. Put it in a {#slot} or in the element around the call.",
+        ),
       )
     _, _, True ->
-      error(
-        "Put {@let} before all other content of its element or block. The name is valid only there.",
+      cursor.report_result(
+        rest,
+        start,
+        error(
+          "Put {@let} before all other content of its element or block. The name is valid only there.",
+        ),
       )
-    True, False, False -> {
-      // The white space after the tag is not text of the view.
-      let rest = case context.preserve, cursor.peek(rest) {
-        False, _ -> cursor.skip_space(rest)
-        True, Ok("\n") -> cursor.advance(rest)
-        True, _ -> rest
-      }
-      Ok(#(Let(code), rest))
-    }
+    True, False, False -> Ok(rest)
+  })
+  // The white space after the tag is not text of the view.
+  let rest = case context.preserve, cursor.peek(rest) {
+    False, _ -> cursor.skip_space(rest)
+    True, Ok("\n") -> cursor.advance(rest)
+    True, _ -> rest
   }
+  #(Let(code), rest)
 }
 
 /// Returns the first prefix in `prefixes` that the text at the cursor starts
@@ -1506,6 +1825,7 @@ fn if_block(
   start: Cursor,
   context: Context,
 ) -> Result(#(Node, Cursor), Diagnostic) {
+  let context = inside_block(context, start, "if")
   use #(condition, rest) <- result.try(tagged_expression(start, "{#if"))
   use #(children, rest) <- result.try(branch(rest, context))
   if_branches(start, rest, context, [#(condition, children)])
@@ -1529,8 +1849,11 @@ fn if_branches(
       #(If(list.reverse(branches), otherwise), rest)
     }
     End("if") -> Ok(#(If(list.reverse(branches), []), rest))
-    _ ->
-      Error(block_error(start, cur, "{:else}, {:else if ...}, or {/if}", "if"))
+    _ -> {
+      let expected = "{:else}, {:else if ...}, or {/if}"
+      use rest <- result.map(not_closed(start, cur, expected, "if"))
+      #(If(list.reverse(branches), []), rest)
+    }
   }
 }
 
@@ -1538,19 +1861,24 @@ fn each_block(
   start: Cursor,
   context: Context,
 ) -> Result(#(Node, Cursor), Diagnostic) {
+  let context = inside_block(context, start, "each")
   use #(header, rest) <- result.try(tagged_expression(start, "{#each"))
-  use #(items, binding) <- result.try(
+  use #(items, binding, rest) <- result.try(
     case text.split_top_level(header, " as ") {
       [items, first, ..more] ->
-        Ok(#(items, string.join([first, ..more], " as ")))
-      _ ->
-        Error(cursor.error(
-          start,
-          "Expected {#each items as item} or {#each items as item, index}.",
-        ))
+        Ok(#(items, string.join([first, ..more], " as "), rest))
+      _ -> {
+        let error =
+          cursor.error(
+            start,
+            "Expected {#each items as item} or {#each items as item, index}.",
+          )
+        use rest <- result.map(cursor.report(rest, error))
+        #(header, "_", rest)
+      }
     },
   )
-  use #(binding, key) <- result.try(each_key(start, binding))
+  use #(binding, key, rest) <- result.try(each_key(start, binding, rest))
   let #(pattern, index) = case
     list.reverse(text.split_top_level(binding, ","))
   {
@@ -1573,7 +1901,15 @@ fn each_block(
       #(otherwise, rest)
     }
     End("each") -> Ok(#([], after))
-    _ -> Error(block_error(start, rest, "{:else} or {/each}", "each"))
+    _ -> {
+      use rest <- result.map(not_closed(
+        start,
+        rest,
+        "{:else} or {/each}",
+        "each",
+      ))
+      #([], rest)
+    }
   })
   let items = string.trim(items)
   let pattern = string.trim(pattern)
@@ -1586,22 +1922,27 @@ fn each_block(
 fn each_key(
   start: Cursor,
   binding: String,
-) -> Result(#(String, Option(String)), Diagnostic) {
+  rest: Cursor,
+) -> Result(#(String, Option(String), Cursor), Diagnostic) {
   case list.reverse(text.split_top_level(binding, " (")) {
     [last, _, ..] as parts ->
       case string.ends_with(string.trim_end(last), ")") {
-        False -> Ok(#(binding, None))
+        False -> Ok(#(binding, None, rest))
         True -> {
           let key = string.drop_end(string.trim_end(last), 1) |> string.trim
           let pattern =
             parts |> list.drop(1) |> list.reverse |> string.join(" (")
           case key {
-            "" -> Error(cursor.error(start, "The key of {#each} is empty."))
-            _ -> Ok(#(pattern, Some(key)))
+            "" -> {
+              let error = cursor.error(start, "The key of {#each} is empty.")
+              use rest <- result.map(cursor.report(rest, error))
+              #(pattern, None, rest)
+            }
+            _ -> Ok(#(pattern, Some(key), rest))
           }
         }
       }
-    _ -> Ok(#(binding, None))
+    _ -> Ok(#(binding, None, rest))
   }
 }
 
@@ -1609,12 +1950,18 @@ fn case_block(
   start: Cursor,
   context: Context,
 ) -> Result(#(Node, Cursor), Diagnostic) {
+  let context = inside_block(context, start, "case")
   use #(subject, rest) <- result.try(tagged_expression(start, "{#case"))
   let rest = cursor.skip_space(rest)
   use #(stop, _) <- result.try(closer(rest))
   case stop {
     Is(_) -> case_clauses(start, rest, context, subject, [])
-    _ -> Error(cursor.error(rest, "Expected a {:is pattern} clause here."))
+    _ -> {
+      let error = cursor.error(rest, "Expected a {:is pattern} clause here.")
+      use rest <- result.try(cursor.report(rest, error))
+      use #(_, rest) <- result.try(branch(rest, context))
+      case_clauses(start, rest, context, subject, [])
+    }
   }
 }
 
@@ -1635,7 +1982,11 @@ fn case_clauses(
       ])
     }
     End("case") -> Ok(#(Case(subject, list.reverse(clauses)), rest))
-    _ -> Error(block_error(start, cur, "{:is pattern} or {/case}", "case"))
+    _ -> {
+      let expected = "{:is pattern} or {/case}"
+      use rest <- result.map(not_closed(start, cur, expected, "case"))
+      #(Case(subject, list.reverse(clauses)), rest)
+    }
   }
 }
 
@@ -1643,6 +1994,7 @@ fn key_block(
   start: Cursor,
   context: Context,
 ) -> Result(#(Node, Cursor), Diagnostic) {
+  let context = inside_block(context, start, "key")
   use #(value, rest) <- result.try(tagged_expression(start, "{#key"))
   use #(body, rest) <- result.try(branch(rest, context))
   use rest <- result.map(expect_end(start, rest, "key"))
@@ -1654,12 +2006,20 @@ fn slot_block(
   start: Cursor,
   context: Context,
 ) -> Result(#(Node, Cursor), Diagnostic) {
-  use <- bool.lazy_guard(!context.in_call, fn() {
-    Error(cursor.error(
-      start,
-      "A {#slot} must be directly in a component call, for example in <panel.view>.",
-    ))
+  let around = open_start(context)
+  use start <- result.try(case context.in_call {
+    True -> Ok(start)
+    False ->
+      cursor.report_result(
+        start,
+        around,
+        cursor.error(
+          start,
+          "A {#slot} must be directly in a component call, for example in <panel.view>.",
+        ),
+      )
   })
+  let context = inside_block(context, start, "slot")
   let header = cursor.take_expression(cursor.skip(start, "{#slot"))
   use #(header, rest) <- result.try(case header {
     // The check of the name reports a slot with no name.
@@ -1675,7 +2035,7 @@ fn slot_block(
     )
     [] -> #("", [])
   }
-  let checked = case
+  let valid = case
     name,
     text.is_label(name) && list.all(parameters, text.is_label)
   {
@@ -1687,7 +2047,10 @@ fn slot_block(
       Error("Expected {#slot name} or {#slot name as parameter, parameter}.")
     _, True -> Ok(Nil)
   }
-  use Nil <- result.try(result.map_error(checked, cursor.error(start, _)))
+  use rest <- result.try(checked(
+    rest,
+    result.map_error(valid, cursor.error(start, _)),
+  ))
   use #(body, rest) <- result.try(branch(rest, Context(..context, parents: [])))
   use rest <- result.map(expect_end(start, rest, "slot"))
   #(Slot(name:, parameters:, body:), rest)
@@ -1699,30 +2062,35 @@ fn view_block(
   context: Context,
   top: Bool,
 ) -> Result(#(Node, Cursor), Diagnostic) {
-  let error = fn(message) { Error(cursor.error(start, message)) }
+  let error = cursor.error(start, _)
   use <- bool.lazy_guard(!top, fn() {
-    error(
+    Error(error(
       "Put {#view} at the top level of the file, not in an element or a block.",
-    )
+    ))
   })
   let header = cursor.take_expression(cursor.skip(start, "{#view"))
   use #(header, rest) <- result.try(case header {
     Ok(#("", _) as empty) -> Ok(empty)
     _ -> tagged_expression(start, "{#view")
   })
-  use #(name, args) <- result.try(
-    view_header(header)
-    |> result.replace_error(cursor.error(
-      start,
-      "Expected {#view name(argument: Type)}. With no arguments, write {#view name()}.",
-    )),
+  let #(name, args) = view_header(header) |> result.unwrap(#("", ""))
+  use rest <- result.try(
+    checked(rest, case name {
+      "" ->
+        Error(error(
+          "Expected {#view name(argument: Type)}. With no arguments, write {#view name()}.",
+        ))
+      "view" | "element" ->
+        Error(error(
+          "A {#view} must not have the name " <> name <> ". gleamfc uses it.",
+        ))
+      _ -> Ok(Nil)
+    }),
   )
-  use <- bool.lazy_guard(name == "view" || name == "element", fn() {
-    error("A {#view} must not have the name " <> name <> ". gleamfc uses it.")
-  })
+  let inner = Context(..root, views: context.views)
   use #(body, rest) <- result.try(branch(
     rest,
-    Context(..root, views: context.views),
+    inside_block(inner, start, "view"),
   ))
   use rest <- result.map(expect_end(start, rest, "view"))
   let start = #(start.line, start.column)
@@ -1752,8 +2120,19 @@ fn expect_end(
   use #(stop, rest) <- result.try(closer(cur))
   case stop {
     End(text) if text == name -> Ok(rest)
-    _ -> Error(block_error(start, cur, "{/" <> name <> "}", name))
+    _ -> not_closed(start, cur, "{/" <> name <> "}", name)
   }
+}
+
+/// Reports a block with no end. A tolerant parser ends the block at `at`.
+fn not_closed(
+  start: Cursor,
+  at: Cursor,
+  expected: String,
+  name: String,
+) -> Result(Cursor, Diagnostic) {
+  let error = block_error(start, at, expected, name)
+  cursor.report_result(at, position(start), error)
 }
 
 fn block_error(
