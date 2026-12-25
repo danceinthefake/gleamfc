@@ -703,9 +703,9 @@ fn element(
     fn() { raw_text(start, tag, attributes, rest) },
   )
   use rest <- result.try(
-    checked(rest, case is_call, is_name {
-      True, Ok(Nil) -> check_call(start, tag, attributes)
-      True, _ -> Ok(Nil)
+    checked(rest, case is_call, cursor.has_error_from(rest, position(start)) {
+      True, False -> check_call(start, tag, attributes)
+      True, True -> Ok(Nil)
       False, _ -> check_value(start, tag, attributes)
     }),
   )
@@ -1201,12 +1201,13 @@ fn attribute_branches(
   }
 }
 
-/// Without its first quote, a value can end with a character that is wrong in a
-/// tag. The value is then the real error.
+/// Without one of its quotes, a value can end with a character that is wrong in
+/// a tag. The value is then the real error.
 fn cause(cur: Cursor, tag: Tag, message: String) -> Diagnostic {
   let value =
     list.find(cursor.errors(cur), fn(error) {
-      error.message == no_quotes && is_after(error, tag.start)
+      list.contains([no_quotes, no_end_quote], error.message)
+      && is_after(error, tag.start)
     })
   result.unwrap(value, cursor.error(cur, message))
 }
@@ -1505,6 +1506,8 @@ fn is_attribute_char(char: String) -> Bool {
 
 const no_quotes = "Put the attribute value in quotes or braces."
 
+const no_end_quote = "This value has no closing quote."
+
 const block_in_value =
   "A control block is not permitted in a value. Put {#if} around the full attribute, or use a case expression or class:name={condition}."
 
@@ -1522,6 +1525,7 @@ fn attribute_value(cur: Cursor) -> Result(#(List(Part), Cursor), Diagnostic) {
       let is_complete = case cursor.peek(rest) {
         Ok(">") -> True
         Ok("/") -> cursor.starts_with(rest, "/>")
+        Ok("{") -> first_prefix(rest, ["{/if", "{:else"]) != ""
         Ok(char) -> cursor.is_space(char)
         Error(Nil) -> False
       }
@@ -1553,12 +1557,22 @@ fn quoted_parts(
     }
   }
   case cursor.peek(cur) {
-    Error(Nil) -> Error(cursor.error(start, "This value has no closing quote."))
+    Error(Nil) -> open_value(start)
     Ok(char) if char == quote -> {
+      let end = cursor.advance(cur)
+      use <- bool.lazy_guard(is_next_quote(literal, parts, end), fn() {
+        open_value(start)
+      })
       use #(parts, cur) <- result.map(flush())
       #(list.reverse(parts), cursor.advance(cur))
     }
     Ok("{") -> {
+      let found = attribute_expression(cur, block_in_value)
+      use <- bool.lazy_guard(
+        result.is_error(found)
+          && { has_tag_end(literal, parts) || is_before_value(cur, quote) },
+        fn() { open_value(start) },
+      )
       use #(parts, cur) <- result.try(flush())
       use #(code, rest) <- result.try(attribute_expression(cur, block_in_value))
       quoted_parts(rest, start, quote, rest, [], [Code(code), ..parts])
@@ -1575,6 +1589,64 @@ fn quoted_parts(
   }
 }
 
+/// Reports a value with no closing quote. A tolerant parser goes on after the
+/// first word of the value, because the rest can have other attributes or the
+/// end of the tag.
+fn open_value(start: Cursor) -> Result(#(List(Part), Cursor), Diagnostic) {
+  let error = cursor.error(start, no_end_quote)
+  let #(word, rest) = first_word(cursor.advance(start), [])
+  use rest <- result.map(cursor.report(rest, error))
+  #([Literal(word)], rest)
+}
+
+fn first_word(cur: Cursor, taken: List(String)) -> #(String, Cursor) {
+  let is_end = case cur.chars {
+    [] | [">", ..] | ["/", ">", ..] -> True
+    [char, ..] -> cursor.is_space(char)
+  }
+  case is_end, cursor.peek(cur) {
+    False, Ok(char) -> first_word(cursor.advance(cur), [char, ..taken])
+    _, _ -> #(string.concat(list.reverse(taken)), cur)
+  }
+}
+
+/// True if the closing quote of a value is the first quote of a later value, as
+/// the second quote in `title="a class="b"`. `end` is the cursor after it.
+fn is_next_quote(
+  literal: List(String),
+  parts: List(Part),
+  end: Cursor,
+) -> Bool {
+  let is_joined = case end.chars {
+    ["/", ">", ..] -> False
+    ["{", ..] | ["\"", ..] | ["/", ..] -> True
+    [char, ..] -> is_attribute_char(char)
+    [] -> False
+  }
+  let has_more =
+    list.any(literal, cursor.is_space) || has_tag_end(literal, parts)
+  list.first(literal) == Ok("=") && is_joined && has_more
+}
+
+/// True if the next quote is the first quote of a value.
+fn is_before_value(cur: Cursor, quote: String) -> Bool {
+  let #(text, _) = cursor.take_while(cur, fn(char) { char != quote })
+  string.ends_with(text, "=")
+}
+
+/// True if a value has the end of a tag. A `>` with a space on each side is
+/// usually text.
+fn has_tag_end(literal: List(String), parts: List(Part)) -> Bool {
+  let has = fn(text) { string.replace(text, " > ", "") |> string.contains(">") }
+  has(string.concat(list.reverse(literal)))
+  || list.any(parts, fn(part) {
+    case part {
+      Literal(text) -> has(text)
+      Code(_) -> False
+    }
+  })
+}
+
 // BRACES ----------------------------------------------------------------------
 
 /// Reads `{code}` at the cursor. The code must not be empty.
@@ -1587,14 +1659,48 @@ fn tagged_expression(
   cur: Cursor,
   prefix: String,
 ) -> Result(#(String, Cursor), Diagnostic) {
-  case cursor.take_expression(cursor.skip(cur, prefix)) {
-    Error(Nil) -> Error(cursor.error(cur, "This { has no matching }."))
-    Ok(#("", rest)) -> {
+  let start = cursor.skip(cur, prefix)
+  let found = cursor.take_expression(start)
+  case cursor.open_string(start, result.is_error(found)), found {
+    Ok(quote), _ -> open_string(start, quote)
+    _, Error(Nil) -> Error(cursor.error(cur, "This { has no matching }."))
+    _, Ok(#("", rest)) -> {
       let message = "Expected a Gleam expression in the braces."
       use rest <- result.map(cursor.report(rest, cursor.error(cur, message)))
       #("", rest)
     }
-    Ok(found) -> Ok(found)
+    _, Ok(found) -> Ok(found)
+  }
+}
+
+/// Reports a string with no closing quote in the expression at `start`. A
+/// tolerant parser goes on after the first `}` that can end the expression.
+fn open_string(
+  start: Cursor,
+  quote: Cursor,
+) -> Result(#(String, Cursor), Diagnostic) {
+  let error = cursor.error(quote, "This string has no closing quote.")
+  let first = cursor.advance(quote)
+  use end <- result.try(end_in_line(first) |> result.replace_error(error))
+  use rest <- result.map(cursor.report(cursor.advance(end), error))
+  // With an empty string at the quote, the text after it is code again.
+  let code =
+    cursor.text_between(start, quote)
+    <> "\"\""
+    <> cursor.text_between(first, end)
+  #(string.trim(code), rest)
+}
+
+fn end_in_line(cur: Cursor) -> Result(Cursor, Nil) {
+  case cur.chars {
+    [] | ["\n", ..] -> Error(Nil)
+    ["}"] -> Ok(cur)
+    ["}", after, ..] ->
+      case cursor.is_space(after) || string.contains("<>/{'\"", after) {
+        True -> Ok(cur)
+        False -> end_in_line(cursor.advance(cur))
+      }
+    _ -> end_in_line(cursor.advance(cur))
   }
 }
 

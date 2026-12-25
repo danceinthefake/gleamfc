@@ -1,6 +1,7 @@
 //// Tests of `compiler.errors`, which finds all errors of a component file.
 
 import gleam/list
+import gleam/result
 import gleam/string
 import gleamfc/compiler
 
@@ -126,6 +127,16 @@ pub fn errors_after_a_wrong_block_test() {
     == ["1:29 Expected an attribut", "2:4 Expected a Gleam exp"]
 }
 
+/// The end of a branch also ends a value with no quotes.
+pub fn value_without_quotes_in_a_branch_test() {
+  assert errors("<p {#if a}lang=b{:else}lang=c{/if}>{}</p>")
+    == [
+      "1:16 Put the attribute va",
+      "1:29 Put the attribute va",
+      "1:36 Expected a Gleam exp",
+    ]
+}
+
 /// Without its first quote, a value makes the rest of its tag unclear.
 pub fn missing_first_quote_is_one_error_test() {
   assert errors("<p class=a title=\"b\">x</p>\n<p class=a\" id=\"b\">x</p>")
@@ -137,4 +148,62 @@ pub fn an_open_textarea_is_one_error_test() {
       "<form>\n  <textarea value={a}>\n  <b>x</b>\n  <i>y</i>\n</form>",
     )
     == ["3:3 <textarea> can have "]
+}
+
+const no_string_end = " This string has no c"
+
+const no_value_end = " This value has no cl"
+
+/// The message is at the first quote of the string, not at the `{`, and the
+/// parser goes on after the `}`.
+pub fn string_without_closing_quote_test() {
+  assert errors("<div>\n  <p>{\"a}</p>\n  <p class=\"b\">{}</p>\n</div>")
+    == ["2:7" <> no_string_end, "3:16 Expected a Gleam exp"]
+  assert errors("<p>{\"a} and {\"b\"}</p>") == ["1:5" <> no_string_end]
+  assert errors("<b on:click={Add(\"a)}>x</b>\n<b class=\"b\">{}</b>")
+    == ["1:18" <> no_string_end, "2:14 Expected a Gleam exp"]
+  assert errors("{#if a == \"x}\n  <b class=\"b\">b</b>\n{/if}")
+    == ["1:11" <> no_string_end]
+  assert errors("<p>{\"a") == ["1:5" <> no_string_end]
+}
+
+/// The quotes after the missing one have the wrong role, so the first string
+/// is the one with the mistake.
+pub fn first_of_two_strings_without_closing_quote_test() {
+  assert errors("{#each [\"a, \"b\"] as c}<b>{c}</b>{/each}\n<i id=\"d\"></i>")
+    == ["1:9" <> no_string_end]
+  assert errors(
+      "<p>{case a { True -> \"x False -> \"y\" }}</p>\n<i id=\"d\"></i>",
+    )
+    == ["1:22" <> no_string_end]
+}
+
+pub fn value_without_closing_quote_test() {
+  assert errors("<p title=\"a>x</p>\n<p class=\"b\">{}</p>")
+    == ["1:10" <> no_value_end, "2:14 Expected a Gleam exp"]
+  assert errors("<p title=\"a class=\"b\">{}</p>")
+    == ["1:10" <> no_value_end, "1:23 Expected a Gleam exp"]
+  assert errors("<a.view label=\"two words />\n<p class=\"b\">{}</p>")
+    == ["1:15" <> no_value_end, "2:14 Expected a Gleam exp"]
+  assert errors("<div class=\"a>\n  {#if b}<i id=\"c\">{}</i>{/if}\n</div>")
+    == ["1:12" <> no_value_end, "2:20 Expected a Gleam exp"]
+  assert errors("<link rel=\"a href=\"/b.css\" />") == ["1:11" <> no_value_end]
+}
+
+/// Each of these texts looks like a missing quote but is correct.
+pub fn correct_quotes_have_no_error_test() {
+  let is_correct = fn(source) {
+    result.is_ok(compiler.compile(source, "x", "x"))
+  }
+  assert is_correct("<p>{\"a}\n  </p> <p class=\" <> \"b\"}</p>")
+  assert is_correct("<p title=\"a > b\" lang=\"x= y\" class=\"{\"a}\"}\">x</p>")
+  assert is_correct("<p>{[\"}\", \"{\"] |> string.join(\"}\")}</p>")
+  assert is_correct("<a href=\"/b?c=\" id=\"d e=\">x</a>")
+  assert is_correct("<a href=\"b c=\"/>")
+}
+
+/// A block in a value is still a different mistake.
+pub fn block_in_a_value_test() {
+  assert errors("<p class=\"a {#if b}c{/if}\">x</p>")
+    == ["1:13 A control block is n"]
 }

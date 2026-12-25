@@ -4,6 +4,7 @@
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
 
@@ -168,6 +169,84 @@ fn expression_loop(
     ["{", ..] -> expression_loop(next, depth + 1, has_comment, ["{", ..taken])
     [char, ..] -> expression_loop(next, depth, has_comment, [char, ..taken])
   }
+}
+
+/// Finds a string with no closing quote in the expression at the cursor. Such
+/// a string ends at a later quote, which starts another string or a value. The
+/// result is the cursor on the first quote of the string. `is_open` is True if
+/// `take_expression` finds no end.
+pub fn open_string(cursor: Cursor, is_open: Bool) -> Result(Cursor, Nil) {
+  open_string_loop(cursor, 0, is_open, Error(Nil))
+}
+
+/// `first` is the first string that has a wrong character directly after it.
+/// Only a string that hides a `}` shows that a quote is missing.
+fn open_string_loop(
+  cursor: Cursor,
+  depth: Int,
+  is_open: Bool,
+  first: Result(Cursor, Nil),
+) -> Result(Cursor, Nil) {
+  let next = advance(cursor)
+  case cursor.chars {
+    [] -> Error(Nil)
+    ["\"", ..] -> {
+      let #(taken, rest) = take_string(next, [])
+      let is_joined = case rest.chars {
+        [] -> list.first(taken) != Ok("\"")
+        [after, ..] -> !ends_string(after)
+      }
+      let first = case first, is_joined {
+        Error(Nil), True -> Ok(cursor)
+        _, _ -> first
+      }
+      let hides_end = rest.chars == [] || list.contains(taken, "}")
+      case is_joined && hides_end, is_open && has_brace_in_line(taken) {
+        True, _ -> first
+        False, True -> Ok(result.unwrap(first, cursor))
+        False, False -> open_string_loop(rest, depth, is_open, first)
+      }
+    }
+    ["/", "/", ..] -> {
+      let #(_, rest) = take_while(cursor, fn(char) { char != "\n" })
+      open_string_loop(rest, depth, is_open, first)
+    }
+    ["}", ..] if depth == 0 -> Error(Nil)
+    ["}", ..] -> open_string_loop(next, depth - 1, is_open, first)
+    ["{", ..] -> open_string_loop(next, depth + 1, is_open, first)
+    _ -> open_string_loop(next, depth, is_open, first)
+  }
+}
+
+/// The text from one cursor to a later one.
+pub fn text_between(from: Cursor, to: Cursor) -> String {
+  text_between_loop(from, #(to.line, to.column), [])
+}
+
+fn text_between_loop(
+  cursor: Cursor,
+  end: #(Int, Int),
+  taken: List(String),
+) -> String {
+  let place = #(cursor.line, cursor.column)
+  case cursor.chars {
+    [char, ..] if place != end ->
+      text_between_loop(advance(cursor), end, [char, ..taken])
+    _ -> string.concat(list.reverse(taken))
+  }
+}
+
+/// True if the character can come directly after a string in Gleam.
+fn ends_string(char: String) -> Bool {
+  is_space(char) || string.contains(")]},<|=!:.-+/", char)
+}
+
+/// True if a string with more than one line has a `}` in its first line.
+/// `taken` has the characters of the string in reverse order.
+fn has_brace_in_line(taken: List(String)) -> Bool {
+  let #(line, rest) =
+    list.reverse(taken) |> list.split_while(fn(char) { char != "\n" })
+  rest != [] && list.contains(line, "}")
 }
 
 /// Takes the rest of a Gleam string literal, with its closing quote.

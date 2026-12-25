@@ -62,6 +62,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8gg. A check of the examples in the documents | `node check/snippets.mjs` compiles them and compares the generated code that the text shows. The first run found five wrong examples and one wrong error position. See [Proof](how-it-works.md#how-proof). | Done |
 | 8hh. All errors at once | `compile`, `watch`, and `dev` show the errors of Gleam also if a component file has a syntax error. They leave out the messages that can be wrong. See [Errors in more than one file](spec.md#spec-cli-errors). | Done |
 | 8ii. All errors of one file | gleamfc shows all errors of a component file, not only the first one. One mistake gives one message. See [Errors in one file](spec.md#spec-cli-errors-one-file). | Done |
+| 8jj. Missing quotes | If a string or a value has no closing quote, the message is at its first quote, not at a later line. See [Errors in one file](spec.md#spec-cli-errors-one-file). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

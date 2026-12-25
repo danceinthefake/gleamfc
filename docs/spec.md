@@ -679,8 +679,9 @@ gleamfc shows all errors that it finds in a component file, in the order of the 
 One mistake must give one message. Thus, gleamfc does not report an error that is probably only a result of an earlier one. After you correct the first errors, new ones can come.
 
 1. Most errors do not hide the text after them, for example a wrong attribute or an unknown block. gleamfc goes on directly after them.
-2. Some errors hide the end of their element, for example a quote or a brace that is not closed. gleamfc then goes on at the next line that starts with a tag, `{#if}`, `{#each}`, `{#case}`, `{#key}`, or `{#view}` and has no space before it.
-3. After a comment, a `<script>`, or a `<style>` that is not closed, gleamfc does not read the rest of the file.
+2. If a value or a string has no closing quote, the message is at its first quote. gleamfc finds this quote from the text after the next quote. In rare cases, that text is also correct Gleam code, and the message is then at a later place.
+3. Some errors hide the end of their element, for example a brace that is not closed. gleamfc then goes on at the next line that starts with a tag, `{#if}`, `{#each}`, `{#case}`, `{#key}`, or `{#view}` and has no space before it.
+4. After a comment, a `<script>`, or a `<style>` that is not closed, gleamfc does not read the rest of the file.
 
 <a id="spec-cli-init"></a>
 ### A new project
