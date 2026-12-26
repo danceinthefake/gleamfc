@@ -1171,6 +1171,31 @@ pub fn a_default_value_is_a_function_of_lustre_test() {
     == Ok(#(2, 18))
 }
 
+pub fn hints_work_for_the_messages_in_the_editor_test() {
+  // A message in the editor has no `error: `, and a type can have a module.
+  let types = fn(expected, found) {
+    "Type mismatch\n\nExpected type:\n\n    "
+    <> expected
+    <> "\n\nFound type:\n\n    "
+    <> found
+    <> "\n"
+  }
+  let assert Ok(hint) =
+    sourcemap.hint(types(
+      "List(attribute.Attribute(Msg))",
+      "List(List(attribute.Attribute(a)))",
+    ))
+  assert string.contains(hint, "{..attributes}")
+  assert sourcemap.hint(types("Attribute(a)", "List(b.Attribute(a))"))
+    == Ok(hint)
+  assert sourcemap.hint(types("List(a.Attribute(a))", "a.Attribute(a)"))
+    == Error(Nil)
+  let unknown = "Unknown module\n\nNo module has been found with the name "
+  let assert Ok(hint) = sourcemap.hint(unknown <> "`model`.")
+  assert string.contains(hint, "args=\"model: Model\"")
+  assert sourcemap.hint(unknown <> "`other`.") == Error(Nil)
+}
+
 pub fn a_list_without_dots_has_a_hint_test() {
   let assert Ok(hint) =
     sourcemap.hint(

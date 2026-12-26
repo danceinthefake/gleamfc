@@ -1321,9 +1321,16 @@ pub fn hint(message: String) -> Result(String, Nil) {
   let is_function_message =
     string.contains(message, "Element(fn(")
     || string.contains(message, "Attribute(fn(")
-  let is_attribute_list =
-    string.contains(message, "Expected type:\n\n    Attribute(")
-    && string.contains(message, "Found type:\n\n    List(Attribute(")
+  // `{list}` in a tag is one attribute, so Gleam finds a list too many.
+  let is_attribute_list = case
+    short_type(message, "Expected type:"),
+    short_type(message, "Found type:")
+  {
+    Ok("Attribute(" <> _), Ok("List(Attribute(" <> _)
+    | Ok("List(Attribute(" <> _), Ok("List(List(Attribute(" <> _)
+    -> True
+    _, _ -> False
+  }
   let is_element_as_text =
     ["Found type:", "But this argument has this type:"]
     |> list.any(fn(start) {
@@ -1335,7 +1342,11 @@ pub fn hint(message: String) -> Result(String, Nil) {
       }
     })
   let has_no_model =
-    string.contains(message, "error: Unknown ")
+    // Only the messages of the compiler start with `error: `.
+    {
+      string.contains(message, "error: Unknown ")
+      || string.starts_with(message, "Unknown ")
+    }
     && string.contains(message, "name `model`")
   case private_type, is_function_message {
     _, _ if is_element_as_text ->
@@ -1361,6 +1372,19 @@ its arguments. If it gets the value of the event, write _ there, for
 example on:submit={Sent(_)}.",
       )
   }
+}
+
+/// The type after a title in a message, without the names of modules. For
+/// `List(attribute.Attribute(a))`, it is `List(Attribute(a))`.
+fn short_type(message: String, title: String) -> Result(String, Nil) {
+  use #(_, rest) <- result.try(string.split_once(message, title <> "\n\n"))
+  use line <- result.map(string.split(rest, "\n") |> list.first)
+  string.trim(line)
+  |> string.split("(")
+  |> list.map(fn(part) {
+    string.split(part, ".") |> list.last |> result.unwrap(part)
+  })
+  |> string.join("(")
 }
 
 /// True for `Element(a)` and `gleamfc_element.Element(a)`, but not for a list.

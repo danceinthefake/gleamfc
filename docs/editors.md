@@ -228,7 +228,7 @@ The server refuses a rename in these cases, and it changes no file:
 
 Start the rename in a component file. If you start it in a `.gleam` file, the Gleam language server changes the generated module and not the component file.
 
-`gleam lsp` 1.19 omits some places in a guard and before a type alias, and gleamfc adds them. One place remains: a field of a field in a guard, for example `status` in `if model.job.status == Done`. The compiler then reports it. In a guard, start the rename at a variable or at a field, not at a constructor such as `Done`.
+`gleam lsp` 1.19 and 1.20 omit some places in a guard and before a type alias, and gleamfc adds them. One place remains: a field of a field in a guard, for example `status` in `if model.job.status == Done`. The compiler then reports it. In a guard, start the rename at a variable or at a field, not at a constructor such as `Done`.
 
 <a id="editors-rename-class"></a>
 ### Rename a class
@@ -268,7 +268,7 @@ For a name, gleamfc looks for public types and constructors in your project and 
 - The script or an expression has a syntax error.
 - The action gives a new name to an argument of a view. Use [Rename a name](#editors-rename) for that, because it also changes the calls.
 
-`gleam lsp` 1.19 has some actions that give wrong code, for example "Pattern match on value" at a function capture. The same occurs in an ordinary `.gleam` file. If an action gives an error, undo it.
+`gleam lsp` 1.19 and 1.20 have some actions that give wrong code, for example "Pattern match on value" at a function capture. The same occurs in an ordinary `.gleam` file. If an action gives an error, undo it.
 
 <a id="editors-new-view"></a>
 ### Move markup to a new view

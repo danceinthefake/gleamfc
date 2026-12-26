@@ -347,8 +347,17 @@ pub fn verbatim_range(
   use <- bool.lazy_guard(range.start == range.end, fn() {
     use at <- result.try(source(positions, range.start))
     let #(_, rest) = split_at(source_text, at)
+    let #(_, generated_rest) = split_at(generated_code, range.start)
+    // White space has no place of its own. In an expression, both texts have
+    // the same white space after the place.
+    let is_before_space = case string.first(rest) {
+      Ok(" " as space) | Ok("\n" as space) ->
+        string.starts_with(generated_rest, space)
+      _ -> False
+    }
     let is_in_code =
       has_source(positions, range.start)
+      || is_before_space
       || is_in_script(positions, range.start)
       || string.starts_with(rest, "}")
       || string.starts_with(rest, " as ")

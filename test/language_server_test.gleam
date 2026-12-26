@@ -820,6 +820,19 @@ fn after_action(
   before <> new_text <> after
 }
 
+pub fn an_action_can_add_text_before_a_space_test() {
+  let next = fn(_) { #("size(xs)|| -", " |> next") }
+  assert after_action("{@let a = size(xs) - 1}<p>{a}</p>", "= |size|", next)
+    == Ok("{@let a = size(xs) |> next - 1}<p>{a}</p>")
+  assert after_action("<p title={size(xs) <> b}>a</p>", "{|size|", fn(_) {
+      #("size(xs)|| <>", " |> next")
+    })
+    == Ok("<p title={size(xs) |> next <> b}>a</p>")
+  // This space is only in generated code.
+  let place = fn(_) { #("pub fn|| view", " |> next") }
+  assert after_action("<p>{size(xs)}</p>", "{|size|", place) == Error(Nil)
+}
+
 pub fn a_new_import_goes_to_the_script_test() {
   let import_int = fn(_) { #("||import lustre", "import gleam/int\n") }
   let markup = "<p>{int.to_string(1)}</p>"

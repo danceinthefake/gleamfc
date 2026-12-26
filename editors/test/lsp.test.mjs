@@ -275,6 +275,101 @@ async function runNeovim(name) {
   return result;
 }
 
+// gleamfc reads some messages of Gleam to add a hint or an action. If a new
+// version of Gleam changes such a message, the hint disappears without an
+// error. Each row has a mistake and the hint or the action for it.
+const replace = (from, to) => {
+  assert.ok(source.includes(from), from);
+  return source.replace(from, to);
+};
+const script = (code) => replace("</script>", `${code}\n</script>`);
+const importing = (text, line) => text.replace("import gleam/int\n", `import gleam/int\n${line}\n`);
+const hints = {
+  "a condition that is always true": [
+    edit("{#if #(model.count, 1) is #(a, b)}{int.to_string(a + b)}{/if}"),
+    /so the condition is always\s+true/,
+  ],
+  "a list of attributes": [
+    edit('<b {[attribute.class("a")]}>a</b>'),
+    /write \{\.\.attributes\}/,
+  ],
+  "an element as text": [
+    importing(edit("{html_element.none()}"), "import lustre/element as html_element"),
+    /write \{@render \.\.\.\}/,
+  ],
+  "a handler with no arguments": [
+    edit("<button on:click={DraftChanged}>a</button>"),
+    /An event handler in this markup is a function/,
+  ],
+  "a view with no model": [
+    `${source}\n{#view probe()}<p>{int.to_string(model.count)}</p>{/view}\n`,
+    /A view gets only its own arguments/,
+  ],
+  "a private type": [
+    script('fn hidden(_: Hidden) -> String {\n  ""\n}\n\ntype Hidden {\n  Hidden\n}')
+      + "\n{#view probe(a: Hidden)}<p>{hidden(a)}</p>{/view}\n",
+    /so this type must be too:\s+pub type Hidden/,
+  ],
+};
+const names = "{type Option, None, Some}";
+const imports = {
+  "a type": [
+    replace(names, "{None, Some}"),
+    "note: Opt|ion",
+    "Import type `Option` from `gleam/option`",
+  ],
+  "a constructor": [
+    replace(names, "{type Option, None}"),
+    "note: So|me(",
+    "Import `Some` from `gleam/option`",
+  ],
+  "a constructor with the name of its type": [
+    importing(
+      script('pub fn probe() -> Uri {\n  Uri(None, None, None, None, "", None, None)\n}'),
+      "import gleam/uri.{type Uri}",
+    ),
+    "  U|ri(None",
+    "Import `Uri` from `gleam/uri`",
+  ],
+};
+
+test("gleamfc knows the messages of this version of Gleam", async (t) => {
+  const client = new Client(root);
+  try {
+    await client.start();
+    client.open(file, source);
+    const correct = async () => {
+      client.change(file, source);
+      await client.waitFor(file, (items) => items.length === 0);
+    };
+    for (const [name, [text, hint]] of Object.entries(hints)) {
+      await t.test(name, async () => {
+        client.change(file, text);
+        const items = await client.waitFor(file, (items) => items.length > 0);
+        assert.match(items.map((item) => item.message).join("\n"), hint);
+      });
+      await correct();
+    }
+    for (const [name, [text, marked, title]] of Object.entries(imports)) {
+      await t.test(name, async () => {
+        client.change(file, text);
+        await client.waitFor(file, (items) => items.length > 0);
+        assert.ok(await client.action(file, text, marked, title), title);
+      });
+      await correct();
+    }
+    await t.test("a syntax error", async () => {
+      const text = script("fn probe( {");
+      client.change(file, text);
+      await client.waitFor(file, (items) => items.length > 0);
+      const answer = await client.answerAt("rename", file, text, "mod|el.count", { newName: "a" });
+      assert.match(answer.error?.message ?? "", /syntax error/);
+    });
+  } finally {
+    await client.stop();
+  }
+});
+
 test("Neovim completes the markup", { skip: !has_neovim }, async () => {
   assert.deepEqual(await runNeovim("nvim_completion.lua"), {
     tag: "<panel.viewXYZ",
