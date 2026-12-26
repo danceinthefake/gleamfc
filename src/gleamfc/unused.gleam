@@ -128,7 +128,7 @@ fn rules(cur: Cursor, found: List(Found)) -> List(Found) {
       let body = cur |> cursor.skip(prelude) |> cursor.advance
       let #(content, _) = css.read_block(body.chars, 0, [])
       let next = body |> cursor.skip(content) |> cursor.advance
-      let inner = Cursor(..body, chars: string.to_graphemes(content))
+      let inner = Cursor(..body, chars: text.graphemes(content))
       let found = case prelude_kind(prelude) {
         // A global rule can use the scoped keyframes.
         Selectors(True) ->

@@ -244,7 +244,7 @@ fn script_place(source: String) -> ScriptPlace {
       let line = list.first(line) |> result.unwrap("")
       let start = positions.from_column(line, block.line, block.column)
       let body = string.trim_start(block.content)
-      let lead = string.drop_end(block.content, string.length(body))
+      let lead = positions.white_space(block.content)
       let first = after(start, lead)
       case body {
         "" -> EmptyScript(start, after(start, block.content))

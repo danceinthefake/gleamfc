@@ -654,7 +654,7 @@ fn decode_entities(
 /// break at the start or the end becomes its own node, `Text("\n")`, because
 /// its meaning depends on the node next to it.
 fn clean_space(raw: String) -> #(List(Node), String, List(Node)) {
-  let chars = string.to_graphemes(raw)
+  let chars = text.graphemes(raw)
   let #(lead, chars) = list.split_while(chars, cursor.is_space)
   let #(trail, middle) =
     chars |> list.reverse |> list.split_while(cursor.is_space)

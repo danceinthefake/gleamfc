@@ -70,8 +70,9 @@ pub fn new(
         |> list.drop_while(fn(mark) { mark.line < view_line })
       let source = marks(blank_blocks(source), False)
       let starts = view_starts(generated_lines, view_line, views, shadowed)
+      let functions = function_marks(code, starts)
       use found, view <- list.fold(views, dict.new())
-      let code = view_code(code, view, starts)
+      let code = list.key_find(functions, view.name) |> result.unwrap([])
       // The body starts at the first brace. A parameter has none.
       let body = list.drop_while(code, fn(mark) { mark.char != "{" })
       let source = view_source(source, view, views)
@@ -140,18 +141,25 @@ fn view_starts(
   list.reverse(found)
 }
 
-/// The marks of one view in the generated module, with its defaults.
-fn view_code(
+/// The marks of each view in the generated module, with its defaults. `starts`
+/// is in the order of the module.
+fn function_marks(
   code: List(Mark),
-  view: codegen.View,
   starts: List(#(String, Int)),
-) -> List(Mark) {
-  case list.drop_while(starts, fn(start) { start.0 != view.name }) {
-    [#(_, first), #(_, next), ..] ->
-      list.drop_while(code, fn(mark) { mark.line < first })
-      |> list.take_while(fn(mark) { mark.line < next })
-    [#(_, first)] -> list.drop_while(code, fn(mark) { mark.line < first })
+) -> List(#(String, List(Mark))) {
+  case starts {
     [] -> []
+    [#(name, first), ..rest] -> {
+      let code = list.drop_while(code, fn(mark) { mark.line < first })
+      case rest {
+        [] -> [#(name, code)]
+        [#(_, next), ..] -> {
+          let #(own, code) =
+            list.split_while(code, fn(mark) { mark.line < next })
+          [#(name, own), ..function_marks(code, rest)]
+        }
+      }
+    }
   }
 }
 
@@ -770,9 +778,11 @@ fn find_call(
   marks: List(Mark),
   call: List(String),
 ) -> Result(#(List(Mark), List(Mark)), Nil) {
-  case marks {
-    [] -> Error(Nil)
-    [first, ..next] ->
+  case marks, call {
+    [], _ -> Error(Nil)
+    // Most marks have a different first character.
+    [first, ..next], [char, ..] if first.char != char -> find_call(next, call)
+    [first, ..next], _ ->
       case first.inside, take(marks, call, []) {
         False, Ok(found) -> Ok(found)
         _, _ -> find_call(next, call)
@@ -788,9 +798,11 @@ fn find_generated(
   code: List(String),
   is_label: Bool,
 ) -> Result(#(List(Mark), List(Mark)), Nil) {
-  case marks {
-    [] -> Error(Nil)
-    [first, ..next] ->
+  case marks, code {
+    [], _ -> Error(Nil)
+    [first, ..next], [char, ..] if first.char != char ->
+      find_generated(next, code, is_label)
+    [first, ..next], _ ->
       case first.inside, take(marks, code, []) {
         False, Ok(#(taken, rest)) ->
           case rest {
@@ -818,9 +830,13 @@ fn find_source(
   after: List(String),
   is_label: Bool,
 ) -> Result(#(List(Mark), List(Mark)), Nil) {
-  case marks {
-    [] -> Error(Nil)
-    [_, ..next] -> {
+  case marks, before, code {
+    [], _, _ -> Error(Nil)
+    [first, ..next], [char, ..], _
+    | [first, ..next], [], [char, ..]
+      if first.char != char
+    -> find_source(next, before, code, after, is_label)
+    [_, ..next], _, _ -> {
       let match = {
         use #(_, at_code) <- result.try(take(marks, before, []))
         use #(taken, rest) <- result.try(take(at_code, code, []))
@@ -862,7 +878,7 @@ fn squeeze(code: String) -> List(String) {
 /// `is_gleam` is True for a text that is only Gleam code. There, the marks
 /// in a string or in a comment are `inside`.
 fn marks(text: String, is_gleam: Bool) -> List(Mark) {
-  marks_loop(string.to_graphemes(text), 1, 1, "", Plain, is_gleam, [])
+  marks_loop(text.graphemes(text), 1, 1, "", Plain, is_gleam, [])
 }
 
 type Place {
@@ -962,7 +978,7 @@ fn blank_loop(source: String, done: List(String)) -> String {
     Ok(#(before, open, rest, close)) -> {
       let #(tag, content) = case open {
         "<!--" -> #("", rest)
-        _ -> split_tag(string.to_graphemes(rest), "", [])
+        _ -> split_tag(text.graphemes(rest), "", [])
       }
       let #(content, rest) =
         string.split_once(content, close) |> result.unwrap(#(content, ""))

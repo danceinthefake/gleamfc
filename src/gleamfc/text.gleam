@@ -33,14 +33,7 @@ fn split(
   let is_whole =
     !string.contains(separator, " ") && !string.contains(text, separator)
   use <- bool.guard(is_whole, [text])
-  split_loop(
-    string.to_graphemes(text),
-    string.to_graphemes(separator),
-    quotes,
-    0,
-    [],
-    [],
-  )
+  split_loop(graphemes(text), graphemes(separator), quotes, 0, [], [])
 }
 
 fn split_loop(
@@ -133,7 +126,7 @@ pub fn is_label(name: String) -> Bool {
 
 /// True if `text` is one Gleam name, for example `item` or `_`.
 pub fn is_name(text: String) -> Bool {
-  case string.to_graphemes(text) {
+  case graphemes(text) {
     [] -> False
     [first, ..] as chars ->
       { is_lower(first) || first == "_" } && list.all(chars, is_name_char)
@@ -182,6 +175,17 @@ pub fn drop_start(text: String, count: Int) -> String {
     _ -> text
   }
 }
+
+/// The characters of a text. The result is the same as the one of
+/// `string.to_graphemes`, but this function is much faster for a text that has
+/// mostly ASCII characters. Each parser starts with it.
+pub fn graphemes(text: String) -> List(String) {
+  graphemes_of(text, string.to_graphemes)
+}
+
+@external(erlang, "gleamfc_text_ffi", "graphemes")
+@external(javascript, "../gleamfc_text_ffi.mjs", "graphemes")
+fn graphemes_of(text: String, slow: fn(String) -> List(String)) -> List(String)
 
 /// The text before the first line break.
 pub fn first_line(text: String) -> String {

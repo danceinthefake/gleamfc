@@ -71,9 +71,7 @@ pub fn new(
     case trimmed, string.split_once(generated, trimmed) {
       "", _ | _, Error(Nil) -> None
       _, Ok(#(before, _)) -> {
-        let lead =
-          string.drop_end(content, string.length(string.trim_start(content)))
-        let lead_lines = string.split(lead, "\n")
+        let lead_lines = string.split(white_space(content), "\n")
         Some(Script(
           source_line: line + list.length(lead_lines) - 1,
           generated_line: list.length(string.split(before, "\n")),
@@ -92,6 +90,17 @@ pub fn new(
     generated_lines: numbered(generated),
     views: output.views,
   )
+}
+
+/// The white space at the start of a text.
+pub fn white_space(text: String) -> String {
+  case string.trim_start(text) {
+    "" -> text
+    body ->
+      string.split_once(text, body)
+      |> result.map(fn(parts) { parts.0 })
+      |> result.unwrap("")
+  }
 }
 
 /// The place of the first line of the script, if it has its own line. New
@@ -481,7 +490,7 @@ fn around(
   fits: fn(String) -> Bool,
 ) -> #(String, String) {
   let take = fn(chars) { list.take_while(chars, fits) }
-  let #(before, after) = string.to_graphemes(text) |> list.split(column - 1)
+  let #(before, after) = text.graphemes(text) |> list.split(column - 1)
   #(
     list.reverse(before) |> take |> list.reverse |> string.concat,
     take(after) |> string.concat,
@@ -626,7 +635,7 @@ pub fn from_column(text: String, line: Int, column: Int) -> Position {
 }
 
 fn to_column(text: String, character: Int) -> Int {
-  column_loop(string.to_graphemes(text), character, 1)
+  column_loop(text.graphemes(text), character, 1)
 }
 
 fn column_loop(chars: List(String), character: Int, column: Int) -> Int {

@@ -123,7 +123,7 @@ fn content(source: String) -> List(String) {
   sfc.only_block(source, "style")
   |> result.map(fn(block) { css.blank_comments(block.content) })
   |> result.unwrap("")
-  |> string.to_graphemes
+  |> text.graphemes
 }
 
 /// Removes the white space that all lines of a rule body have.

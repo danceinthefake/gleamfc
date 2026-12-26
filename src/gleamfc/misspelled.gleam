@@ -29,7 +29,7 @@ pub fn classes(
 ) -> List(Diagnostic) {
   let known =
     css.blank_comments(css)
-    |> string.to_graphemes
+    |> text.graphemes
     |> css.rules
     |> list.flat_map(fn(rule) { css.classes(rule.0) })
     |> list.unique
@@ -73,7 +73,7 @@ pub fn is_similar(a: String, b: String) -> Bool {
   let is_plural = a == b <> "s" || b == a <> "s"
   use <- bool.guard(is_short || is_plural, False)
   let #(first, a_rest, b_rest) =
-    after_equal(string.to_graphemes(a), string.to_graphemes(b), None)
+    after_equal(text.graphemes(a), text.graphemes(b), None)
   let #(_, a_rest, b_rest) =
     after_equal(list.reverse(a_rest), list.reverse(b_rest), None)
   case first, a_rest, b_rest {

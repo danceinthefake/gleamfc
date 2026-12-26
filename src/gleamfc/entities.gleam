@@ -4,6 +4,7 @@ import gleam/int
 import gleam/list
 import gleam/result
 import gleam/string
+import gleamfc/text
 
 /// Decodes the character references in `text`. The error is the first
 /// reference that is not known, for example `&nope;`. An `&` that does not
@@ -40,7 +41,7 @@ fn is_reference(name: String) -> Bool {
     _ -> name
   }
   letters != ""
-  && list.all(string.to_graphemes(letters), fn(char) {
+  && list.all(text.graphemes(letters), fn(char) {
     string.contains(
       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
       char,

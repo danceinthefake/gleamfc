@@ -83,7 +83,7 @@ fn is_added_label(after: String) -> Bool {
         Ok(#(function, _)) -> {
           let name =
             string.split(function, ".") |> list.last |> result.unwrap("")
-          let is_name = list.all(string.to_graphemes(name), text.is_name_char)
+          let is_name = list.all(text.graphemes(name), text.is_name_char)
           let is_default =
             string.starts_with(name, "default_")
             || string.contains(name, "_default_")
@@ -214,7 +214,7 @@ fn header(lines: List(#(Int, String)), name: Position) -> List(List(Position)) {
     Error(Nil) -> 0
   }
   text.drop_start(text, before)
-  |> string.to_graphemes
+  |> text.graphemes
   |> header_loop(Position(name.line, before), 0, InNames, [], [])
 }
 

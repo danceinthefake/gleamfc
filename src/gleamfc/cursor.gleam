@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
+import gleamfc/text
 
 pub type Cursor {
   Cursor(chars: List(String), line: Int, column: Int, mode: Mode)
@@ -26,7 +27,7 @@ pub type Mode {
 /// Makes a cursor at the start of `text`. `line` and `column` give the
 /// position of the first grapheme in the original file.
 pub fn new(text: String, line: Int, column: Int) -> Cursor {
-  Cursor(chars: string.to_graphemes(text), line:, column:, mode: Strict)
+  Cursor(chars: text.graphemes(text), line:, column:, mode: Strict)
 }
 
 /// Makes a cursor at the start of `text` for a parser that finds all errors.
@@ -58,7 +59,7 @@ pub fn starts_with(cursor: Cursor, prefix: String) -> Bool {
     // Most texts differ in the first character, so this check comes first.
     [char, ..] if prefix != "" ->
       string.starts_with(prefix, char)
-      && has_prefix(cursor.chars, string.to_graphemes(prefix))
+      && has_prefix(cursor.chars, text.graphemes(prefix))
     _ -> prefix == ""
   }
 }
@@ -73,9 +74,7 @@ fn has_prefix(chars: List(String), prefix: List(String)) -> Bool {
 
 /// Moves forward over `prefix`. Call it only after `starts_with` is True.
 pub fn skip(cursor: Cursor, prefix: String) -> Cursor {
-  list.fold(string.to_graphemes(prefix), cursor, fn(cursor, _) {
-    advance(cursor)
-  })
+  list.fold(text.graphemes(prefix), cursor, fn(cursor, _) { advance(cursor) })
 }
 
 pub fn is_space(char: String) -> Bool {
@@ -118,7 +117,7 @@ pub fn take_until(
   cursor: Cursor,
   stop: String,
 ) -> Result(#(String, Cursor), Nil) {
-  take_until_loop(cursor, string.to_graphemes(stop), [])
+  take_until_loop(cursor, text.graphemes(stop), [])
 }
 
 fn take_until_loop(

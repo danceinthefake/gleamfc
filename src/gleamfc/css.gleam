@@ -8,7 +8,7 @@ import gleamfc/text
 /// Scopes each rule in `css` with `class`. The class name has no dot. The
 /// keyframes get the class as the start of their names.
 pub fn scope(css: String, class: String) -> String {
-  let chars = css |> remove_comments |> string.to_graphemes
+  let chars = css |> remove_comments |> text.graphemes
   let scope =
     Scope(mark: "." <> class, prefix: class, keyframes: keyframes(chars, []))
   items(chars, scope, "", []) |> string.join("\n")
@@ -74,7 +74,7 @@ fn items(
 
 fn rule(prelude: String, body: String, scope: Scope, margin: String) -> String {
   let block = fn(prelude, scope) {
-    let inner = items(string.to_graphemes(body), scope, margin <> "  ", [])
+    let inner = items(text.graphemes(body), scope, margin <> "  ", [])
     string.join([prelude <> " {", ..inner], "\n") <> "\n" <> margin <> "}"
   }
   let is_at_rule = string.starts_with(prelude, "@")
@@ -117,7 +117,7 @@ pub fn is_global(prelude: String) -> Bool {
 /// The keyword of an at-rule, for example `@media` in `@media(width > 1px)`.
 fn at_keyword(prelude: String) -> String {
   prelude
-  |> string.to_graphemes
+  |> text.graphemes
   |> list.take_while(fn(c) { !is_space(c) && c != "(" })
   |> string.concat
   |> string.lowercase
@@ -166,7 +166,7 @@ fn keyframes(chars: List(String), found: List(String)) -> List(String) {
         Local(name) -> [name, ..found]
         _ ->
           case has_scoped_rules(prelude) {
-            True -> keyframes(string.to_graphemes(body), found)
+            True -> keyframes(text.graphemes(body), found)
             False -> found
           }
       }
@@ -212,7 +212,7 @@ fn rename_animations(
         _ ->
           property
           <> ":"
-          <> rename_words(string.to_graphemes(value), names, prefix, [], [])
+          <> rename_words(text.graphemes(value), names, prefix, [], [])
       }
     }
   }
@@ -314,12 +314,12 @@ pub fn read_block(
 
 /// Removes each comment that is not in a string.
 fn remove_comments(css: String) -> String {
-  comments_loop(string.to_graphemes(css), False, [])
+  comments_loop(text.graphemes(css), False, [])
 }
 
 /// Changes each comment to spaces, so that the rest keeps its position.
 pub fn blank_comments(css: String) -> String {
-  comments_loop(string.to_graphemes(css), True, [])
+  comments_loop(text.graphemes(css), True, [])
 }
 
 fn comments_loop(
@@ -402,7 +402,7 @@ fn scope_selector(selector: String, mark: String) -> String {
   case mark == "" || string.contains(selector, ":global(") {
     True -> remove_global(selector)
     False -> {
-      let chars = string.to_graphemes(selector)
+      let chars = text.graphemes(selector)
       let cut = last_combinator(chars, 0, 0, 0)
       let #(head, compound) = list.split(chars, cut)
       let #(base, pseudo) =
@@ -424,7 +424,7 @@ fn scope_selector(selector: String, mark: String) -> String {
 /// The part of a selector after its last combinator. The rule applies to the
 /// element that this part matches.
 pub fn last_compound(selector: String) -> List(String) {
-  let chars = string.to_graphemes(selector)
+  let chars = text.graphemes(selector)
   list.drop(chars, last_combinator(chars, 0, 0, 0))
 }
 
@@ -456,7 +456,7 @@ pub fn rules(chars: List(String)) -> List(#(String, String)) {
         "{" -> {
           let #(body, rest) = read_block(rest, 0, [])
           let selector = string.trim(prelude)
-          [#(selector, body), ..rules(string.to_graphemes(body))]
+          [#(selector, body), ..rules(text.graphemes(body))]
           |> list.append(rules(rest))
         }
         _ -> rules(rest)
@@ -479,7 +479,7 @@ pub fn classes(selector: String) -> List(String) {
 
 /// The characters of a class name at the start of a text.
 pub fn class_at_start(text: String) -> String {
-  string.to_graphemes(text) |> list.take_while(is_class_char) |> string.concat
+  text.graphemes(text) |> list.take_while(is_class_char) |> string.concat
 }
 
 fn is_class_char(char: String) -> Bool {
@@ -563,7 +563,7 @@ fn remove_global(selector: String) -> String {
   case string.split_once(selector, ":global(") {
     Error(Nil) -> selector
     Ok(#(before, after)) -> {
-      let #(inner, rest) = until_close(string.to_graphemes(after), 0, [])
+      let #(inner, rest) = until_close(text.graphemes(after), 0, [])
       before <> inner <> remove_global(rest)
     }
   }
@@ -588,7 +588,7 @@ fn until_close(
 
 /// Changes each white space run that is not in a string to one space.
 fn normalize_space(selector: String) -> String {
-  space_loop(string.to_graphemes(string.trim(selector)), [])
+  space_loop(text.graphemes(string.trim(selector)), [])
 }
 
 fn space_loop(chars: List(String), taken: List(String)) -> String {

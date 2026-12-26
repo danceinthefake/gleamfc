@@ -307,6 +307,10 @@ fn check_reserved(
     |> string.split("\n")
     |> list.index_map(fn(line, index) { #(line, index) })
     |> list.find_map(fn(pair) {
+      // Most lines are not a definition.
+      let is_definition =
+        string.contains(pair.0, "fn ") || string.contains(pair.0, "const ")
+      use <- bool.guard(!is_definition, Error(Nil))
       list.find(names, defines(pair.0, _))
       |> result.map(fn(name) { #(name, pair.0, pair.1) })
     })
@@ -331,13 +335,16 @@ fn check_reserved(
 
 /// True if a line of the script starts a function or a constant `name`.
 fn defines(line: String, name: String) -> Bool {
-  let trimmed = string.trim_start(line)
-  list.any(["pub fn ", "fn ", "pub const ", "const "], fn(prefix) {
-    let start = prefix <> name
-    string.starts_with(trimmed, start <> "(")
-    || string.starts_with(trimmed, start <> " ")
-    || string.starts_with(trimmed, start <> ":")
-  })
+  case string.trim_start(line) {
+    "pub fn " <> rest
+    | "fn " <> rest
+    | "pub const " <> rest
+    | "const " <> rest ->
+      string.starts_with(rest, name <> "(")
+      || string.starts_with(rest, name <> " ")
+      || string.starts_with(rest, name <> ":")
+    _ -> False
+  }
 }
 
 /// Reads the `component` attribute of the script. For a component with
@@ -399,7 +406,7 @@ fn stateful(
 }
 
 fn is_custom_element_name(name: String) -> Bool {
-  let chars = string.to_graphemes(name)
+  let chars = text.graphemes(name)
   let allowed = "abcdefghijklmnopqrstuvwxyz0123456789-._"
   case chars {
     [first, ..] ->

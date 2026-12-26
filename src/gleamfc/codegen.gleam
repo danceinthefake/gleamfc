@@ -277,7 +277,7 @@ fn import_alias(rest: String) -> #(String, String) {
   // `rest` goes to the end of the script, so read only one line of it.
   let module =
     text.first_line(rest)
-    |> string.to_graphemes
+    |> text.graphemes
     |> list.take_while(fn(c) {
       string.contains("abcdefghijklmnopqrstuvwxyz0123456789_/", c) && c != ""
     })
@@ -297,7 +297,7 @@ fn import_alias(rest: String) -> #(String, String) {
       named
       |> string.trim_start
       |> text.first_line
-      |> string.to_graphemes
+      |> text.graphemes
       |> list.take_while(fn(c) {
         text.is_name(c) || string.contains("0123456789", c) && c != ""
       })
@@ -387,7 +387,7 @@ fn bound_code(node: Node) -> List(String) {
 
 /// The names and the numbers in some Gleam code.
 pub fn names_in(code: String) -> List(String) {
-  string.to_graphemes(code)
+  text.graphemes(code)
   |> list.chunk(fn(c) { text.is_name_char(string.lowercase(c)) })
   |> list.map(string.concat)
 }

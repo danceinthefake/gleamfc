@@ -78,7 +78,7 @@ pub fn indentation(before: String) -> Result(String, Nil) {
 /// Lines in a string or in the value of an attribute do not move, because white
 /// space has a meaning there.
 pub fn move(markup: String, from: String, to: String) -> String {
-  lines(string.to_graphemes(markup), [], [], False, [])
+  lines(text.graphemes(markup), [], [], False, [])
   |> list.index_map(fn(line, index) {
     let #(line, is_fixed) = line
     case index > 0 && !is_fixed && string.starts_with(line, from) {

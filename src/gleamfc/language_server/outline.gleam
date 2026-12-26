@@ -18,6 +18,7 @@ import gleamfc/language_server/positions.{
 import gleamfc/language_server/tokens.{type Token, Token}
 import gleamfc/sfc.{type Block}
 import gleamfc/template
+import gleamfc/text
 
 /// One item of the outline. An editor goes to the start of `name_range`.
 pub type Symbol {
@@ -238,7 +239,7 @@ fn block_symbols(
     _ -> {
       let at = position(cur, lines)
       let name_end = Position(..at, character: at.character + 6)
-      let content = string.to_graphemes(css.blank_comments(block.content))
+      let content = text.graphemes(css.blank_comments(block.content))
       let range = Range(at, position(rest, lines))
       let children = rules(content, start)
       [Symbol("style", "", Group, range, Range(at, name_end), children)]
@@ -446,7 +447,7 @@ fn rules(chars: List(String), at: Position) -> List(Symbol) {
     string.length(prelude) - string.length(string.trim_start(prelude))
   let start = positions.after(at, string.slice(prelude, 0, spaces))
   let name_range = Range(start, positions.after(start, selector))
-  let children = rules(string.to_graphemes(body), body_start)
+  let children = rules(text.graphemes(body), body_start)
   let kind = case string.starts_with(selector, "@") {
     True -> Group
     False -> Class

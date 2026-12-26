@@ -102,7 +102,7 @@ fn line_in_code(source: String, class: String) -> Option(Int) {
     let #(before, _) = found
     case place.at_exact_end(before) {
       ClassCode(code) ->
-        case is_in_string(string.to_graphemes(code)) {
+        case is_in_string(text.graphemes(code)) {
           True -> Ok(list.length(string.split(before, "\n")))
           False -> Error(Nil)
         }

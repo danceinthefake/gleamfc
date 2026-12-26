@@ -115,7 +115,7 @@ pub fn trial_range(module: String) -> Result(Range, Nil) {
   use <- bool.guard(list.length(parts) < 2, Error(Nil))
   let start = string.drop_end(before, string.length(last) + 13)
   let name =
-    string.to_graphemes(start)
+    text.graphemes(start)
     |> list.reverse
     |> list.take_while(positions.is_name_char)
   let start = string.drop_end(start, list.length(name))
@@ -128,7 +128,7 @@ pub fn trial_range(module: String) -> Result(Range, Nil) {
 
 /// The text to the closing bracket of the first bracket.
 fn expression(code: String) -> Result(String, Nil) {
-  expression_loop(string.to_graphemes(code), 0, [])
+  expression_loop(text.graphemes(code), 0, [])
 }
 
 fn expression_loop(

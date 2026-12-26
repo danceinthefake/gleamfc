@@ -12,6 +12,7 @@ import gleam/string
 import gleamfc/language_server/positions.{
   type Position, type Range, Position, Range,
 }
+import gleamfc/text
 
 /// A name, a number, or one other character. Strings, comments, and white
 /// space are not tokens.
@@ -322,7 +323,7 @@ type Place {
 }
 
 pub fn tokens(code: String) -> List(Token) {
-  tokens_loop(string.to_graphemes(code), Position(0, 0), Code, "", [])
+  tokens_loop(text.graphemes(code), Position(0, 0), Code, "", [])
 }
 
 /// `name` has the characters of a name that is not complete.

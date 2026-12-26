@@ -165,20 +165,24 @@ fn last_doc(code: String) -> String {
 /// The `{#view}` blocks of a component file.
 pub fn small_views(source: String) -> List(View) {
   use #(name, args) <- list.map(sfc.views(source))
-  let before =
+  let documentation =
     string.split_once(source, "{#view " <> name <> "(")
-    |> result.map(fn(parts) { string.trim_end(parts.0) })
+    |> result.map(fn(parts) { comment_at_end(parts.0) })
     |> result.unwrap("")
-  let documentation = case string.ends_with(before, "-->") {
-    True ->
-      string.split(before, "<!--")
-      |> list.last
-      |> result.map(string.drop_end(_, 3))
-      |> result.map(paragraph)
-      |> result.unwrap("")
-    False -> ""
-  }
   View(name:, args:, documentation:)
+}
+
+/// The comment at the end of a text. Only white space can be after it.
+fn comment_at_end(text: String) -> String {
+  case list.reverse(string.split(text, "-->")) {
+    [after, before, ..] ->
+      case string.trim_start(after), string.split(before, "<!--") {
+        "", [_, _, ..] as parts ->
+          list.last(parts) |> result.map(paragraph) |> result.unwrap("")
+        _, _ -> ""
+      }
+    _ -> ""
+  }
 }
 
 fn first_comment(source: String) -> String {
