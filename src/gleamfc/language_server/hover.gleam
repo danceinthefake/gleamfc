@@ -7,7 +7,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import gleamfc/codegen
-import gleamfc/language_server/components.{type Project}
+import gleamfc/language_server/components.{type Project, GleamModule}
 import gleamfc/language_server/html
 import gleamfc/language_server/json_value.{type JsonValue, Null, Object, String}
 import gleamfc/language_server/place.{
@@ -132,8 +132,8 @@ fn tag(
   ))
   let place = case module, project.source_of(module) {
     "", _ -> "A small view of this file."
-    _, Ok(_) -> "From `" <> module <> ".gleamfc`."
-    _, Error(Nil) -> "From `" <> module <> ".gleam`."
+    _, Ok(GleamModule(_)) -> "From `" <> module <> ".gleam`."
+    _, _ -> "From `" <> module <> ".gleamfc`."
   }
   paragraphs([code(call(tag, view)), view.documentation, place])
   <> local_state(tag, script, project)

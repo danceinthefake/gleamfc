@@ -16,7 +16,9 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order
+import gleam/pair
 import gleam/result
+import gleam/set
 import gleam/string
 import gleam/uri
 import gleamfc/codegen
@@ -519,7 +521,7 @@ fn compile(
     source:,
     path: "src/" <> path,
     module_name: string.drop_end(path, string.length(".gleamfc")),
-    components: source_of(state, file, _),
+    components: component_source(state, file, _),
   )
 }
 
@@ -692,11 +694,37 @@ fn in_markup(
   let project =
     components.Project(
       source_of: source_of(state, file, _),
-      gleam_source_of: gleam_source_of(state, file, _),
-      modules: fn() { modules(state, file) },
+      modules: fn() { callable(state, file) },
       has_snippets: state.has_snippets,
     )
   string.replace(document.source, "\r\n", "\n") |> answer(at, project)
+}
+
+/// The modules that a component file can import and call: the other components
+/// first, then the ordinary Gleam modules. Gleam does not permit an import of a
+/// module that imports the component file.
+fn callable(state: State, file: String) -> List(#(String, components.Source)) {
+  let components =
+    list.filter_map(modules(state, file), fn(module) {
+      component_source(state, file, module) |> result.map(pair.new(module, _))
+    })
+  let known = set.from_list(list.map(components, pair.first))
+  let gleam =
+    list.filter(importable(state, file), fn(module) {
+      !set.contains(known, module.name)
+    })
+  let importers =
+    list.filter(gleam, fn(module) { module.is_own })
+    |> list.map(fn(module) { #(module.name, module.source) })
+    |> list.append(components)
+    |> imports.importers(module_name(file), _)
+  let components =
+    list.map(components, pair.map_second(_, components.ComponentFile))
+  list.map(gleam, fn(module) {
+    #(module.name, components.GleamModule(module.source))
+  })
+  |> list.append(components, _)
+  |> list.filter(fn(module) { !set.contains(importers, module.0) })
 }
 
 /// The modules of the other component files in the project of a file.
@@ -705,7 +733,9 @@ fn modules(state: State, file: String) -> List(String) {
   case to_path(folder) {
     Error(Nil) -> []
     Ok(directory) -> {
-      use file <- list.filter_map(state.files(string.drop_end(directory, 1)))
+      let files =
+        state.files(string.drop_end(directory, 1)) |> list.sort(string.compare)
+      use file <- list.filter_map(files)
       let name = text.drop_start(file, string.length(directory))
       case string.ends_with(name, ".gleamfc") && name != path {
         True -> Ok(string.drop_end(name, string.length(".gleamfc")))
@@ -725,9 +755,22 @@ fn split_path(file: String) -> #(String, String) {
   #(string.drop_end(file, string.length(path)), path)
 }
 
-/// The text of the component file of a module, for a call in `file`. The text
-/// in the editor can be newer than the file.
+/// The text of a module, for a call in `file`.
 fn source_of(
+  state: State,
+  file: String,
+  module: String,
+) -> Result(components.Source, Nil) {
+  component_source(state, file, module)
+  |> result.map(components.ComponentFile)
+  |> result.lazy_or(fn() {
+    gleam_source(state, file, module) |> result.map(components.GleamModule)
+  })
+}
+
+/// The text of the component file of a module. The text in the editor can be
+/// newer than the file.
+fn component_source(
   state: State,
   file: String,
   module: String,
@@ -739,8 +782,8 @@ fn source_of(
   }
 }
 
-/// The text of an ordinary Gleam module, for a call in `file`.
-fn gleam_source_of(
+/// The text of an ordinary Gleam module.
+fn gleam_source(
   state: State,
   file: String,
   module: String,

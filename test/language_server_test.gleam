@@ -1467,3 +1467,87 @@ pub fn a_change_stops_the_question_about_a_new_view_test() {
   let late = json("{\"id\":\"gleamfc-view-8\",\"result\":[]}")
   assert language_server.from_gleam(state, late).1 == []
 }
+
+// MODULES TO CALL -------------------------------------------------------------
+
+/// The components and the functions in the list after `<` in `ui/a`.
+fn calls(files: List(#(String, String))) -> List(String) {
+  let state =
+    language_server.new(
+      read: list.key_find(files, _),
+      files: fn(directory) {
+        list.map(files, fn(file) { file.0 })
+        |> list.filter(string.starts_with(_, directory))
+      },
+      format: Ok,
+    )
+  let document =
+    json_value.Object([
+      #("uri", json_value.String(file)),
+      #("text", json_value.String("<b")),
+    ])
+  let #(state, _) =
+    language_server.from_editor(
+      state,
+      json("{\"method\":\"textDocument/didOpen\"}")
+        |> with_params([#("textDocument", document)]),
+    )
+  let #(_, actions) =
+    language_server.from_editor(
+      state,
+      json("{\"id\":8,\"method\":\"textDocument/completion\"}")
+        |> with_params([
+          #("textDocument", document),
+          #("position", json(position(0, 2))),
+        ]),
+    )
+  let assert [ToEditor(answer)] = actions
+  let assert Ok(json_value.Array(items)) =
+    json_value.get(answer, ["result", "items"])
+  use item <- list.filter_map(items)
+  use label <- result.try(json_value.get_string(item, ["label"]))
+  case string.contains(label, ".") {
+    True -> Ok(label)
+    False -> Error(Nil)
+  }
+}
+
+const function = "pub fn view(size size: Int) -> Element(msg) {\n  todo\n}\n"
+
+pub fn the_list_has_the_functions_of_gleam_modules_test() {
+  let calls =
+    calls([
+      #("/p/gleam.toml", "name = \"p\"\n[dependencies]\nicons = \"1.0.0\"\n"),
+      #("/p/src/ui/b.gleamfc", "<p>b</p>"),
+      // This is the generated module of the component.
+      #("/p/src/ui/b.gleam", function),
+      #("/p/src/chart.gleam", function),
+      #("/p/build/packages/icons/gleam.toml", "name = \"icons\"\n"),
+      #("/p/build/packages/icons/src/icons/star.gleam", function),
+      #("/p/build/packages/icons/src/icons/internal/raw.gleam", function),
+      #("/p/build/packages/other/src/other.gleam", function),
+    ])
+  assert calls == ["b.view", "chart.view", "star.view"]
+}
+
+pub fn the_list_has_no_module_that_imports_the_file_test() {
+  let calls =
+    calls([
+      #("/p/src/ui/b.gleamfc", "<script>\nimport ui/a\n</script>\n<p>b</p>"),
+      #("/p/src/page.gleam", "import ui/b.{type B}\n\n" <> function),
+      #("/p/src/app.gleam", "import page as main\n\n" <> function),
+      // This name only starts with the name of the file.
+      #("/p/src/chart.gleam", "import ui/a_b\n\n" <> function),
+    ])
+  assert calls == ["chart.view"]
+}
+
+pub fn the_list_reads_files_with_windows_line_ends_test() {
+  let windows = string.replace(_, "\n", "\r\n")
+  let calls =
+    calls([
+      #("/p/src/app.gleam", windows("import ui/a\n\n" <> function)),
+      #("/p/src/chart.gleam", windows(function)),
+    ])
+  assert calls == ["chart.view"]
+}

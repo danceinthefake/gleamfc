@@ -151,7 +151,9 @@ The server gives a list of the names that fit at the cursor. The table uses `|` 
 | `{#slot \|` | The arguments that can get markup |
 | `</\|` | The tag that is open |
 
-The list also has the functions of an imported `.gleam` module that a tag can call. Such a function is public, returns an `Element`, and has a label for each argument.
+The list also has the functions of `.gleam` modules that a tag can call, from the project and from its dependencies. Such a function is public, returns an `Element`, and has a label for each argument. If its module has no import, the item adds it.
+
+The list does not have a component or a function whose module imports your file, because Gleam does not permit an import cycle.
 
 The list also works if the text is not complete or has an error. In Gleam code, for example in `{model.}`, the list comes from `gleam lsp`.
 

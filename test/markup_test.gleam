@@ -78,6 +78,10 @@ pub fn count(of points: List(Int)) -> Int {
   todo
 }
 
+pub fn untyped(draw draw: fn(Int) -> Element(msg)) {
+  draw(1)
+}
+
 pub fn empty() -> element.Element(msg) {
   element.none()
 }
@@ -88,34 +92,28 @@ fn private(size size: Int) -> Element(msg) {
 "
 
 fn project(has_snippets: Bool) -> components.Project {
-  let source_of = fn(module) {
-    case module {
-      "ui/button" -> Ok(button)
-      "ui/clock" ->
-        Ok(
-          "<script component=\"a-clock\" args=\"model: Model\">
+  let clock =
+    "<script component=\"a-clock\" args=\"model: Model\">
 component.on_attribute_change(\"minutes\", a)
 event.emit(\"finished\", b)
-</script>",
-        )
-      "ui/plain" -> Ok("<p>a</p>")
-      "ui/kit" -> Ok("{#view pill(text: String)}{text}{/view}")
-      "ui/long" ->
-        Ok("<script args=\"\n  a: Int,\n  b: Int,\n\"></script>\n<p>a</p>")
-      "ui/theme" -> Ok("<!-- Colors -->\n<style global>p { x: y; }</style>\n")
-      _ -> Error(Nil)
-    }
-  }
-  let modules = fn() {
-    ["ui/button", "ui/clock", "ui/plain", "ui/kit", "ui/theme"]
-  }
-  let gleam_source_of = fn(module) {
-    case module {
-      "ui/chart" -> Ok(chart)
-      _ -> Error(Nil)
-    }
-  }
-  components.Project(source_of:, gleam_source_of:, modules:, has_snippets:)
+</script>"
+  let kit = "{#view pill(text: String)}{text}{/view}"
+  let long = "<script args=\"\n  a: Int,\n  b: Int,\n\"></script>\n<p>a</p>"
+  let theme = "<!-- Colors -->\n<style global>p { x: y; }</style>\n"
+  let modules = [
+    #("ui/button", components.ComponentFile(button)),
+    #("ui/clock", components.ComponentFile(clock)),
+    #("ui/plain", components.ComponentFile("<p>a</p>")),
+    #("ui/kit", components.ComponentFile(kit)),
+    #("ui/long", components.ComponentFile(long)),
+    #("ui/theme", components.ComponentFile(theme)),
+    #("ui/chart", components.GleamModule(chart)),
+  ]
+  components.Project(
+    source_of: list.key_find(modules, _),
+    modules: fn() { modules },
+    has_snippets:,
+  )
 }
 
 /// The list at the cursor in a text.
@@ -232,8 +230,8 @@ pub fn a_file_with_only_styles_has_no_component_test() {
 pub fn a_tag_can_call_the_functions_of_a_gleam_module_test() {
   let text = "<script>\nimport ui/chart as line\n</script>\n<line.|"
   let calls = list.filter(labels(text), string.starts_with(_, "line."))
-  // The other functions have an argument with no label, give no element, or are
-  // private.
+  // The other functions have an argument with no label, give no element, have
+  // no type for the result, or are private.
   assert calls == ["line.view", "line.empty"]
 }
 
@@ -251,4 +249,13 @@ pub fn arguments_on_more_than_one_line_are_on_one_line_in_the_list_test() {
       json_value.get_string(item, ["label"]) == Ok("long.view")
     })
   assert json_value.get_string(item, ["detail"]) == Ok("(a: Int, b: Int)")
+}
+
+pub fn a_gleam_function_with_no_import_brings_its_import_test() {
+  let text = "<script>\nimport gleam/int\n</script>\n<ch|"
+  assert list.contains(labels(text), "chart.view")
+  assert string.starts_with(
+    select(text, "chart.view", True),
+    "<script>\nimport ui/chart\nimport gleam/int\n</script>\n<chart.view",
+  )
 }

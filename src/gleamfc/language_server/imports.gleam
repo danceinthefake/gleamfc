@@ -5,11 +5,11 @@
 //// definition of the name come from the project and from its dependencies.
 
 import gleam/bool
-import gleam/dict.{type Dict}
 import gleam/list
+import gleam/pair
 import gleam/result
+import gleam/set.{type Set}
 import gleam/string
-import gleamfc/codegen
 import gleamfc/language_server/actions
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Object, String,
@@ -162,33 +162,51 @@ fn without_cycles(
   modules: List(Module),
   own: String,
 ) -> List(Module) {
-  let sources =
+  let importers =
     list.filter(modules, fn(module) { module.is_own })
     |> list.map(fn(module) { #(module.name, module.source) })
-    |> dict.from_list
-  use module <- list.filter(found)
-  module.name != own
-  && { !module.is_own || !reaches([module.name], own, sources, []) }
+    |> importers(own, _)
+  list.filter(found, fn(module) { !set.contains(importers, module.name) })
 }
 
-fn reaches(
-  names: List(String),
-  goal: String,
-  sources: Dict(String, String),
-  seen: List(String),
-) -> Bool {
-  case names {
-    [] -> False
-    [name, ..] if name == goal -> True
-    [name, ..rest] ->
-      case list.contains(seen, name), dict.get(sources, name) {
-        False, Ok(source) -> {
-          let next = codegen.imports(source) |> list.map(fn(pair) { pair.0 })
-          reaches(list.append(next, rest), goal, sources, [name, ..seen])
-        }
-        _, _ -> reaches(rest, goal, sources, seen)
-      }
+/// The names of the modules that import `own`, also through other modules, and
+/// `own` itself. `sources` has the name and the text of each module.
+pub fn importers(own: String, sources: List(#(String, String))) -> Set(String) {
+  list.map(sources, pair.map_second(_, imported))
+  |> importers_loop(set.from_list([own]))
+}
+
+fn importers_loop(
+  modules: List(#(String, List(String))),
+  found: Set(String),
+) -> Set(String) {
+  let #(more, others) =
+    list.partition(modules, fn(module) {
+      list.any(module.1, set.contains(found, _))
+    })
+  case more {
+    [] -> found
+    _ ->
+      list.fold(more, found, fn(found, module) { set.insert(found, module.0) })
+      |> importers_loop(others, _)
   }
+}
+
+/// The names of the modules that a text imports. This runs for each module of
+/// the project while a person types, so it reads only the start of each import.
+fn imported(source: String) -> List(String) {
+  string.split("\n" <> string.replace(source, "\r\n", "\n"), "\nimport ")
+  |> list.drop(1)
+  |> list.map(fn(rest) {
+    let line = text.first_line(rest)
+    let name =
+      string.split_once(line, ".")
+      |> result.map(pair.first)
+      |> result.unwrap(line)
+    string.split_once(name, " ")
+    |> result.map(pair.first)
+    |> result.unwrap(name)
+  })
 }
 
 // EDITS -----------------------------------------------------------------------

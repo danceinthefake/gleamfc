@@ -22,6 +22,13 @@ fn split(
   separator: String,
   quotes: List(String),
 ) -> List(String) {
+  // A text without a group or a string needs no search for their ends.
+  let is_flat =
+    !string.contains(separator, " ")
+    && !list.any(["(", "[", "{", "\"", "'", "\\", "}", "]", ")"], fn(char) {
+      string.contains(text, char)
+    })
+  use <- bool.lazy_guard(is_flat, fn() { string.split(text, separator) })
   // Most texts do not have the separator.
   let is_whole =
     !string.contains(separator, " ") && !string.contains(text, separator)

@@ -69,24 +69,14 @@ fn hover(text: String) -> Result(#(String, String), Nil) {
   let at = Position(list.length(lines) - 1, positions.utf16_length(last))
   let source_of = fn(module) {
     case module {
-      "ui/button" -> Ok(button)
-      "ui/clock" -> Ok(clock)
-      _ -> Error(Nil)
-    }
-  }
-  let gleam_source_of = fn(module) {
-    case module {
-      "ui/chart" -> Ok(chart)
+      "ui/button" -> Ok(components.ComponentFile(button))
+      "ui/clock" -> Ok(components.ComponentFile(clock))
+      "ui/chart" -> Ok(components.GleamModule(chart))
       _ -> Error(Nil)
     }
   }
   let project =
-    components.Project(
-      source_of:,
-      gleam_source_of:,
-      modules: fn() { [] },
-      has_snippets: True,
-    )
+    components.Project(source_of:, modules: fn() { [] }, has_snippets: True)
   use answer <- result.map(hover.hover(source, at, project))
   case answer {
     Null -> #("", "")

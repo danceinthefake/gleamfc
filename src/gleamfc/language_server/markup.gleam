@@ -9,7 +9,7 @@ import gleam/result
 import gleam/string
 import gleamfc/codegen
 import gleamfc/language_server/actions
-import gleamfc/language_server/components.{type Project}
+import gleamfc/language_server/components.{type Project, type Source}
 import gleamfc/language_server/html
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Object, String,
@@ -75,10 +75,11 @@ pub fn complete(
     False -> at
   }
   let range = positions.range_to_json(Range(start, end))
+  let import_edits = actions.importer(source)
   let items =
     list.index_map(items, fn(item, index) {
       let edits = case item.needs {
-        Some(module) -> actions.import_edits(source, module)
+        Some(module) -> import_edits(module)
         None -> []
       }
       to_json(item, index, range, edits, project.has_snippets)
@@ -175,17 +176,21 @@ fn tags(
   let local = list.map(components.small_views(source), component(".", _))
   let imports = codegen.imports(script)
   let imported =
-    list.flat_map(imports, fn(pair) { functions(pair.0, pair.1, project) })
+    list.flat_map(imports, fn(pair) {
+      project.source_of(pair.0)
+      |> result.map(functions(pair.0, pair.1, _))
+      |> result.unwrap([])
+    })
   let others =
     project.modules()
-    |> list.filter(fn(module) { list.key_find(imports, module) == Error(Nil) })
-    |> list.sort(string.compare)
-    |> list.flat_map(fn(module) {
+    |> list.filter(fn(pair) { list.key_find(imports, pair.0) == Error(Nil) })
+    |> list.flat_map(fn(pair) {
+      let #(module, source) = pair
       let alias =
         string.split(module, "/") |> list.last |> result.unwrap(module)
       let is_free = !list.any(imports, fn(pair) { pair.1 == alias })
       use <- bool.guard(!is_free, [])
-      functions(module, alias, project)
+      functions(module, alias, source)
       |> list.map(fn(item) {
         let detail = "import " <> module <> "  " <> item.detail
         Item(..item, detail:, needs: Some(module))
@@ -198,9 +203,8 @@ fn tags(
 }
 
 /// The tags that call the views of a module.
-fn functions(module: String, alias: String, project: Project) -> List(Item) {
-  components.module_views(module, project)
-  |> result.unwrap([])
+fn functions(module: String, alias: String, source: Source) -> List(Item) {
+  components.module_views(module, source)
   |> list.map(component(alias <> ".", _))
 }
 

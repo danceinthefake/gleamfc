@@ -14,15 +14,19 @@ import gleamfc/text
 /// What the server knows about the project of a component file.
 pub type Project {
   Project(
-    /// The text of the component file of a module.
-    source_of: fn(String) -> Result(String, Nil),
-    /// The text of an ordinary Gleam module of the project or of a dependency.
-    gleam_source_of: fn(String) -> Result(String, Nil),
-    /// The names of all modules that come from a component file.
-    modules: fn() -> List(String),
+    /// The text of a module of the project or of a dependency.
+    source_of: fn(String) -> Result(Source, Nil),
+    /// All modules that the component file can import.
+    modules: fn() -> List(#(String, Source)),
     /// True if the editor can put the cursor in an inserted text.
     has_snippets: Bool,
   )
+}
+
+/// The text of a module.
+pub type Source {
+  ComponentFile(text: String)
+  GleamModule(text: String)
 }
 
 /// A function that a tag can call.
@@ -37,13 +41,12 @@ pub type View {
 }
 
 /// The functions of a module that a tag can call.
-pub fn module_views(
-  module: String,
-  project: Project,
-) -> Result(List(View), Nil) {
-  case project.source_of(module) {
-    Ok(source) -> Ok(views(source))
-    Error(Nil) -> project.gleam_source_of(module) |> result.map(gleam_views)
+pub fn module_views(module: String, source: Source) -> List(View) {
+  case source, module {
+    ComponentFile(text), _ -> views(text)
+    // Its only function without arguments is `none`, which shows nothing.
+    GleamModule(_), "lustre/element" -> []
+    GleamModule(text), _ -> gleam_views(text)
   }
 }
 
@@ -85,28 +88,39 @@ pub fn views(source: String) -> List(View) {
 /// This runs for each imported module while a person types. Thus, it reads only
 /// the start of each function, in the form that `gleam format` writes.
 fn gleam_views(code: String) -> List(View) {
-  let parts = string.split("\n" <> code, "\npub fn ")
+  use <- bool.guard(!string.contains(code, "Element("), [])
+  let code = "\n" <> string.replace(code, "\r\n", "\n")
+  let parts = string.split(code, "\npub fn ")
   use #(before, function) <- list.filter_map(list.window_by_2(parts))
   let header = first_part(first_part(function, "{\n"), "\n\n")
   use <- bool.guard(!string.contains(header, "Element("), Error(Nil))
   use #(name, rest) <- result.try(string.split_once(header, "("))
-  use #(args, returned) <- result.try(
-    case text.split_top_level("(" <> without_comments(rest), "->") {
-      [args, returned] -> Ok(#(string.trim(args), string.trim(returned)))
-      _ -> Error(Nil)
-    },
-  )
+  use #(args, returned) <- result.try(result(without_comments(rest)))
   let is_element =
     string.starts_with(returned, "Element(")
     || string.contains(first_part(returned, "("), ".Element")
   use <- bool.guard(!is_element, Error(Nil))
   use args <- result.map(
-    string.slice(args, 1, string.length(args) - 2)
-    |> text.split_top_level(",")
+    text.split_top_level(args, ",")
     |> list.filter(fn(arg) { string.trim(arg) != "" })
     |> list.try_map(labeled),
   )
   View(name:, args: string.join(args, ", "), documentation: last_doc(before))
+}
+
+/// Splits the text after the name of a function and its `(` into the arguments
+/// and the type of the result. An argument can also have a `) ->` in its type.
+fn result(rest: String) -> Result(#(String, String), Nil) {
+  case list.reverse(string.split(rest, ") ->")) {
+    [returned, first, ..more] -> {
+      let count = fn(sign) { list.length(string.split(returned, sign)) }
+      // With no type for the result, the last `) ->` is in an argument.
+      use <- bool.guard(count("(") != count(")"), Error(Nil))
+      let args = string.join(list.reverse([first, ..more]), ") ->")
+      Ok(#(args, string.trim(returned)))
+    }
+    _ -> Error(Nil)
+  }
 }
 
 /// An argument of a Gleam function in the form that `args` has. In Gleam, an
@@ -198,8 +212,8 @@ pub fn find(
     "" -> Ok(#("", small_views(source)))
     _ -> {
       use module <- result.try(module(alias, script))
-      use views <- result.map(module_views(module, project))
-      #(module, views)
+      use source <- result.map(project.source_of(module))
+      #(module, module_views(module, source))
     }
   })
   use view <- result.map(list.find(views, fn(view) { view.name == name }))
@@ -244,7 +258,7 @@ pub fn state_names(
   let block = {
     use module <- result.try(module(string.drop_end(tag, 8), script))
     use source <- result.try(project.source_of(module))
-    sfc.only_block(source, "script")
+    sfc.only_block(source.text, "script")
   }
   case block {
     Error(Nil) -> #([], [])
