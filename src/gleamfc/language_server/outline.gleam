@@ -94,7 +94,7 @@ fn kind_number(kind: Kind) -> Int {
 }
 
 /// The arguments on one line, as in a function.
-fn parameters(args: String) -> String {
+pub fn parameters(args: String) -> String {
   let args = one_line(args)
   let args = case string.ends_with(args, ",") {
     True -> string.drop_end(args, 1)

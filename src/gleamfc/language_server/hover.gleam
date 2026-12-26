@@ -22,7 +22,7 @@ import gleamfc/text
 
 /// The answer to a hover request. It is null for a place with no text. The
 /// result is an error if Gleam knows more: in Gleam code, and in the call of a
-/// function that is not in a component file of the project.
+/// function that the server cannot read.
 pub fn hover(
   source: String,
   at: Position,
@@ -130,9 +130,10 @@ fn tag(
     script,
     project,
   ))
-  let place = case module {
-    "" -> "A small view of this file."
-    _ -> "From `" <> module <> ".gleamfc`."
+  let place = case module, project.source_of(module) {
+    "", _ -> "A small view of this file."
+    _, Ok(_) -> "From `" <> module <> ".gleamfc`."
+    _, Error(Nil) -> "From `" <> module <> ".gleam`."
   }
   paragraphs([code(call(tag, view)), view.documentation, place])
   <> local_state(tag, script, project)

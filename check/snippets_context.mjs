@@ -179,6 +179,15 @@ export const examples = {
       { kind: "file" },
       { kind: "markup", values: { price: "" } },
     ],
+    "migrate-parts": [
+      { kind: "file", path: "src/shop/panel.gleamfc" },
+      {
+        kind: "gleam",
+        before: "pub fn show(buttons: List(Element(msg)), rows: List(Element(msg))) {\n",
+        after: "}\n",
+        imports: { element: "lustre/element.{type Element}", panel: "shop/panel" },
+      },
+    ],
     "migrate-forms": [
       { kind: "markup" },
       {

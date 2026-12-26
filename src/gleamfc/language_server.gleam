@@ -692,6 +692,7 @@ fn in_markup(
   let project =
     components.Project(
       source_of: source_of(state, file, _),
+      gleam_source_of: gleam_source_of(state, file, _),
       modules: fn() { modules(state, file) },
       has_snippets: state.has_snippets,
     )
@@ -736,6 +737,20 @@ fn source_of(
     Ok(document) -> Ok(document.source)
     Error(Nil) -> to_path(file) |> result.try(state.read)
   }
+}
+
+/// The text of an ordinary Gleam module, for a call in `file`.
+fn gleam_source_of(
+  state: State,
+  file: String,
+  module: String,
+) -> Result(String, Nil) {
+  use source_directory <- result.try(to_path(split_path(file).0))
+  let path = module <> ".gleam"
+  use Nil <- result.try_recover(state.read(source_directory <> path))
+  let root = string.drop_end(source_directory, string.length("src/"))
+  use #(_, directory) <- list.find_map(dependencies(state, root))
+  state.read(directory <> "src/" <> path)
 }
 
 /// Sends a request with a position to `gleam lsp`. If the position is not in

@@ -53,6 +53,40 @@ pub fn the_place_of_the_cursor_test() {
 const button =
   "<script args='label: String, kind: String = \"a\", icon: Element(msg), children: List(Element(msg))'></script>"
 
+/// An ordinary Gleam module.
+const chart =
+  "import lustre/element.{type Element}
+
+/// Draws a line.
+///
+/// It is red.
+@deprecated(\"a\")
+pub fn view(
+  // The points, from left to right.
+  points points: List(#(Int, Int)),
+  on_select on_select: fn(Int) -> msg,
+  title title: String,
+) -> Element(msg) {
+  todo
+}
+
+pub fn axis(size size: Int, kind: String) -> Element(msg) {
+  todo
+}
+
+pub fn count(of points: List(Int)) -> Int {
+  todo
+}
+
+pub fn empty() -> element.Element(msg) {
+  element.none()
+}
+
+fn private(size size: Int) -> Element(msg) {
+  todo
+}
+"
+
 fn project(has_snippets: Bool) -> components.Project {
   let source_of = fn(module) {
     case module {
@@ -66,6 +100,8 @@ event.emit(\"finished\", b)
         )
       "ui/plain" -> Ok("<p>a</p>")
       "ui/kit" -> Ok("{#view pill(text: String)}{text}{/view}")
+      "ui/long" ->
+        Ok("<script args=\"\n  a: Int,\n  b: Int,\n\"></script>\n<p>a</p>")
       "ui/theme" -> Ok("<!-- Colors -->\n<style global>p { x: y; }</style>\n")
       _ -> Error(Nil)
     }
@@ -73,7 +109,13 @@ event.emit(\"finished\", b)
   let modules = fn() {
     ["ui/button", "ui/clock", "ui/plain", "ui/kit", "ui/theme"]
   }
-  components.Project(source_of:, modules:, has_snippets:)
+  let gleam_source_of = fn(module) {
+    case module {
+      "ui/chart" -> Ok(chart)
+      _ -> Error(Nil)
+    }
+  }
+  components.Project(source_of:, gleam_source_of:, modules:, has_snippets:)
 }
 
 /// The list at the cursor in a text.
@@ -183,4 +225,30 @@ pub fn the_classes_come_from_the_selectors_of_the_style_test() {
 pub fn a_file_with_only_styles_has_no_component_test() {
   assert labels("<|") |> list.contains("plain.view")
   assert !{ labels("<|") |> list.contains("theme.view") }
+}
+
+// ORDINARY GLEAM FUNCTIONS ----------------------------------------------------
+
+pub fn a_tag_can_call_the_functions_of_a_gleam_module_test() {
+  let text = "<script>\nimport ui/chart as line\n</script>\n<line.|"
+  let calls = list.filter(labels(text), string.starts_with(_, "line."))
+  // The other functions have an argument with no label, give no element, or are
+  // private.
+  assert calls == ["line.view", "line.empty"]
+}
+
+pub fn the_arguments_of_a_gleam_function_are_in_the_list_test() {
+  let text =
+    "<script>\nimport ui/chart\n</script>\n<chart.view points={a} |></chart.view>"
+  assert labels(text) == ["on_select", "title"]
+  assert select(text, "title", False) == string.replace(text, "|", "title=\"")
+}
+
+pub fn arguments_on_more_than_one_line_are_on_one_line_in_the_list_test() {
+  let text = "<script>\nimport ui/long\n</script>\n<long.|"
+  let assert Ok(item) =
+    list.find(complete(text, True), fn(item) {
+      json_value.get_string(item, ["label"]) == Ok("long.view")
+    })
+  assert json_value.get_string(item, ["detail"]) == Ok("(a: Int, b: Int)")
 }

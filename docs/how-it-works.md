@@ -153,7 +153,7 @@ sequenceDiagram
 | `src/gleamfc/language_server/place.gleam` | Finds the place of the cursor in markup that is not complete. |
 | `src/gleamfc/language_server/markup.gleam` | Makes the completion list for a place in the markup. |
 | `src/gleamfc/language_server/hover.gleam` | Makes the text about a name in the markup. |
-| `src/gleamfc/language_server/components.gleam` | Finds the component that a tag calls, with its arguments and its comment. |
+| `src/gleamfc/language_server/components.gleam` | Finds the component or the Gleam function that a tag calls, with its arguments and its comment. |
 | `src/gleamfc/language_server/html.gleam` | Lists the attributes and the events of HTML, and the addresses of their reference pages. |
 | `src/gleamfc/language_server/definition.gleam` | Finds the rules of a class in the markup. |
 | `src/gleamfc/language_server/classes.gleam` | Renames a class, and finds its uses, in the markup and in the style. |
@@ -198,7 +198,7 @@ You can also run each part from the repository root:
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 303 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 307 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `node check/snippets.mjs` | The code examples in the documents compile, also those in the tables of the syntax. If the text shows the generated code, gleamfc generates the same code. A new example, or a new table with markup, needs an entry in `check/snippets_context.mjs`. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, files with errors do not crash the compiler, each known error gives one message, and the language server gives correct places during random edits. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |

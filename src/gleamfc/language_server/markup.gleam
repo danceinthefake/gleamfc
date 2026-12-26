@@ -14,6 +14,7 @@ import gleamfc/language_server/html
 import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Object, String,
 }
+import gleamfc/language_server/outline
 import gleamfc/language_server/place.{
   type Open, type Place, Attribute, Block, Class, ClassCode, ClosingTag, Code,
   OpenBlock, OpenTag, Other, Slot, Tag, TagBlock,
@@ -198,15 +199,15 @@ fn tags(
 
 /// The tags that call the views of a module.
 fn functions(module: String, alias: String, project: Project) -> List(Item) {
-  project.source_of(module)
-  |> result.map(components.views)
+  components.module_views(module, project)
   |> result.unwrap([])
   |> list.map(component(alias <> ".", _))
 }
 
 /// `start` is the part of the tag before the name of the view.
 fn component(start: String, view: components.View) -> Item {
-  let item = plain(start <> view.name, Component, "(" <> view.args <> ")")
+  let detail = outline.parameters(view.args)
+  let item = plain(start <> view.name, Component, detail)
   Item(..item, documentation: view.documentation)
 }
 

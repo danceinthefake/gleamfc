@@ -9,12 +9,15 @@ import gleam/string
 import gleamfc/codegen
 import gleamfc/language_server/outline
 import gleamfc/sfc
+import gleamfc/text
 
 /// What the server knows about the project of a component file.
 pub type Project {
   Project(
     /// The text of the component file of a module.
     source_of: fn(String) -> Result(String, Nil),
+    /// The text of an ordinary Gleam module of the project or of a dependency.
+    gleam_source_of: fn(String) -> Result(String, Nil),
     /// The names of all modules that come from a component file.
     modules: fn() -> List(String),
     /// True if the editor can put the cursor in an inserted text.
@@ -22,14 +25,26 @@ pub type Project {
   )
 }
 
-/// A function of a component file that a tag can call.
+/// A function that a tag can call.
 pub type View {
   View(
     name: String,
     args: String,
-    /// The comment at the start of the file or before the small view.
+    /// The comment at the start of the file, before the small view, or before
+    /// the Gleam function.
     documentation: String,
   )
+}
+
+/// The functions of a module that a tag can call.
+pub fn module_views(
+  module: String,
+  project: Project,
+) -> Result(List(View), Nil) {
+  case project.source_of(module) {
+    Ok(source) -> Ok(views(source))
+    Error(Nil) -> project.gleam_source_of(module) |> result.map(gleam_views)
+  }
 }
 
 /// The views of a component file. A component with local state has the function
@@ -46,7 +61,10 @@ pub fn views(source: String) -> List(View) {
     _, Error(Nil) -> []
   }
   let small = small_views(source)
-  case main, small {
+  let functions =
+    result.map(script, fn(block) { gleam_views(block.content) })
+    |> result.unwrap([])
+  let views = case main, small {
     // A file with only markup has a view with no arguments.
     [], [] -> {
       let has_markup =
@@ -58,6 +76,76 @@ pub fn views(source: String) -> List(View) {
     }
     _, _ -> list.append(main, small)
   }
+  list.append(views, functions)
+}
+
+/// The public functions of Gleam code that a tag can call: the result is an
+/// element, and each argument has a label.
+///
+/// This runs for each imported module while a person types. Thus, it reads only
+/// the start of each function, in the form that `gleam format` writes.
+fn gleam_views(code: String) -> List(View) {
+  let parts = string.split("\n" <> code, "\npub fn ")
+  use #(before, function) <- list.filter_map(list.window_by_2(parts))
+  let header = first_part(first_part(function, "{\n"), "\n\n")
+  use <- bool.guard(!string.contains(header, "Element("), Error(Nil))
+  use #(name, rest) <- result.try(string.split_once(header, "("))
+  use #(args, returned) <- result.try(
+    case text.split_top_level("(" <> without_comments(rest), "->") {
+      [args, returned] -> Ok(#(string.trim(args), string.trim(returned)))
+      _ -> Error(Nil)
+    },
+  )
+  let is_element =
+    string.starts_with(returned, "Element(")
+    || string.contains(first_part(returned, "("), ".Element")
+  use <- bool.guard(!is_element, Error(Nil))
+  use args <- result.map(
+    string.slice(args, 1, string.length(args) - 2)
+    |> text.split_top_level(",")
+    |> list.filter(fn(arg) { string.trim(arg) != "" })
+    |> list.try_map(labeled),
+  )
+  View(name:, args: string.join(args, ", "), documentation: last_doc(before))
+}
+
+/// An argument of a Gleam function in the form that `args` has. In Gleam, an
+/// argument with only one name has no label, and a tag cannot give it.
+fn labeled(arg: String) -> Result(String, Nil) {
+  let #(names, annotation) = case string.split_once(arg, ":") {
+    Ok(#(names, annotation)) -> #(names, ": " <> string.trim(annotation))
+    Error(Nil) -> #(arg, "")
+  }
+  use #(label, _) <- result.map(string.split_once(string.trim(names), " "))
+  label <> annotation
+}
+
+fn first_part(text: String, separator: String) -> String {
+  string.split_once(text, separator)
+  |> result.map(fn(parts) { parts.0 })
+  |> result.unwrap(text)
+}
+
+fn without_comments(code: String) -> String {
+  string.split(code, "\n")
+  |> list.map(string.trim)
+  |> list.filter(fn(line) { !string.starts_with(line, "//") })
+  |> string.join(" ")
+}
+
+/// The `///` comment at the end of the code before a function.
+fn last_doc(code: String) -> String {
+  string.split(code, "\n")
+  |> list.reverse
+  |> list.drop_while(string.starts_with(_, "@"))
+  |> list.take_while(string.starts_with(_, "///"))
+  |> list.reverse
+  |> list.map(fn(line) {
+    case text.drop_start(line, 3) {
+      " " <> line | line -> line
+    }
+  })
+  |> string.join("\n")
 }
 
 /// The `{#view}` blocks of a component file.
@@ -110,8 +198,8 @@ pub fn find(
     "" -> Ok(#("", small_views(source)))
     _ -> {
       use module <- result.try(module(alias, script))
-      use source <- result.map(project.source_of(module))
-      #(module, views(source))
+      use views <- result.map(module_views(module, project))
+      #(module, views)
     }
   })
   use view <- result.map(list.find(views, fn(view) { view.name == name }))

@@ -22,7 +22,41 @@ event.emit(\"finished\", b)
 </script>"
 
 const script =
-  "<script>\nimport gleam/int\nimport ui/button\nimport ui/clock\n</script>\n"
+  "<script>\nimport gleam/int\nimport ui/button\nimport ui/clock\nimport ui/chart\n</script>\n"
+
+/// An ordinary Gleam module.
+const chart =
+  "import lustre/element.{type Element}
+
+/// Draws a line.
+///
+/// It is red.
+@deprecated(\"a\")
+pub fn view(
+  // The points, from left to right.
+  points points: List(#(Int, Int)),
+  on_select on_select: fn(Int) -> msg,
+  title title: String,
+) -> Element(msg) {
+  todo
+}
+
+pub fn axis(size size: Int, kind: String) -> Element(msg) {
+  todo
+}
+
+pub fn count(of points: List(Int)) -> Int {
+  todo
+}
+
+pub fn empty() -> element.Element(msg) {
+  element.none()
+}
+
+fn private(size size: Int) -> Element(msg) {
+  todo
+}
+"
 
 /// The name that the text is for, and the text. The name is empty if the server
 /// has no text for the place. The result is an error if Gleam gets the request.
@@ -40,8 +74,19 @@ fn hover(text: String) -> Result(#(String, String), Nil) {
       _ -> Error(Nil)
     }
   }
+  let gleam_source_of = fn(module) {
+    case module {
+      "ui/chart" -> Ok(chart)
+      _ -> Error(Nil)
+    }
+  }
   let project =
-    components.Project(source_of:, modules: fn() { [] }, has_snippets: True)
+    components.Project(
+      source_of:,
+      gleam_source_of:,
+      modules: fn() { [] },
+      has_snippets: True,
+    )
   use answer <- result.map(hover.hover(source, at, project))
   case answer {
     Null -> #("", "")
@@ -194,4 +239,27 @@ pub fn the_rules_of_a_class_are_also_in_other_rules_test() {
     "<style>\n@media print { .a { top: 0; } }\n.b {\n  .a {\n    left: 0;\n  }\n}\n</style>"
   assert style.rules_of(source, "a")
     == [".a { top: 0; }", ".a {\n  left: 0;\n}"]
+}
+
+pub fn a_gleam_function_shows_its_arguments_and_its_comment_test() {
+  let text =
+    "```gleam
+chart.view(
+  points: List(#(Int, Int)),
+  on_select: fn(Int) -> msg,
+  title: String,
+)
+```
+
+Draws a line.
+
+It is red.
+
+From `ui/chart.gleam`."
+  assert hover("<ch|art.view />") == Ok(#("chart.view", text))
+  let text =
+    "```gleam\non_select: fn(Int) -> msg\n```\n\nAn argument of `chart.view`."
+  assert hover("<chart.view on_sel|ect={a} />") == Ok(#("on_select", text))
+  // Gleam knows more about this function.
+  assert hover("<chart.ax|is size={1} />") == Error(Nil)
 }

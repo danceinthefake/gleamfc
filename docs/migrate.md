@@ -94,6 +94,39 @@ If a small view is for one page only, or if you have many small helpers, do not 
 
 A type that only these views use must be public: change `type Row` to `pub type Row`. In the same file, write `<.price cents={250} />`. In other files, write `<ui.price cents={250} />` if the file is `ui.gleamfc`. See [Small views in one file](spec.md#spec-template-views).
 
+<a id="migrate-parts"></a>
+### Move a large app in parts
+
+You do not have to move all views. A component file can call a function in a `.gleam` file as a tag, if each argument of the function has a label. For example, `<chart.view points={points} />` calls `pub fn view(points points: List(Int)) -> Element(msg)`.
+
+Two changes are necessary in the `.gleam` files that call a moved view:
+
+1. To put markup between the tags of a call, the view must have an argument with the name `children`. If the old function has the label `body`, change it in each call.
+2. The markup in a `{#slot}` is one `Element` and not a list. Put a list into `element.fragment`.
+
+`src/shop/panel.gleamfc`:
+
+```html
+<script args="title: String, controls: Element(msg), children: List(Element(msg))">
+</script>
+
+<section>
+  <h2>{title}</h2>
+  {@render controls}
+  {@render children}
+</section>
+```
+
+A call in a `.gleam` file:
+
+```gleam
+panel.view(
+  title: "Orders",
+  controls: element.fragment(buttons),
+  children: rows,
+)
+```
+
 <a id="migrate-callbacks"></a>
 ### Remove the callbacks
 
@@ -194,3 +227,5 @@ The third app controls a drill machine for circuit boards. Its main view is an S
 The fourth app is a task board that an Erlang server renders. The browser hydrates it, and it also works without JavaScript. Its page had 1,240 lines. The page module and 7 component files now have 1,045 lines together. All 57 tests of the app pass, after we changed one piece of markup for the second point in [Pages from a server](#migrate-server). In two runs with 1,350 random actions and 56 page loads, the pages were the same as in the old app. During hydration, gleamfc kept all 7,295 elements of the server pages. The old app replaced 7,174 of them, because it uses `element.none()` for an absent error message.
 
 The fifth project is a library of accessible components: an accordion, tabs, toggles, and a tooltip. Its 16 custom elements have local state, and most of their views are only a `<slot>`. Thus, the number of lines changed only from about 4,470 to about 4,090. After each of 1,500 random clicks, keys, and pointer moves, the elements, the attributes, the custom states, the focus, and the form data were the same as in the old version. Outside a browser, `element` now also renders the content of the shadow root. In the old version, that content needs JavaScript.
+
+The sixth app shows the processes and the memory of a running Erlang system. Its pages are one [server component](rendering-modes.md#modes-live) on Erlang. We moved 11 of its view modules and kept the others in Gleam, so both kinds call each other. These modules had about 3,220 lines and now have about 1,740. A part of this difference comes from long comments that we made shorter. All 239 tests of the web package pass. After each of 4,900 random steps, the elements, the attributes, the text, and the events were the same as in the old app. Only spaces at the start or the end of some texts and classes were different.

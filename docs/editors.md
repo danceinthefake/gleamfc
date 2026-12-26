@@ -151,6 +151,8 @@ The server gives a list of the names that fit at the cursor. The table uses `|` 
 | `{#slot \|` | The arguments that can get markup |
 | `</\|` | The tag that is open |
 
+The list also has the functions of an imported `.gleam` module that a tag can call. Such a function is public, returns an `Element`, and has a label for each argument.
+
 The list also works if the text is not complete or has an error. In Gleam code, for example in `{model.}`, the list comes from `gleam lsp`.
 
 The list does not have names that only your project knows, for example a `data-` attribute or a custom element from a different library. You can write them, because the compiler accepts each name.
@@ -163,6 +165,7 @@ Put the cursor on a name to read about it. In Neovim, press `K`. The table shows
 | Name | The text has |
 | --- | --- |
 | A component or a small view | The arguments with their types and defaults, the comment of the view, and the file |
+| A Gleam function that a tag calls | The arguments with their types, the `///` comment, and the file |
 | A component with local state | Its attributes and its events |
 | An argument or a slot | The type and the default |
 | An HTML element or attribute | The type that the attribute takes, and a link to the MDN reference |
