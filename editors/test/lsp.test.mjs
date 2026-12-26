@@ -296,5 +296,6 @@ test("Neovim uses the language server", { skip: !has_neovim }, async () => {
   assert.ok(result.outline.some((text) => /\bMsg\b/.test(text)), result.outline.join());
   assert.equal(result.formatted, true);
   assert.equal(result.imported, true);
+  assert.equal(result.moved, true);
   assert.deepEqual(result.renamed, { "counter.gleamfc": true, "panel.gleamfc": true });
 });

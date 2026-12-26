@@ -134,7 +134,7 @@ fn script_code(
 // ARGUMENTS -------------------------------------------------------------------
 
 /// `gleam format` uses the same width.
-const max_width = 80
+pub const max_width = 80
 
 /// Formats the value of `args` in the `<script>` tag at the end of `before`.
 fn script_tag(before: String, attributes: List(#(String, String))) -> String {
@@ -175,7 +175,7 @@ fn view_header(before: String, after: String) -> String {
 /// Writes the arguments on one line, or each one on its own line if the line
 /// is too long. `start` is the text before them, and `end` is the text after
 /// them on the same line.
-fn arguments(args: String, start: String, end: String) -> String {
+pub fn arguments(args: String, start: String, end: String) -> String {
   let start = last_part(start, "\n")
   let parameters =
     text.split_top_level(args, ",")

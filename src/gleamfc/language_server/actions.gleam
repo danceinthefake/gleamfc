@@ -157,6 +157,11 @@ fn file(
   }
 }
 
+/// The text of a file after some edits.
+pub fn applied(source: String, edits: List(JsonValue)) -> String {
+  apply(source, list.filter_map(edits, from_json))
+}
+
 fn from_json(edit: JsonValue) -> Result(Edit, Nil) {
   use range <- result.try(json_value.get(edit, ["range"]))
   use range <- result.try(positions.range_from_json(range))

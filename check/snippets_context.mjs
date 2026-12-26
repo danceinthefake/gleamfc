@@ -95,6 +95,10 @@ pub fn element(attributes, children) {
   "src/helpers/panel.gleamfc": `<script args="title: Element(msg)"></script>
 {@render title}
 `,
+  "src/task.gleam": `pub type Task {
+  Task(title: String)
+}
+`,
   "src/shop/state.gleam": `pub fn init(_flags: Nil) -> Int {
   0
 }
@@ -147,7 +151,13 @@ export const examples = {
       { kind: "file", path: "src/app.gleam" },
     ],
   },
-  "docs/editors.md": { "editors-hover": [{ kind: "file" }] },
+  "docs/editors.md": {
+    "editors-hover": [{ kind: "file" }],
+    "editors-new-view": [
+      { kind: "file", path: "src/components/tasks.gleamfc" },
+      { kind: "file", path: "src/components/tasks_moved.gleamfc" },
+    ],
+  },
   "docs/how-it-works.md": {
     "how-mapping": [
       {

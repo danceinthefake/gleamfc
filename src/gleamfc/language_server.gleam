@@ -35,6 +35,7 @@ import gleamfc/language_server/json_value.{
 }
 import gleamfc/language_server/markup
 import gleamfc/language_server/names
+import gleamfc/language_server/new_view
 import gleamfc/language_server/outline
 import gleamfc/language_server/positions.{
   type Position, type Positions, type Range, Position, Range,
@@ -63,6 +64,11 @@ pub opaque type State {
     /// Each rename and each list of references that is not complete, with the
     /// request that `gleam lsp` must answer next.
     searches: Dict(String, Search),
+    /// Each request for the actions of a selection. `gleam lsp` must first give
+    /// the arguments for a new view.
+    selections: Dict(String, Selected),
+    /// The action that makes a new view, for each request that has one.
+    new_views: Dict(String, JsonValue),
     /// The modules with a syntax error of Gleam. For these, `gleam lsp` answers
     /// with the places of an earlier text.
     syntax_errors: List(String),
@@ -74,6 +80,17 @@ pub opaque type State {
     format: fn(String) -> Result(String, String),
     /// True if the editor can put the cursor in an inserted text.
     has_snippets: Bool,
+  )
+}
+
+/// A question about the arguments of a new view. `trial` is the module that
+/// Gleam reads for the answer.
+type Selected {
+  Selected(
+    message: JsonValue,
+    file: String,
+    selection: new_view.Selection,
+    trial: String,
   )
 }
 
@@ -106,6 +123,8 @@ pub fn new(
     documents: dict.new(),
     pending: dict.new(),
     searches: dict.new(),
+    selections: dict.new(),
+    new_views: dict.new(),
     syntax_errors: [],
     read:,
     files:,
@@ -219,7 +238,8 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
     }
     Ok("textDocument/didChange"), _ -> {
       let #(state, stopped) = stop_searches(state)
-      let state = stop_actions(state)
+      let #(state, stopped_actions) = stop_actions(state)
+      let stopped = list.append(stopped, stopped_actions)
       let #(state, actions) = case
         json_value.get(message, ["params", "contentChanges"])
       {
@@ -258,7 +278,11 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
             _, Ok(_) -> start_search(state, message, id, file)
             _, _ -> ask(state, message, id, method, file)
           }
-        _, _ if method == code_action -> ask_actions(state, message, id, file)
+        _, _ if method == code_action ->
+          case ask_arguments(state, message, id, file) {
+            Ok(step) -> step
+            Error(Nil) -> ask_actions(state, message, id, file)
+          }
         _, _ -> #(state, [ToEditor(not_supported(id, method))])
       }
     }
@@ -770,6 +794,133 @@ fn generated_position(
   }
 }
 
+/// Asks for the arguments of a new view for the selected markup. `gleam lsp`
+/// gets a trial module for the question, and then the correct module again.
+fn ask_arguments(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  file: String,
+) -> Result(#(State, List(Action)), Nil) {
+  use <- bool.guard(!permits_kind(message, "refactor.extract"), Error(Nil))
+  use document <- result.try(dict.get(state.documents, file))
+  use positions <- result.try(option.to_result(document.positions, Nil))
+  use range <- result.try(json_value.get(message, ["params", "range"]))
+  use range <- result.try(positions.range_from_json(range))
+  // With an error, Gleam does not know all types.
+  let has_error =
+    state.syntax_errors != []
+    || list.any(document.gleam_diagnostics, fn(item) {
+      json_value.get(item, ["severity"]) == Ok(Int(1))
+    })
+  use <- bool.guard(range.start == range.end || has_error, Error(Nil))
+  use selection <- result.try(new_view.selection(document.source, range))
+  use trial <- result.try(
+    compile(state, new_view.trial(selection), file)
+    |> result.replace_error(Nil),
+  )
+  let trial = trial.module
+  use range <- result.map(new_view.trial_range(trial))
+
+  let uri = module_uri(file)
+  let question_id = String("gleamfc-view-" <> json_value.to_string(id))
+  let question =
+    Object([
+      #("jsonrpc", String("2.0")),
+      #("id", question_id),
+      #("method", String(code_action)),
+      #(
+        "params",
+        Object([
+          #("textDocument", Object([#("uri", String(uri))])),
+          #("range", positions.range_to_json(range)),
+          #("context", Object([#("diagnostics", Array([]))])),
+        ]),
+      ),
+    ])
+  let version = document.version + 2
+  let document = Document(..document, version:)
+  let selected = Selected(message:, file:, selection:, trial:)
+  let key = json_value.to_string(question_id)
+  let state =
+    State(
+      ..state,
+      documents: dict.insert(state.documents, file, document),
+      selections: dict.insert(state.selections, key, selected),
+    )
+  #(state, [
+    ToGleam(module_text(uri, version - 1, trial)),
+    ToGleam(question),
+    ToGleam(module_text(uri, version, positions.generated_code(positions))),
+  ])
+}
+
+/// False if the editor asks only for other kinds of actions, for example to
+/// sort the imports when it saves a file.
+fn permits_kind(message: JsonValue, kind: String) -> Bool {
+  case json_value.get(message, ["params", "context", "only"]) {
+    Ok(Array(kinds)) ->
+      list.any(kinds, fn(wanted) {
+        case wanted {
+          String("") -> True
+          String(wanted) ->
+            wanted == kind || string.starts_with(kind, wanted <> ".")
+          _ -> False
+        }
+      })
+    _ -> True
+  }
+}
+
+/// The action that moves the selection into a new view. `arguments` is the
+/// answer of Gleam.
+fn new_view_action(
+  state: State,
+  selected: Selected,
+  arguments: JsonValue,
+) -> Result(JsonValue, Nil) {
+  let Selected(file:, selection:, trial:, ..) = selected
+  let source = selection.before <> selection.markup <> selection.after
+  let name = new_view.free_name(source)
+  let find_module = fn(module, type_name) {
+    let found =
+      imports.modules_of_type(
+        type_name,
+        module_name(file),
+        importable(state, file),
+      )
+      |> list.filter(fn(name) {
+        list.last(string.split(name, "/")) == Ok(module)
+      })
+    case found {
+      [module] -> Ok(module)
+      _ -> Error(Nil)
+    }
+  }
+  use arguments <- result.try(new_view.arguments(arguments))
+  use edits <- result.try(new_view.edits(
+    selection,
+    name,
+    arguments,
+    find_module,
+  ))
+  use output <- result.try(
+    compile(state, actions.applied(source, edits), file)
+    |> result.replace_error(Nil),
+  )
+  case new_view.has_same_code(trial, output.module) {
+    False -> Error(Nil)
+    True ->
+      Ok(
+        Object([
+          #("title", String("Move to a new view `" <> name <> "`")),
+          #("kind", String("refactor.extract")),
+          #("edit", Object([#("changes", Object([#(file, Array(edits))]))])),
+        ]),
+      )
+  }
+}
+
 /// Asks for the code actions of a range. The diagnostics of the editor have
 /// positions in the component file, and Gleam does not need them.
 fn ask_actions(
@@ -813,9 +964,26 @@ fn ask_actions(
     Error(Nil) -> {
       let actions =
         own_actions(state, file, result.try(range, positions.range_from_json))
-      #(state, [ToEditor(answer(id, Array(actions)))])
+      let #(state, actions) = with_new_view(state, id, Array(actions))
+      #(state, [ToEditor(answer(id, actions))])
     }
   }
+}
+
+/// Adds the action for a new view to the other actions.
+fn with_new_view(
+  state: State,
+  id: JsonValue,
+  actions: JsonValue,
+) -> #(State, JsonValue) {
+  let key = json_value.to_string(id)
+  let new_views = dict.delete(state.new_views, key)
+  let all = case dict.get(state.new_views, key), actions {
+    Ok(action), Array(actions) -> Array([action, ..actions])
+    Ok(action), Null -> Array([action])
+    _, _ -> actions
+  }
+  #(State(..state, new_views:), all)
 }
 
 /// The actions of gleamfc for a range of a component file.
@@ -1135,7 +1303,7 @@ fn stop_searches(state: State) -> #(State, List(Action)) {
 
 /// The answer to each open request for code actions becomes null, because its
 /// edits are for the previous text.
-fn stop_actions(state: State) -> State {
+fn stop_actions(state: State) -> #(State, List(Action)) {
   let pending = {
     use _, request <- dict.map_values(state.pending)
     case request {
@@ -1143,7 +1311,16 @@ fn stop_actions(state: State) -> State {
       _ -> request
     }
   }
-  State(..state, pending:)
+  let answers =
+    list.map(dict.values(state.selections), fn(selected) {
+      json_value.get(selected.message, ["id"])
+      |> result.unwrap(Null)
+      |> answer(Null)
+      |> ToEditor
+    })
+  let state =
+    State(..state, pending:, selections: dict.new(), new_views: dict.new())
+  #(state, answers)
 }
 
 // FROM GLEAM ------------------------------------------------------------------
@@ -1153,6 +1330,29 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
   let id = json_value.get(message, ["id"])
   case json_value.get_string(message, ["method"]), id {
     Ok("textDocument/publishDiagnostics"), _ -> diagnosed(state, message)
+    Error(Nil), Ok(String("gleamfc-view-" <> _) as id) -> {
+      let key = json_value.to_string(id)
+      case dict.get(state.selections, key) {
+        Ok(selected) -> {
+          let selections = dict.delete(state.selections, key)
+          let state = State(..state, selections:)
+          let id =
+            json_value.get(selected.message, ["id"]) |> result.unwrap(Null)
+          let action =
+            json_value.get(message, ["result"])
+            |> result.try(new_view_action(state, selected, _))
+          let new_views = case action {
+            Ok(action) ->
+              dict.insert(state.new_views, json_value.to_string(id), action)
+            Error(Nil) -> state.new_views
+          }
+          let state = State(..state, new_views:)
+          ask_actions(state, selected.message, id, selected.file)
+        }
+        // The file changed.
+        Error(Nil) -> #(state, [])
+      }
+    }
     Error(Nil), Ok(String("gleamfc-" <> _) as id) -> {
       let key = json_value.to_string(id)
       let rest = State(..state, searches: dict.delete(state.searches, key))
@@ -1183,17 +1383,19 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
     Error(Nil), Ok(id) -> {
       let key = json_value.to_string(id)
       let pending = dict.delete(state.pending, key)
-      let message = case
+      let #(state, message) = case
         dict.get(state.pending, key),
         json_value.get(message, ["result"])
       {
-        Ok(#(method, file)), Ok(result) ->
-          json_value.set(
-            message,
-            "result",
-            answered(state, method, file, result),
-          )
-        _, _ -> message
+        Ok(#(method, file)), Ok(result) -> {
+          let result = answered(state, method, file, result)
+          let #(state, result) = case method == code_action {
+            True -> with_new_view(state, id, result)
+            False -> #(state, result)
+          }
+          #(state, json_value.set(message, "result", result))
+        }
+        _, _ -> #(state, message)
       }
       #(State(..state, pending:), [ToEditor(message)])
     }

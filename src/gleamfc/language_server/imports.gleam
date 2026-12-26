@@ -93,6 +93,19 @@ pub fn actions(
   ])
 }
 
+/// The names of the modules with a public type. A component file can import them
+/// all.
+pub fn modules_of_type(
+  name: String,
+  own: String,
+  modules: List(Module),
+) -> List(String) {
+  list.filter(modules, defines(_, Type(name)))
+  |> without_cycles(modules, own)
+  |> list.map(fn(module) { module.name })
+  |> list.unique
+}
+
 // DEFINITIONS -----------------------------------------------------------------
 
 fn defines(module: Module, missing: Missing) -> Bool {

@@ -71,6 +71,21 @@ local function result()
   wait('no import error', function() return #vim.diagnostic.get(buffer) == 0 end)
   local imported = vim.api.nvim_buf_line_count(buffer) == #lines
 
+  -- The selected lines become a new view. Then the text is the same as before.
+  local function has_line(pattern)
+    return vim.fn.search(pattern, 'cnw') > 0
+  end
+  at('{#if model.note is', 0)
+  vim.cmd('normal! V4j')
+  vim.lsp.buf.code_action({
+    apply = true,
+    filter = function(action) return action.title == 'Move to a new view `part`' end,
+  })
+  wait('view', function() return has_line('^{#view part(model: Model)}$') end)
+  local moved = has_line('^  <.part model={model} />$')
+  vim.cmd.undo()
+  wait('undo', function() return not has_line('^{#view part') end)
+
   -- A rename of a class changes the markup and the style.
   at('"count"', 2)
   vim.lsp.buf.rename('total', { name = 'gleamfc' })
@@ -99,6 +114,7 @@ local function result()
   return {
     formatted = formatted,
     imported = imported,
+    moved = moved,
     renamed = renamed,
     error = { text = text, message = found.message },
     hover = hover and hover.contents,

@@ -7,8 +7,10 @@ import gleam/result
 import gleam/string
 import gleamfc/compiler
 import gleamfc/language_server.{type Action, ToEditor, ToGleam, WriteModule}
+import gleamfc/language_server/actions
 import gleamfc/language_server/case_to_if
 import gleamfc/language_server/json_value.{type JsonValue}
+import gleamfc/language_server/new_view
 import gleamfc/language_server/positions.{Position, Range}
 
 const file = "file:///p/src/ui/a.gleamfc"
@@ -1240,4 +1242,215 @@ pub fn only_the_block_at_the_cursor_changes_test() {
     == [#("b is Ok(c)", Range(Position(0, 25), Position(0, 62)))]
   // The content of a branch is not a part of the tags.
   assert conditions(46) == []
+}
+
+// NEW VIEW --------------------------------------------------------------------
+
+/// The selection between two `|` in a text, and the text without them.
+fn select(marked: String) -> Result(new_view.Selection, Nil) {
+  let assert [before, markup, after] = string.split(marked, "|")
+  let start = positions.after(Position(0, 0), before)
+  let end = positions.after(start, markup)
+  new_view.selection(before <> markup <> after, Range(start, end))
+}
+
+/// The text of the file after the action. Gleam gives `arguments`.
+fn moved(marked: String, arguments: String) -> Result(String, Nil) {
+  let assert Ok(selection) = select(marked)
+  let source = string.replace(marked, "|", "")
+  let find_module = fn(module, name) {
+    case module, name {
+      "option", "Option" -> Ok("gleam/option")
+      _, _ -> Error(Nil)
+    }
+  }
+  new_view.edits(selection, new_view.free_name(source), arguments, find_module)
+  |> result.map(actions.applied(source, _))
+}
+
+pub fn a_selection_becomes_a_view_test() {
+  assert moved(
+      "<main>
+    |<b title=\"a
+    b\">{f(
+      x,
+    )}</b>
+    <i>{y}</i>
+|  </main>
+
+<!-- The other view. -->
+{#view other()}<hr>{/view}
+
+<style>
+b { color: red; }
+</style>
+",
+      "x: Int, y: String",
+    )
+    == Ok(
+      "<main>
+    <.part x={x} y={y} />
+  </main>
+
+{#view part(x: Int, y: String)}
+  <b title=\"a
+    b\">{f(
+    x,
+  )}</b>
+  <i>{y}</i>
+{/view}
+
+<!-- The other view. -->
+{#view other()}<hr>{/view}
+
+<style>
+b { color: red; }
+</style>
+",
+    )
+}
+
+pub fn a_new_view_in_another_view_test() {
+  assert moved("{#view part()}<p>a |<b>b</b>| c</p>{/view}\n<p>x</p>\n", "")
+    == Ok(
+      "{#view part()}<p>a <.part_2 /> c</p>{/view}
+
+{#view part_2()}
+  <b>b</b>
+{/view}
+<p>x</p>\n",
+    )
+}
+
+pub fn the_types_of_a_new_view_test() {
+  // A type from a module with no import gets an import.
+  let assert Ok(text) =
+    moved(
+      "<script>\nimport gleam/int\n</script>\n|<b>{f(x)}</b>|",
+      "x: option.Option(Int), y: List(gleamfc_element.Element(msg))",
+    )
+  assert string.contains(text, "import gleam/option\n")
+  assert string.contains(text, "x: option.Option(Int), y: List(Element(msg)))}")
+  assert moved("|<b>{x}</b>|", "x: other.Type") == Error(Nil)
+  // A view is public, so its types must be public. An alias has no such rule.
+  let script = fn(line) { "<script>\n" <> line <> "\n</script>\n|<b>{x}</b>|" }
+  assert moved(script("type Tab {\n  Tab\n}"), "x: Tab") == Error(Nil)
+  assert result.is_ok(moved(script("pub type Tab {\n  Tab\n}"), "x: Tab"))
+  assert result.is_ok(moved(script("type Tab =\n  Int"), "x: Int"))
+}
+
+pub fn a_long_call_of_a_new_view_test() {
+  let names = ["first", "second", "third", "fourth", "fifth", "sixth"]
+  let arguments =
+    list.map(names, string.append(_, "_value: Int")) |> string.join(", ")
+  let assert Ok(text) = moved("<p>\n  |<b>{x}</b>|\n</p>", arguments)
+  assert string.contains(
+    text,
+    "<p>\n  <.part\n    first_value={first_value}\n    second_value",
+  )
+  assert string.contains(text, "sixth_value={sixth_value}\n  />\n</p>")
+  assert string.contains(text, "{#view part(\n  first_value: Int,\n")
+}
+
+pub fn a_selection_that_cannot_be_a_view_test() {
+  let refused = fn(marked) { select(marked) == Error(Nil) }
+  assert refused("<p>|text|</p>")
+  assert refused("|<p>a|</p>")
+  assert refused("<p |class=\"{a}\"|>a</p>")
+  assert refused("<p>{|\"{\"|}</p>")
+  // Here, the trial module has an error.
+  let has_no_trial = fn(marked) {
+    let assert Ok(selection) = select(marked)
+    result.is_error(compiler.compile(new_view.trial(selection), "x", "x"))
+  }
+  assert has_no_trial("{#if a}|<b>x</b>{:else}<i>y</i>|{/if}")
+  assert has_no_trial("<p>|a</p><p>b{x}|</p>")
+  assert refused("<!-- |<b>x</b>| -->")
+  assert refused("<pre>|<b>x</b>|</pre>")
+  assert refused("<style>|a { b: c }|</style>")
+  assert refused("|<p>a</p><style>a { b: c }</style>|")
+  assert refused("|{#view a()}<p>a</p>{/view}|")
+  // The text after the selection uses the name.
+  assert refused("<p>|{@let a = f()}<b>{a}</b>|{a}</p>")
+  assert result.is_ok(select("<p>|{@let a = f()}<b>{a}</b>|{b}</p>"))
+  assert result.is_ok(select("<p>|<b>{@let a = f()}{a}</b>|{a}</p>"))
+}
+
+pub fn gleam_gives_the_arguments_of_a_new_view_test() {
+  let source = "<script args=\"name: String\"></script>\n<p><b>{name}</b></p>\n"
+  let #(state, first) = open(source)
+  let module = module_text(first)
+  let #(from, _) = range(source, "||<b>")
+  let #(to, _) = range(source, "</b>||")
+  let ask = fn(kind) {
+    language_server.from_editor(
+      state,
+      json(
+        "{\"id\":8,\"method\":\"textDocument/codeAction\",\"params\":{\"textDocument\":{\"uri\":\""
+        <> file
+        <> "\"},\"range\":{\"start\":"
+        <> from
+        <> ",\"end\":"
+        <> to
+        <> "},\"context\":{\"only\":[\""
+        <> kind
+        <> "\"],\"diagnostics\":[]}}}",
+      ),
+    )
+  }
+  // Gleam gets the correct module again directly after the question.
+  let assert #(state, [ToGleam(trial), ToGleam(question), ToGleam(again)]) =
+    ask("refactor")
+  assert string.contains(json_value.to_string(trial), "gleamfc_selection")
+  assert string.contains(
+    json_value.to_string(again),
+    json_value.to_string(json_value.String(module)),
+  )
+  let assert Ok(id) = json_value.get(question, ["id"])
+  let reply =
+    json(
+      "{\"id\":"
+      <> json_value.to_string(id)
+      <> ",\"result\":[{\"title\":\"Extract function\",\"edit\":{\"changes\":{\"m\":[{\"newText\":\"function(name)\"},{\"newText\":\"\\n\\nfn function(name: String) -> Element(msg) {\\n}\"}]}}}]}",
+    )
+  // Then Gleam gets the question of the editor.
+  let #(state, actions) = language_server.from_gleam(state, reply)
+  let answer = case actions {
+    [ToGleam(_)] ->
+      language_server.from_gleam(state, json("{\"id\":8,\"result\":null}")).1
+    _ -> actions
+  }
+  let assert [ToEditor(answer)] = answer
+  let answer = json_value.to_string(answer)
+  assert string.contains(answer, "Move to a new view `part`")
+  assert string.contains(answer, "<.part name={name} />")
+
+  // An editor that asks for another kind of action gets no trial.
+  assert list.length(ask("source.organizeImports").1) == 1
+}
+
+pub fn a_change_stops_the_question_about_a_new_view_test() {
+  let source = "<p><b>x</b></p>"
+  let #(state, _) = open(source)
+  let #(from, _) = range(source, "||<b>")
+  let #(to, _) = range(source, "</b>||")
+  let #(state, _) =
+    language_server.from_editor(
+      state,
+      json(
+        "{\"id\":8,\"method\":\"textDocument/codeAction\",\"params\":{\"textDocument\":{\"uri\":\""
+        <> file
+        <> "\"},\"range\":{\"start\":"
+        <> from
+        <> ",\"end\":"
+        <> to
+        <> "},\"context\":{\"diagnostics\":[]}}}",
+      ),
+    )
+  let #(state, actions) = change(state, "didChange", file, "<p>new</p>")
+  let assert [ToEditor(answer), ToGleam(_)] = actions
+  assert json_value.get(answer, ["id"]) == Ok(json_value.Int(8))
+  assert json_value.get(answer, ["result"]) == Ok(json_value.Null)
+  let late = json("{\"id\":\"gleamfc-view-8\",\"result\":[]}")
+  assert language_server.from_gleam(state, late).1 == []
 }

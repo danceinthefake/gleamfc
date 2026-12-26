@@ -256,9 +256,10 @@ A code action is a change that the server offers for the code below the cursor. 
 - **Correct a class.** If gleamfc shows a warning for a misspelled class, the action changes it to the class of the rule. If no element uses the class of the rule, a second action changes the rule. See [The style block](spec.md#spec-style).
 - **Add missing patterns.** In a `{#case}` block, the action adds an empty `{:is}` branch for each pattern that is not there.
 - **Change a `{#case}` to an `{#if}`.** If a `{#case}` has two branches and one of them is empty, the action writes the short form, for example `{#if user is Some(name)}`. Put the cursor on a tag of the block. See [Control blocks](spec.md#spec-template-blocks).
+- **Move markup to a new view.** Select one or more full elements or blocks, and press `gra`. The action moves them into a `{#view}` with an argument for each value that they use, and writes the call. See [Move markup to a new view](#editors-new-view).
 - **Generate a function.** For `{format(price)}` with no function `format`, the action adds the function to the end of the script. Its body is `todo`.
 
-gleamfc makes the actions for one name, for a class, and for an `{#if}`. gleamfc offers the `{#if}` only if the page stays the same. Thus, there is no action if the empty branch has a comment, or if Gleam reports a missing pattern. After the change, an import such as `None` can be unused, and Gleam then has an action to remove it.
+gleamfc makes the actions for one name, for a class, for an `{#if}`, and for a new view. gleamfc offers the `{#if}` only if the page stays the same. Thus, there is no action if the empty branch has a comment, or if Gleam reports a missing pattern. After the change, an import such as `None` can be unused, and Gleam then has an action to remove it.
 
 For a name, gleamfc looks for public types and constructors in your project and in the dependencies of your `gleam.toml`. It omits the internal modules of a dependency, and each module that already imports your component. The other actions come from `gleam lsp`, and gleamfc changes their edits to the component file. gleamfc does not offer an action of `gleam lsp` in these cases:
 
@@ -268,6 +269,51 @@ For a name, gleamfc looks for public types and constructors in your project and 
 - The action gives a new name to an argument of a view. Use [Rename a name](#editors-rename) for that, because it also changes the calls.
 
 `gleam lsp` 1.19 has some actions that give wrong code, for example "Pattern match on value" at a function capture. The same occurs in an ordinary `.gleam` file. If an action gives an error, undo it.
+
+<a id="editors-new-view"></a>
+### Move markup to a new view
+
+A long file is easier to read if its parts have names. In Neovim, select the lines of an element with `V`, press `gra`, and select "Move to a new view `part`". For example, select the `<li>` in this file:
+
+```html
+<script args="tasks: List(Task)">
+import task.{type Task}
+</script>
+
+<ul>
+  {#each tasks as task}
+    <li class="task">{task.title}</li>
+  {/each}
+</ul>
+```
+
+The result is a small view in the same file. See [Small views in one file](spec.md#spec-template-views).
+
+```html
+<script args="tasks: List(Task)">
+import task.{type Task}
+</script>
+
+<ul>
+  {#each tasks as task}
+    <.part task={task} />
+  {/each}
+</ul>
+
+{#view part(task: Task)}
+  <li class="task">{task.title}</li>
+{/view}
+```
+
+Then put the cursor on `part`, and press `grn` to give the view a good name.
+
+`gleam lsp` finds the values and their types. gleamfc gives it a trial module for that and then compares the generated code, so the page stays the same. There is no action in these cases:
+
+- The selection is only a part of an element, or only text.
+- The file has an error. Gleam then does not know all types.
+- The markup after the selection uses a name of a `{@let}` in the selection.
+- A value has a private type of the script. A `{#view}` is public, so make the type public first.
+- The selection is in a `<pre>`, or has a `<script>` or a `<style>` of the file.
 
 <a id="editors-lsp-other"></a>
 ### Setup in other editors

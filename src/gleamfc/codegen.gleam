@@ -385,7 +385,8 @@ fn bound_code(node: Node) -> List(String) {
   }
 }
 
-fn names_in(code: String) -> List(String) {
+/// The names and the numbers in some Gleam code.
+pub fn names_in(code: String) -> List(String) {
   string.to_graphemes(code)
   |> list.chunk(fn(c) { text.is_name_char(string.lowercase(c)) })
   |> list.map(string.concat)
