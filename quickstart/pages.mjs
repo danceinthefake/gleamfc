@@ -34,6 +34,7 @@ const isVisible = (locator) => locator.waitFor({ timeout: 6000 }).then(() => tru
 const heading = (name) => isVisible(page.getByRole("heading", { name, exact: true }));
 const link = (name) => page.getByRole("link", { name, exact: true });
 const path = () => new URL(page.url()).pathname;
+const title = (text) => page.waitForFunction((text) => document.title === text, text, { timeout: 3000 }).then(() => true, () => false);
 const current = () => page.locator("nav [aria-current=page]").allTextContents().then((names) => names.join());
 
 try {
@@ -46,16 +47,19 @@ try {
   await page.goto(url);
   check("1. the app starts at the home page", (await heading("Hello from gleamfc")) && (await current()) === "Home");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-home.png` });
+  check("1. the tab has the title of the home page", await title("cookbook"));
   // A new load of the page removes this value.
   await page.evaluate(() => (window.isSame = true));
   await page.getByRole("button", { name: "Count: 0" }).click();
   await link("About").click();
   check("1. a link opens a page", (await heading("About")) && path() === "/about" && (await current()) === "About");
+  check("2. the title changes with the page", await title("About - cookbook"));
   await page.goBack();
+  check("2. the title is correct after the Back button", await title("cookbook"));
   check("2. the Back button works, and the number stays", (await isVisible(page.getByRole("button", { name: "Count: 1" }))) && path() === "/");
   check("2. the browser loads the page only once", await page.evaluate(() => window.isSame === true));
   await page.goto(`${url}about`);
-  check("2. an address opens its page directly", await heading("About"));
+  check("2. an address opens its page directly", (await heading("About")) && (await title("About - cookbook")));
   await page.goto(`${url}wrong`);
   check("1. a wrong address has a page", (await heading("Page not found")) && (await current()) === "");
   await link("Go to the home page").click();
@@ -64,17 +68,17 @@ try {
   const start = dev.output.length;
   const output = () => dev.output.slice(start).replace(/\x1b\[[0-9;]*m/g, "");
   check("3. the first change is the type", change("add", 0, 1) === 1);
-  check("3. the terminal shows the missing address", await until(() => /src\/cookbook\/route\.gleam:[^]*Recipe\(id:\)/.test(output()), 8), output());
-  check("3. three changes complete the addresses", change("add", 1, 4) === 3);
+  check("3. the terminal shows the two functions", await until(() => /src\/cookbook\/route\.gleam:[^]*Recipe\(id:\)[^]*src\/cookbook\/route\.gleam:[^]*Recipe\(id:\)/.test(output()), 8), output());
+  check("3. four changes complete the addresses and the title", change("add", 1, 5) === 4);
   const [, message] = steps.add.match(/```text\n([^]*?)\n```/);
   check("3. the terminal shows the message of the text", await until(() => output().includes(message), 8), output());
-  check("3. the step has four more changes", change("add", 4) === 4);
+  check("3. the step has four more changes", change("add", 5) === 4);
   check("3. the menu has the new page", await isVisible(link("First recipe")), output().slice(-1500));
   await page.waitForTimeout(1200);
   await link("First recipe").click();
   check("3. the menu opens the first recipe", (await heading("Recipe 1")) && path() === "/recipes/1" && (await current()) === "First recipe");
   await link("Next recipe").click();
-  check("3. the link opens the next recipe", (await heading("Recipe 2")) && path() === "/recipes/2");
+  check("3. the link opens the next recipe", (await heading("Recipe 2")) && path() === "/recipes/2" && (await title("Recipe 2 - cookbook")));
   await page.goto(`${url}recipes/7`);
   check("3. the address of a recipe opens it", await heading("Recipe 7"));
   await page.goto(`${url}recipes/soup`);
@@ -109,7 +113,7 @@ for (const [name, fallback, status] of [["nginx", "index.html", 200], ["GitHub P
     response.end(readFileSync(isFile ? dist + file : `${dist}/${fallback}`));
   }).listen(0);
   await page.goto(`http://localhost:${server.address().port}/recipes/3`);
-  check(`5. an address opens its page on a server such as ${name}`, await heading("Recipe 3"));
+  check(`5. an address opens its page on a server such as ${name}`, (await heading("Recipe 3")) && (await title("Recipe 3 - cookbook")));
   server.close();
   server.closeAllConnections();
 }

@@ -173,6 +173,8 @@ A router needs no change. Keep the `Page` type, the functions for the addresses,
 
 Use `{#case}` here and not `{#if}`. If you add a page to the type, Gleam then reports the missing branch. If your app has no router yet, see [Add pages to an app that has code](pages.md#pages-existing).
 
+If the app has its own JavaScript for the title of the page, you can replace it with the effect `document.set_title(text)` of `gleamfc/document`.
+
 If each text of a page comes from a function with the same first argument, give the call a short name with `{@let}`:
 
 ```html

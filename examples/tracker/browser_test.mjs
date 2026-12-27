@@ -33,6 +33,7 @@ const search = "input[type=search]";
 
 await page.goto(base);
 await check("the list shows all issues", titles, length(5));
+await check("the tab shows the title of the app", () => page.title(), is("Issue tracker"));
 await check("markup in a title is text", titles, (all) => all[1].includes("<script>"));
 
 await page.fill(search, "PAGE");

@@ -36,7 +36,7 @@ If you did `init` without `--router` before, you can do it again with the option
 
 | File | Content |
 | --- | --- |
-| `src/cookbook/route.gleam` | The type `Page`, with one value for each page. `from_uri` gives the page of an address, and `href` gives the address of a page. |
+| `src/cookbook/route.gleam` | The type `Page`, with one value for each page. `from_uri` gives the page of an address, `href` gives the address of a page, and `title` gives its title. |
 | `src/cookbook/app.gleamfc` | The model, the messages, the menu, and the `{#case}` that selects the page. |
 | `src/cookbook/pages/home.gleamfc` | The home page. |
 | `src/cookbook/pages/about.gleamfc` | The page "About". |
@@ -48,6 +48,8 @@ The package [modem](https://hexdocs.pm/modem) connects the app and the address. 
 2. modem sends the message `PageOpened` with the new page.
 3. `update` puts the page into the model.
 4. The `{#case}` shows the component of that page.
+
+`update` also returns the effect of `document.set_title`, so the tab of the browser shows the title of the page. The history and a bookmark then have the correct name too.
 
 The Back button also sends `PageOpened`. After a reload, `init` reads the address with `modem.initial_uri`.
 
@@ -64,10 +66,16 @@ Start with the type. In `src/cookbook/route.gleam`, add this after `About`:
   Recipe(id: Int)
 ```
 
-Save the file. The terminal shows an error, because `href` has no address for the new page. In `src/cookbook/route.gleam`, add this after `About -> "/about"`:
+Save the file. The terminal shows two errors, because `href` and `title` do not know the new page. In `src/cookbook/route.gleam`, add this after `About -> "/about"`:
 
 ```gleam
     Recipe(id) -> "/recipes/" <> int.to_string(id)
+```
+
+In `src/cookbook/route.gleam`, add this after `About -> "About - cookbook"`:
+
+```gleam
+    Recipe(id) -> "Recipe " <> int.to_string(id) <> " - cookbook"
 ```
 
 In `src/cookbook/route.gleam`, add this after `["about"] -> About`:
@@ -87,13 +95,13 @@ import gleam/uri.{type Uri}
 
 Gleam does not tell you about a missing address in `from_uri`, because `_` accepts each address.
 
-Now the addresses are complete, and Gleam finds the next place, the component of the app:
+Now `route.gleam` is complete, and Gleam finds the next place, the component of the app:
 
 ```text
 error: Inexhaustive patterns
-   ┌─ src/cookbook/app.gleamfc:42:12
+   ┌─ src/cookbook/app.gleamfc:47:12
    │
-42 │     {#case model.page}
+47 │     {#case model.page}
    │            ^^^^^^^^^^
 
 This case expression does not have a pattern for all possible values. If it
@@ -142,6 +150,13 @@ In `src/cookbook/app.gleamfc`, add this after `<.link to={About} current={model.
 
 The menu now opens the first recipe. The link "Next recipe" opens `/recipes/2`.
 
+<a id="pages-title"></a>
+### A title with loaded data
+
+If the title needs data from a server, for example the name of a recipe, set it again when the data comes. In that branch of `update`, return `document.set_title(recipe.name)`.
+
+A `<title>` in the markup of a page has no effect, because the browser uses only the first one, in the `<head>`. gleamfc shows a warning for it. On a server, the title is in the page shell. See [The page shell](rendering-modes.md#modes-shell).
+
 <a id="pages-push"></a>
 ## 4. Open a page from `update`
 
@@ -189,7 +204,7 @@ The addresses start with `/`, so the app must be at the root of its domain.
 1. Run `gleam add modem`.
 2. Make a new project with `--router` in a different folder. Copy its `route.gleam`, and change the pages.
 3. Add `page: Page` to your model and `PageOpened(Page)` to your messages.
-4. In `init`, read the first page and return the effect of `modem.init`, as the new project does. If your app uses `lustre.simple`, change it to `lustre.application`, because `init` and `update` now return an effect too.
+4. In `init`, read the first page and return the effect of `modem.init`, as the new project does. Set the title there and for each `PageOpened`. If your app uses `lustre.simple`, change it to `lustre.application`, because `init` and `update` now return an effect too.
 5. In your view, select the page with `{#case model.page}`.
 
 To move a router that you wrote with Lustre, see [Pages with an address](migrate.md#migrate-router).

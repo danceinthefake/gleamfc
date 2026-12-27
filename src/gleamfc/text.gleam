@@ -2,6 +2,7 @@
 
 import gleam/bool
 import gleam/list
+import gleam/result
 import gleam/string
 
 /// Splits Gleam code at each `separator` that is not in parentheses,
@@ -193,4 +194,11 @@ pub fn first_line(text: String) -> String {
     Ok(#(line, _)) -> line
     Error(Nil) -> text
   }
+}
+
+/// The line and the column of the character after the text `before`.
+pub fn position(before: String) -> #(Int, Int) {
+  let lines = string.split(before, "\n")
+  let last = list.last(lines) |> result.unwrap("")
+  #(list.length(lines), string.length(last) + 1)
 }

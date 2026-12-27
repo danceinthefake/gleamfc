@@ -187,7 +187,7 @@ fn places_loop(
     [part, next, ..rest] -> {
       let before = before <> part
       let found = case is_class(before, next) {
-        True -> [position(before), ..found]
+        True -> [text.position(before), ..found]
         False -> found
       }
       places_loop([next, ..rest], class, before <> class, found)
@@ -213,10 +213,4 @@ fn is_class(before: String, after: String) -> Bool {
     |> result.unwrap(False)
   }
   in_value("\"") || in_value("'")
-}
-
-fn position(before: String) -> #(Int, Int) {
-  let lines = string.split(before, "\n")
-  let last = list.last(lines) |> result.unwrap("")
-  #(list.length(lines), string.length(last) + 1)
 }

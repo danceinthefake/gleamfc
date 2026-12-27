@@ -34,6 +34,16 @@ pub fn href(route: Route) -> String {
   }
 }
 
+/// The title of a page in the tab of the browser.
+pub fn title(route: Route) -> String {
+  case route {
+    Issues -> "Issue tracker"
+    Detail(id) -> "Issue " <> int.to_string(id) <> " - Issue tracker"
+    New -> "New issue - Issue tracker"
+    Statistics -> "Statistics - Issue tracker"
+  }
+}
+
 pub fn query(route: Route) -> option.Option(String) {
   case href(route) {
     "?" <> query -> option.Some(query)

@@ -74,7 +74,7 @@ pub fn files(name: String, starter: Starter) -> List(#(String, String)) {
   case starter {
     OnePage -> [#(in("app.gleamfc"), counter), main]
     Router -> [
-      #(route_path(name), route),
+      #(route_path(name), route(name)),
       #(in("pages/home.gleamfc"), home),
       #(in("pages/about.gleamfc"), about(name)),
       #(in("app.gleamfc"), app(name)),
@@ -180,13 +180,13 @@ button {
 "
 
 /// The pages and their addresses, in the project with a router.
-const route =
+fn route(name: String) -> String {
   "//// The pages of the app and their addresses.
 
 import gleam/uri.{type Uri}
 
-/// To add a page, add it here, in `from_uri`, and in `href`. Then Gleam tells
-/// you to add it to `app.gleamfc`.
+/// To add a page, add it here and in the three functions. Then Gleam tells you
+/// to add it to `app.gleamfc`.
 pub type Page {
   Home
   About
@@ -210,7 +210,17 @@ pub fn href(page: Page) -> String {
     NotFound -> \"/not-found\"
   }
 }
+
+/// The title of a page in the tab of the browser.
+pub fn title(page: Page) -> String {
+  case page {
+    Home -> \"" <> name <> "\"
+    About -> \"About - " <> name <> "\"
+    NotFound -> \"Page not found - " <> name <> "\"
+  }
+}
 "
+}
 
 const home =
   "<!-- The app keeps the count, so the number stays when you open a different page. -->
@@ -246,6 +256,7 @@ fn app(name: String) -> String {
 <script args=\"model: Model\">
 " <> imports([
     "gleam/result",
+    "gleamfc/document",
     "lustre/effect.{type Effect}",
     "modem",
     name <> "/pages/about",
@@ -267,14 +278,18 @@ pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
   // A click on a link sends a message, and the browser does not load the page
   // again.
   let links = modem.init(fn(address) { PageOpened(route.from_uri(address)) })
-  #(Model(page:, count: 0), links)
+  #(Model(page:, count: 0), effect.batch([links, show_title(page)]))
 }
 
 pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
   case msg {
-    PageOpened(page) -> #(Model(..model, page:), effect.none())
+    PageOpened(page) -> #(Model(..model, page:), show_title(page))
     Pressed -> #(Model(..model, count: model.count + 1), effect.none())
   }
+}
+
+fn show_title(page: Page) -> Effect(Msg) {
+  document.set_title(route.title(page))
 }
 </script>
 

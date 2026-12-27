@@ -21,15 +21,6 @@ pub fn after(delay: Int, message: fn(Int) -> msg) -> Effect(msg) {
 @external(javascript, "./browser_ffi.mjs", "after")
 fn do_after(delay: Int, then: fn() -> Nil) -> Nil
 
-/// Sets the text of the browser tab.
-pub fn title(text: String) -> Effect(msg) {
-  use _ <- effect.from
-  do_title(text)
-}
-
-@external(javascript, "./browser_ffi.mjs", "title")
-fn do_title(text: String) -> Nil
-
 /// Permits sound later. A browser starts a sound only after the person used
 /// the page.
 pub fn prepare_sound() -> Effect(msg) {

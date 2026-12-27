@@ -102,6 +102,8 @@ import lustre/element.{type Element}
 </html>
 ```
 
+If the title changes later in the browser, use the effect `document.set_title` of `gleamfc/document`.
+
 For CSR, the server renders the shell with `element.none()` as the content. For SSR and SSG, it renders the shell with the view of the component.
 
 <a id="modes-handoff"></a>

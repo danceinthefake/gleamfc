@@ -4,6 +4,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/uri.{type Uri}
+import gleamfc/document
 import lustre/effect.{type Effect}
 import modem
 import rsvp
@@ -77,7 +78,11 @@ pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
       comment: "",
       deleting: None,
     )
-  #(model, effect.batch([modem.init(PageOpened), load()]))
+  #(model, effect.batch([modem.init(PageOpened), show_title(route), load()]))
+}
+
+fn show_title(route: Route) -> Effect(Msg) {
+  document.set_title(route.title(route))
 }
 
 fn load() -> Effect(Msg) {
@@ -99,10 +104,10 @@ pub fn title_error(draft: Draft) -> Option(String) {
 
 pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
   case msg {
-    PageOpened(uri) -> #(
-      Model(..model, route: route.from_uri(uri), comment: "", deleting: None),
-      effect.none(),
-    )
+    PageOpened(uri) -> {
+      let route = route.from_uri(uri)
+      #(Model(..model, route:, comment: "", deleting: None), show_title(route))
+    }
     IssuesLoaded(Ok(issues)) -> #(
       Model(..model, issues: Loaded(issues)),
       effect.none(),

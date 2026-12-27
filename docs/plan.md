@@ -73,6 +73,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8rr. Faster answers in large files | In a component file with 33,000 characters, a change and a completion need about 0.1 seconds together, less than half of the time before. Most of the time was in the split of a text into characters. | Done |
 | 8ss. An app with a router | A seventh app of another person works in gleamfc, with a router, translations, forms, and web components. It showed three gaps: a handler that a call returns, generated names in messages, and no hint for `Option` with no import. | Done |
 | 8tt. A new project with pages | `init --router` writes an app with two pages, their addresses, and a page for a wrong address. A [tutorial](pages.md) adds a page to it, and a program does each step. The files of `init` now pass `gleam format --check`. | Done |
+| 8uu. A title for each page | `gleamfc/document.set_title` changes the title of the browser tab. Lustre has no function for it, and many apps have their own JavaScript. A `<title>` with no effect gives a warning. See [A title with loaded data](pages.md#pages-title). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |
@@ -89,7 +90,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | Components | A tag with a dot, for example `<button.view />`, calls a function. | It is explicit and needs no name lookup. |
 | Styles | Scoped by default, with `:global(...)` and `<style global>`. | Single-file components usually have scoped styles. |
 | Output | Formatted with `gleam format`. Committed to git. | `gleam format --check` passes, and a fresh clone builds. |
-| Runtime | No gleamfc runtime for views. The output calls Lustre only. gleamfc depends on Lustre for the small `gleamfc/hydration` helper. | Lustre stays the single runtime. |
+| Runtime | No gleamfc runtime for views. The output calls Lustre only. gleamfc depends on Lustre for its small helpers, for example `gleamfc/hydration` and `gleamfc/document`. | Lustre stays the single runtime. |
 | Targets | The views and the CLI work on JavaScript and Erlang. | SSR on the BEAM needs the same views on the server. |
 | SSR server | `mist` on the BEAM, in the example. | It is the main Gleam server stack. |
 | SSG | A small Gleam build module that writes `dist/`. No new dependency. | Static pages need only `to_document_string` and file writes. |

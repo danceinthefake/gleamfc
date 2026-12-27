@@ -12,6 +12,7 @@ import gleam/string
 import gleamfc/codegen
 import gleamfc/css
 import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
+import gleamfc/misplaced_title
 import gleamfc/misspelled
 import gleamfc/sfc.{type Block}
 import gleamfc/template.{type Node}
@@ -112,6 +113,8 @@ pub fn compile_in_project(
       )
     _, _ -> []
   }
+  let warnings =
+    list.append(warnings, misplaced_title.titles(source, component.markup))
   Ok(Output(module:, css: style_css, views:, script: script_position, warnings:))
 }
 

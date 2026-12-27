@@ -10,6 +10,7 @@ import gleam/int
 import gleam/json
 import gleam/result
 import gleam/string
+import gleamfc/document
 import lustre/component
 import lustre/effect.{type Effect}
 import lustre/event
@@ -95,7 +96,7 @@ fn tick(end: Int) -> Effect(Msg) {
 }
 
 fn show_title(model: Model) -> #(Model, Effect(Msg)) {
-  #(model, browser.title(time_text(model.left) <> " " <> model.label))
+  #(model, document.set_title(time_text(model.left) <> " " <> model.label))
 }
 
 /// The time as minutes and seconds, for example `04:59`.

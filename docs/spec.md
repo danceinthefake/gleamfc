@@ -160,6 +160,7 @@ An element is an HTML tag, for example `<div class="card">...</div>`. The compil
 5. `<svg>`, `<math>`, and the elements in them get their XML namespace (the name that tells a browser which language an element belongs to). The compiler then calls `element.namespaced`. An element that only SVG has, for example `<path>`, always gets the SVG namespace. Thus, a component can be a part of an icon.
 6. A doctype is an error, because `element.to_document_string` adds it.
 7. `<textarea>` and `<title>` can have only text and `{expressions}`. A browser shows markup there as text. For a condition, use a `case` expression.
+8. A `<title>` changes the title of the page only in the `<head>`. If an element of the visible page, for example a `<div>` or an `<h1>`, is around it or next to it, the compiler shows a warning. In an app, use the effect `gleamfc/document.set_title(text)`. It works in a browser. On a server, and in a server component, it does nothing.
 
 <a id="spec-template-nesting"></a>
 ### Nesting rules

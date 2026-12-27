@@ -6,7 +6,7 @@ This app counts the time of a task and of the breaks between tasks. It shows how
 | --- | --- |
 | The state of the app: the kind of session, the lengths, and the list | `src/timer/state.gleam` |
 | The clock, with its own state | `src/timer/clock.gleamfc` |
-| The time, the sound, and the tab title | `src/timer/browser.gleam`, `src/timer/browser_ffi.mjs` |
+| The time and the sound | `src/timer/browser.gleam`, `src/timer/browser_ffi.mjs` |
 | The page | `src/timer/app.gleamfc` |
 | The parts of the page | `src/timer/ui/` |
 

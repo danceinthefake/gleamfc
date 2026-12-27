@@ -1,6 +1,5 @@
 export const now = () => Date.now();
 export const after = (delay, then) => void setTimeout(then, delay);
-export const title = (text) => void (document.title = text);
 
 let audio;
 
