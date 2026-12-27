@@ -152,13 +152,6 @@ In `src/cookbook/app.gleamfc`, add this after `<.link to={About} current={model.
 
 The menu now opens the first recipe. The link "Next recipe" opens `/recipes/2`.
 
-<a id="pages-title"></a>
-### A title with loaded data
-
-If the title needs data from a server, for example the name of a recipe, set it again when the data comes. In that branch of `update`, return `document.set_title(recipe.name)`.
-
-A `<title>` in the markup of a page has no effect, because the browser uses only the first one, in the `<head>`. gleamfc shows a warning for it. On a server, the title is in the page shell. See [The page shell](rendering-modes.md#modes-shell).
-
 <a id="pages-push"></a>
 ## 4. Open a page from `update`
 
@@ -181,8 +174,173 @@ import gleam/option.{None}
 
 The two `None` values are for the query and the fragment, the parts of an address after `?` and `#`. If the Back button must not show the old page again, use `modem.replace`.
 
+<a id="pages-data"></a>
+## 5. Load data from a server
+
+The recipe pages have no recipes yet. Now the app loads them from the server. A request takes time, and it can fail, so the page needs three views: one while it waits, one after an error, and one with the data.
+
+First, make the data. The server of `dev` sends each file in `assets`. Make the file `assets/recipes.json`:
+
+```json
+[
+  { "id": 1, "name": "Tomato soup", "minutes": 30 },
+  { "id": 2, "name": "Pancakes", "minutes": 20 }
+]
+```
+
+The package [rsvp](https://hexdocs.pm/rsvp) sends requests. Open a second terminal in the project, and add the package:
+
+```sh
+gleam add rsvp
+```
+
+This part has no markup, so it goes into an ordinary Gleam module. Make the file `src/cookbook/recipes.gleam`:
+
+```gleam
+//// The recipes, and the request that loads them.
+
+import gleam/dynamic/decode.{type Decoder}
+import lustre/effect.{type Effect}
+import rsvp
+
+pub type Recipe {
+  Recipe(id: Int, name: String, minutes: Int)
+}
+
+/// Data from a server.
+pub type Load(data) {
+  Loading
+  Failed
+  Loaded(data)
+}
+
+/// Loads all recipes, and then sends a message with the result.
+pub fn load(message: fn(Load(List(Recipe))) -> msg) -> Effect(msg) {
+  let handler =
+    rsvp.expect_json(decode.list(decoder()), fn(result) {
+      case result {
+        Ok(recipes) -> message(Loaded(recipes))
+        Error(_) -> message(Failed)
+      }
+    })
+  rsvp.get("/recipes.json", handler)
+}
+
+fn decoder() -> Decoder(Recipe) {
+  use id <- decode.field("id", decode.int)
+  use name <- decode.field("name", decode.string)
+  use minutes <- decode.field("minutes", decode.int)
+  decode.success(Recipe(id:, name:, minutes:))
+}
+```
+
+- The type `Load` has one value for each of the three views. Thus, the model cannot have an error and data at the same time.
+- The *decoder* reads the JSON text. If a field is missing or has a different type, the result is an error.
+
+Now the page shows the three views. Replace the content of `src/cookbook/pages/recipe.gleamfc` with this:
+
+```html
+<script args="id: Int, recipes: Load(List(Recipe)), on_retry: msg">
+import cookbook/recipes.{type Load, type Recipe, Failed, Loaded, Loading}
+import cookbook/route
+import gleam/int
+import gleam/list
+</script>
+
+{#case recipes}
+  {:is Loading}
+    <p role="status">Loading the recipe...</p>
+  {:is Failed}
+    <p role="alert">The recipe did not load.</p>
+    <button on:click={on_retry}>Try again</button>
+  {:is Loaded(all)}
+    {#case list.find(all, fn(recipe) { recipe.id == id })}
+      {:is Ok(recipe)}
+        <h1>{recipe.name}</h1>
+        <p>Time: {int.to_string(recipe.minutes)} minutes</p>
+        <p><a href={route.href(route.Recipe(id + 1))}>Next recipe</a></p>
+      {:is Error(Nil)}
+        <h1>Recipe not found</h1>
+        <p><a href={route.href(route.Recipe(1))}>Go to the first recipe</a></p>
+    {/case}
+{/case}
+```
+
+A screen reader reads the text with `role="alert"` immediately. The button is important: without it, the user must load the full app again after a short network problem.
+
+The app keeps the recipes in its model. In `src/cookbook/app.gleamfc`, replace `Model(page: Page, count: Int)` with this:
+
+```gleam
+  Model(page: Page, count: Int, recipes: Load(List(Recipe)))
+```
+
+In `src/cookbook/app.gleamfc`, add this after `PageOpened(Page)`:
+
+```gleam
+  RecipesLoaded(Load(List(Recipe)))
+  RetryPressed
+```
+
+The request starts together with the app. In `src/cookbook/app.gleamfc`, replace `#(Model(page:, count: 0), effect.batch([links, show_title(page)]))` with this:
+
+```gleam
+  #(
+    Model(page:, count: 0, recipes: Loading),
+    effect.batch([links, show_title(page), recipes.load(RecipesLoaded)]),
+  )
+```
+
+In `src/cookbook/app.gleamfc`, add this after `case msg {`:
+
+```gleam
+    RecipesLoaded(recipes) -> #(Model(..model, recipes:), effect.none())
+    RetryPressed -> #(
+      Model(..model, recipes: Loading),
+      recipes.load(RecipesLoaded),
+    )
+```
+
+In `src/cookbook/app.gleamfc`, replace `<recipe.view id={id} />` with this:
+
+```html
+        <recipe.view id={id} recipes={model.recipes} on_retry={RetryPressed} />
+```
+
+In `src/cookbook/app.gleamfc`, replace `import cookbook/pages/recipe` with this:
+
+```gleam
+import cookbook/pages/recipe
+import cookbook/recipes.{type Load, type Recipe, Loading}
+```
+
+The menu now opens "Tomato soup". To see the error, write a wrong comma into `assets/recipes.json` and load the page again. Then correct the file and select "Try again".
+
+<a id="pages-data-page"></a>
+### Data for one page
+
+This app loads all recipes one time. If there are too many, load only the recipe of the page, each time `PageOpened` comes. Then a slow answer can come after the user opened a different page. Thus, put the ID into the message, for example `RecipeLoaded(id, result)`, and ignore the answer in `update` if its page is not open.
+
+<a id="pages-api"></a>
+### A different server during development
+
+If the data comes from your own server program, the browser does not give the answer to the app by default, because the program has a different port than `dev`. But `dev` can pass the requests to it. Add this to `gleam.toml`, with the port of your program, and start `dev` again:
+
+```toml
+[tools.lustre.dev]
+proxy = { from = "/api", to = "http://localhost:3000/api" }
+```
+
+A request to `/api/recipes` then goes to your program.
+
+<a id="pages-title"></a>
+### A title with loaded data
+
+If the title needs loaded data, for example the name of a recipe, set it again when the data comes. In that branch of `update`, return `document.set_title(recipe.name)`.
+
+A `<title>` in the markup of a page has no effect, because the browser uses only the first one, in the `<head>`. gleamfc shows a warning for it. On a server, the title is in the page shell. See [The page shell](rendering-modes.md#modes-shell).
+
 <a id="pages-publish"></a>
-## 5. Publish the app
+## 6. Publish the app
 
 Press Ctrl+C to stop `dev`. Then make the files for a web server:
 
@@ -195,6 +353,8 @@ The `dist` folder has only one page, `index.html`. If a user opens `/about` dire
 
 - nginx: write `try_files $uri /index.html;` in the `location /` block.
 - GitHub Pages, and other servers that send `404.html` for an unknown address: make a copy of `index.html` with the name `404.html`. The status of the answer is then 404, but the page works.
+
+With the first type of server, a request for a missing data file also gets `index.html`. rsvp accepts only JSON, so the page then shows the error with "Try again".
 
 The addresses start with `/`, so the app must be at the root of its domain.
 

@@ -115,12 +115,12 @@ export function instructions({ text, prefix, project }) {
 
   /** Does the changes of a step, from the number `from`, and gives their number. */
   function change(step, from = 0, to = Infinity) {
-    const instruction = /(?:(?<action>Replace the (?<part>script|markup|style) of|Make the file|Add this import at the start of the script of) `(?<path>.+?)`|In `(?<file>[^`]+)`, (?<edit>add|replace) (?:this after )?`(?<line>[^`]+)`(?: with this)?).*:\n\n```\w+\n(?<code>[^]*?)\n```$/gm;
+    const instruction = /(?:(?<action>Replace the (?<part>script|markup|style) of|Replace the content of|Make the file|Add this import at the start of the script of) `(?<path>.+?)`|In `(?<file>[^`]+)`, (?<edit>add|replace) (?:this after )?`(?<line>[^`]+)`(?: with this)?).*:\n\n```\w+\n(?<code>[^]*?)\n```$/gm;
     const all = [...steps[step].matchAll(instruction)].slice(from, to);
     for (const { groups } of all) {
       const { action, part, path, file, edit, line, code } = groups;
       if (file) changeLine(file, edit, line, code);
-      else if (action === "Make the file") write(path, `${code}\n`);
+      else if (["Make the file", "Replace the content of"].includes(action)) write(path, `${code}\n`);
       else changePart(path, part, code);
     }
     return all.length;

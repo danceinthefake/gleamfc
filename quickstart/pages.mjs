@@ -1,5 +1,5 @@
 // Follows docs/pages.md step by step. See README.md.
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { chromium } from "playwright";
 import { check, failures, follow, instructions, until } from "./tools.mjs";
@@ -113,28 +113,73 @@ try {
   check("4. the button opens the first recipe", (await heading("Recipe 1")) && path() === "/recipes/1", output().slice(-1500));
   await page.goBack();
   check("4. the Back button shows the home page", await isVisible(page.getByRole("button", { name: "Count: 1" })));
+
+  // Hex permits 100 requests in a minute, and `init` needs most of them.
+  const add = () => run("gleam add rsvp");
+  let added = add();
+  for (let i = 0; i < 2 && added.output.includes("rate limit"); i++) {
+    await page.waitForTimeout(61_000);
+    added = add();
+  }
+  check("5. gleam add works while dev runs", added.status === 0, added.output);
+  check("5. the step has nine changes", change("data") === 9);
+  await page.goto(`${url}recipes/1`);
+  const isLoaded = await until(async () => (await page.reload(), await page.getByRole("heading", { name: "Tomato soup" }).waitFor({ timeout: 900 }).then(() => true, () => false)), 3);
+  check("5. the page shows the recipe", isLoaded && (await isVisible(page.getByText("Time: 30 minutes"))), output().slice(-2500));
+  check("5. the changed files have the format of Gleam", isFormatted());
+  await link("Next recipe").click();
+  check("5. the next recipe needs no new request", await heading("Pancakes"));
+  await link("Next recipe").click();
+  check("5. a recipe that does not exist has a page", await heading("Recipe not found"));
+  // A slow answer, and then an answer with a wrong comma.
+  let answer;
+  await page.route("**/recipes.json", async (route) => (await new Promise((done) => (answer = done)), route.fulfill({ contentType: "application/json", body: '[{ "id": 1, },]' })), { times: 1 });
+  await page.goto(`${url}recipes/1`);
+  check("5. the page shows that it loads", await isVisible(page.getByRole("status")));
+  answer();
+  check("5. the page shows an error", await isVisible(page.getByRole("alert")));
+  await page.getByRole("button", { name: "Try again" }).click();
+  check("5. the button loads the recipes again", await heading("Tomato soup"));
   check("there is no warning at the end", !/warning/.test(output().slice(output().lastIndexOf("Compiled"))), output());
 } finally {
   dev.stop();
 }
+
+// A different server during development.
+const api = createServer((request, response) => response.end(`API ${request.url}`)).listen(3000);
+const [, settings] = steps.api.match(/```toml\n([^]*?)\n```/);
+writeFileSync(`${project}/gleam.toml`, `${readFileSync(`${project}/gleam.toml`, "utf8")}\n${settings}\n`);
+// The server stops a short time after dev.
+await until(async () => !(await isServed()), 10);
+const other = startDev();
+await until(isServed, 60);
+const passed = await fetch(`${url}api/recipes`).then((response) => response.text(), String);
+other.stop();
+api.close();
+api.closeAllConnections();
+check("5. dev passes requests to a different server", passed === "API /api/recipes", `${passed}\n${other.output}`);
 
 // The two kinds of server in the text. Both send files, and they answer an
 // unknown address with one page.
 const compile = run("gleam run -m gleamfc -- compile");
 const build = run("gleam run -m lustre/dev build");
 const dist = `${project}/dist`;
-check("5. the dist folder has the app", compile.status === 0 && ["index.html", "cookbook.js", "gleamfc.css"].every((name) => existsSync(`${dist}/${name}`)), build.output);
+check("6. the dist folder has the app", compile.status === 0 && ["index.html", "cookbook.js", "gleamfc.css"].every((name) => existsSync(`${dist}/${name}`)), build.output);
 copyFileSync(`${dist}/index.html`, `${dist}/404.html`);
 for (const [name, fallback, status] of [["nginx", "index.html", 200], ["GitHub Pages", "404.html", 404]]) {
-  const types = { js: "text/javascript", css: "text/css", html: "text/html" };
+  let isMissing = false;
+  const types = { js: "text/javascript", css: "text/css", html: "text/html", json: "application/json" };
   const server = createServer((request, response) => {
     const file = request.url === "/" ? "/index.html" : request.url;
-    const isFile = existsSync(dist + file);
+    const isFile = existsSync(dist + file) && !(isMissing && file === "/recipes.json");
     response.writeHead(isFile ? 200 : status, { "content-type": types[(isFile ? file : fallback).split(".").at(-1)] ?? "text/plain" });
     response.end(readFileSync(isFile ? dist + file : `${dist}/${fallback}`));
   }).listen(0);
-  await page.goto(`http://localhost:${server.address().port}/recipes/3`);
-  check(`5. an address opens its page on a server such as ${name}`, (await heading("Recipe 3")) && (await title("Recipe 3 - cookbook")));
+  await page.goto(`http://localhost:${server.address().port}/recipes/2`);
+  check(`6. an address opens its page on a server such as ${name}`, (await heading("Pancakes")) && (await title("Recipe 2 - cookbook")));
+  isMissing = true;
+  await page.reload();
+  check(`6. a missing data file shows an error on a server such as ${name}`, await isVisible(page.getByRole("alert")));
   server.close();
   server.closeAllConnections();
 }

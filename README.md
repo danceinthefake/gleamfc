@@ -179,7 +179,7 @@ The [spec](docs/spec.md) gives the full rules.
 | Document | Content |
 | --- | --- |
 | [docs/tutorial.md](docs/tutorial.md) | Make a small app, step by step. Start here. |
-| [docs/pages.md](docs/pages.md) | Make an app with pages that have their own addresses. |
+| [docs/pages.md](docs/pages.md) | Make an app with pages that have their own addresses, and load data from a server. |
 | [docs/migrate.md](docs/migrate.md) | Move an existing Lustre app, one view at a time. |
 | [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. |
 | [docs/spec.md](docs/spec.md) | The `.gleamfc` format, version 0. |
