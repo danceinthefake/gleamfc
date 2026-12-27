@@ -71,6 +71,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8pp. Move a sixth app of another person | A server component on Erlang, moved in parts. The editor now also completes and explains the ordinary Gleam functions that a tag calls. The guide has a part about a move in parts. See [Move a large app in parts](migrate.md#migrate-parts). | Done |
 | 8qq. Gleam functions with no import | The completion after `<` also offers the functions of modules that the file does not import, and adds the import. It leaves out each module that makes an import cycle. See [Complete the markup](editors.md#editors-completion). | Done |
 | 8rr. Faster answers in large files | In a component file with 33,000 characters, a change and a completion need about 0.1 seconds together, less than half of the time before. Most of the time was in the split of a text into characters. | Done |
+| 8ss. An app with a router | A seventh app of another person works in gleamfc, with a router, translations, forms, and web components. It showed three gaps: a handler that a call returns, generated names in messages, and no hint for `Option` with no import. | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

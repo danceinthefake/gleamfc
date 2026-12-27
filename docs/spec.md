@@ -283,6 +283,8 @@ A `submit` handler that is only a message does not get the fields of the form. T
 <form on:submit={fn(fields) { SentTo(room, fields) }}>
 ```
 
+If a function returns the handler, write `_` in the last call, for example `on:submit={sent(form)(_)}`.
+
 gleamfc does not know the types. Thus, in `on:submit={Sent}`, `Sent` is a message. If it is a function, the Gleam compiler reports a type error, and gleamfc adds a hint about `_`.
 
 To read other data from an event, write `.decode` after the event name. The handler is then a `Decoder(msg)`, and the compiler calls `event.on(name, decoder)`:
@@ -735,7 +737,9 @@ Gleam sometimes marks a range that starts in generated code. The location then g
 
 If the condition of an `{#if}` is not a `Bool`, Gleam reports the generated `True` and `False` and not the condition. gleamfc shows one message at the condition, with the expected type `Bool`. If the pattern of a condition matches each value, Gleam reports the generated `_`. gleamfc shows the message at the condition and tells you to use `{@let}`.
 
-If the type of the messages in some markup is a function, an event handler has no arguments. Gleam often reports the markup around the handler. gleamfc then adds a hint to the message.
+If the type of the messages in some markup is a function, an event handler has no arguments. Gleam often reports the markup around the handler. gleamfc then adds a hint to the message. There is also a hint for `Option`, `Some`, or `None` with no import.
+
+The generated module imports some modules with its own names, for example `gleamfc_element`. In a message, gleamfc writes the usual name, for example `element.Element(a)`.
 
 <a id="spec-cli-format"></a>
 ### Format the component files

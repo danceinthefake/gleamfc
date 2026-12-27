@@ -1484,10 +1484,11 @@ fn answered(
     "initialize", _ -> capabilities(result)
     "textDocument/definition", _ | "textDocument/typeDefinition", _ ->
       locations(state, result)
-    "textDocument/hover", Ok(positions) -> gleam_hover(positions, result)
+    "textDocument/hover", Ok(positions) ->
+      gleam_hover(positions, result) |> usual_names
     "textDocument/completion", Ok(positions) ->
       completion(positions, at, result)
-    "textDocument/signatureHelp", _ -> result
+    "textDocument/signatureHelp", _ -> usual_names(result)
     "textDocument/codeAction", Ok(_) -> {
       let has_error = list.contains(state.syntax_errors, module_uri(file))
       let own = own_actions(state, file, range)
@@ -1534,6 +1535,17 @@ fn capabilities(result: JsonValue) -> JsonValue {
     ),
     #("serverInfo", Object([#("name", String("gleamfc"))])),
   ])
+}
+
+/// `codegen.usual_names` for each text in an answer that only shows text.
+fn usual_names(value: JsonValue) -> JsonValue {
+  case value {
+    String(text) -> String(codegen.usual_names(text))
+    Array(items) -> Array(list.map(items, usual_names))
+    Object(fields) ->
+      Object(list.map(fields, fn(field) { #(field.0, usual_names(field.1)) }))
+    _ -> value
+  }
 }
 
 fn gleam_hover(positions: Positions, result: JsonValue) -> JsonValue {
@@ -1752,6 +1764,10 @@ fn completion_item(
     }
     Error(Nil) -> Ok(item)
   })
+  let item = case json_value.get(item, ["detail"]) {
+    Ok(detail) -> json_value.set(item, "detail", usual_names(detail))
+    Error(Nil) -> item
+  }
   case json_value.get(item, ["additionalTextEdits"]) {
     Ok(Array(edits)) ->
       list.try_map(edits, fn(edit) {
@@ -1923,13 +1939,12 @@ fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {
   }
   let item = json_value.delete(item, "relatedInformation")
   let message = json_value.get_string(item, ["message"]) |> result.unwrap("")
-  let #(item, message) = case sourcemap.hint(message) {
-    Error(Nil) -> #(item, message)
-    Ok(hint) -> {
-      let message = message <> "\n\n" <> hint
-      #(json_value.set(item, "message", String(message)), message)
-    }
+  let message = case sourcemap.hint(message) {
+    Error(Nil) -> message
+    Ok(hint) -> message <> "\n\n" <> hint
   }
+  let message = codegen.usual_names(message)
+  let item = json_value.set(item, "message", String(message))
   case place, condition {
     Ok(range), _ ->
       json_value.set(item, "range", positions.range_to_json(range))

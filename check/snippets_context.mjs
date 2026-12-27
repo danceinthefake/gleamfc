@@ -199,6 +199,19 @@ export const examples = {
         after: "{#view field(label: String, children: List(Element(msg)))}{label}{@render children}{/view}",
       },
     ],
+    "migrate-router": [
+      {
+        kind: "markup",
+        args: "model: Model",
+        values: { model: "pub type Page {\n  HomePage\n  OrderPage(id: String)\n  NotFoundPage\n}\n\npub type Model {\n  Model(page: Page)\n}", id: "" },
+        after: "{#view home()}<p>a</p>{/view}\n{#view order(id: String)}<p>{id}</p>{/view}",
+      },
+      {
+        kind: "markup",
+        values: { language: 'pub const language = "en"', translate: "pub fn translate(language: String, key: String) -> String {\n  language <> key\n}" },
+      },
+    ],
+    "migrate-web-components": [{ kind: "markup", imports: { json: "gleam/json" } }],
   },
   "docs/rendering-modes.md": {
     "modes-shell": [{ kind: "file" }],

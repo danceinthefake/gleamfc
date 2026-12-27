@@ -1040,7 +1040,17 @@ pub fn rewrite(output: String, modules: List(Module)) -> String {
   |> split_messages([])
   |> unique_messages([])
   |> list.flat_map(add_hint)
+  |> list.map(usual_names)
   |> string.join("\n")
+}
+
+/// `codegen.usual_names` for the text of a message, but not for a line of
+/// code, because the marks below it depend on its length.
+fn usual_names(line: String) -> String {
+  case string.contains(line, "│") {
+    True -> line
+    False -> codegen.usual_names(line)
+  }
 }
 
 /// Removes the messages about some files from the output of `rewrite`. The
@@ -1357,14 +1367,23 @@ pub fn hint(message: String) -> Result(String, Nil) {
         Error(Nil) -> False
       }
     })
-  let has_no_model =
-    // Only the messages of the compiler start with `error: `.
-    {
-      string.contains(message, "error: Unknown ")
-      || string.starts_with(message, "Unknown ")
-    }
-    && string.contains(message, "name `model`")
+  // Only the messages of the compiler start with `error: `.
+  let is_unknown =
+    string.contains(message, "error: Unknown ")
+    || string.starts_with(message, "Unknown ")
+  let has_no_model = is_unknown && string.contains(message, "name `model`")
+  let has_no_option =
+    is_unknown
+    && list.any(
+      ["type `Option`", "constructor `Some`", "constructor `None`"],
+      fn(name) { string.contains(message, name) },
+    )
   case private_type, is_function_message {
+    _, _ if has_no_option ->
+      Ok(
+        "Hint: Add this import to the script:
+import gleam/option.{type Option, None, Some}",
+      )
     _, _ if is_element_as_text ->
       Ok("Hint: {...} shows text. To show an element, write {@render ...}.")
     _, _ if has_no_model ->

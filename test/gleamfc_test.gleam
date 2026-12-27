@@ -1221,6 +1221,37 @@ pub fn an_element_in_braces_has_a_hint_test() {
     == Error(Nil)
 }
 
+pub fn a_missing_import_of_option_has_a_hint_test() {
+  let hint =
+    Ok(
+      "Hint: Add this import to the script:\nimport gleam/option.{type Option, None, Some}",
+    )
+  let type_ = "The type `Option` is not defined or imported in this module.\n"
+  let constructor = fn(name) {
+    "The custom type variant constructor `" <> name <> "` is not in scope here."
+  }
+  assert sourcemap.hint("error: Unknown type\n\n" <> type_) == hint
+  assert sourcemap.hint("Unknown type\n" <> type_) == hint
+  assert sourcemap.hint("error: Unknown variable\n\n" <> constructor("Some"))
+    == hint
+  assert sourcemap.hint("Unknown variable\n" <> constructor("None")) == hint
+  assert sourcemap.hint("Unknown variable\n" <> constructor("Someone"))
+    == Error(Nil)
+}
+
+pub fn messages_have_the_usual_names_of_modules_test() {
+  let output =
+    sourcemap.rewrite(
+      "error: Type mismatch\n  ┌─ src/a.gleam:1:1\n  │\n1 │ gleamfc_element.none()\n  │ ^^^\n\n    List(gleamfc_element.Element(gleamfc_decode.Decoder(a)))",
+      [],
+    )
+  assert string.contains(output, "1 │ gleamfc_element.none()")
+  assert string.ends_with(
+    output,
+    "    List(element.Element(decode.Decoder(a)))",
+  )
+}
+
 pub fn a_missing_model_has_a_hint_test() {
   let assert Ok(hint) =
     sourcemap.hint(
@@ -2043,6 +2074,14 @@ pub fn a_submit_handler_is_a_message_or_takes_the_fields_test() {
     == "fn(_) { case a { Some(_) -> A _ -> B } }"
   assert handler("Sent(_)") == "Sent(_)"
   assert handler("state.Sent(1, fields: _)") == "state.Sent(1, fields: _)"
+  // A call can return the function.
+  assert handler("sent(form)(_)") == "sent(form)(_)"
+  assert handler("a.b(\")(\", [1])(x)(1, to: _)")
+    == "a.b(\")(\", [1])(x)(1, to: _)"
+  assert handler("handlers(x).submit(_)") == "handlers(x).submit(_)"
+  assert handler("sent(_)(form)") == "fn(_) { sent(_)(form) }"
+  assert handler("sent(form)(wrap(_))") == "fn(_) { sent(form)(wrap(_)) }"
+  assert handler("form |> sent(_)") == "fn(_) { form |> sent(_) }"
   assert handler("fn(fields) { Sent(fields) }") == "fn(fields) { Sent(fields) }"
 }
 

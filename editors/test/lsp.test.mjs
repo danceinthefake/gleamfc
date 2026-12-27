@@ -305,6 +305,14 @@ const hints = {
     `${source}\n{#view probe()}<p>{int.to_string(model.count)}</p>{/view}\n`,
     /A view gets only its own arguments/,
   ],
+  "an option with no import": [
+    replace("import gleam/option.{type Option, None, Some}\n", ""),
+    /import gleam\/option\.\{type Option, None, Some\}/,
+  ],
+  "a number as an element": [
+    edit("{@render model.count}"),
+    /\n\s*(List\()?element\.Element\(/,
+  ],
   "a private type": [
     script('fn hidden(_: Hidden) -> String {\n  ""\n}\n\ntype Hidden {\n  Hidden\n}')
       + "\n{#view probe(a: Hidden)}<p>{hidden(a)}</p>{/view}\n",

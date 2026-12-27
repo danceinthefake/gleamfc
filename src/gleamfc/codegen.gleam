@@ -85,6 +85,16 @@ const used_modules = [
   #("gleam/string", "gleamfc_string"),
 ]
 
+/// Changes the names of modules that only the generated code has. A message of
+/// Gleam has `gleamfc_element.Element(a)`, and the person knows
+/// `element.Element(a)`.
+pub fn usual_names(message: String) -> String {
+  use <- bool.guard(!string.contains(message, "gleamfc_"), message)
+  use message, #(module, alias) <- list.fold(used_modules, message)
+  let name = string.split(module, "/") |> list.last |> result.unwrap(module)
+  string.replace(message, alias <> ".", name <> ".")
+}
+
 /// Writes the module. `source_path` is the path of the component file, for
 /// the header. `views` has the functions to write, in order. `scope_class` is the class to add to each element, if any.
 /// `stateful` is set for a component with local state. `optional` has the

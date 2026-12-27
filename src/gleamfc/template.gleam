@@ -1457,34 +1457,58 @@ fn handler_problem(
 }
 
 /// True if the code is a function that is written there: `fn(a) { ... }`, or
-/// a call with `_` as an argument, for example `Sent(_)`. gleamfc does not
-/// know the types, so a name such as `Sent` is not a function here.
+/// a call with `_` as an argument, for example `Sent(_)` or `sent(form)(_)`.
+/// gleamfc does not know the types, so a name such as `Sent` is not a function
+/// here.
 pub fn takes_value(code: String) -> Bool {
-  let is_capture = case string.split_once(code, "(") {
-    Error(Nil) -> False
-    Ok(#(function, arguments)) -> {
-      let is_name =
-        string.split(string.trim(function), ".")
-        |> list.all(fn(part) { text.is_name(string.lowercase(part)) })
-      let is_hole = fn(argument) {
-        let argument = string.trim(argument)
-        argument == "_"
-        || case string.split_once(argument, ":") {
-          Ok(#(_, value)) -> string.trim(value) == "_"
-          Error(Nil) -> False
-        }
-      }
-      is_name
-      && string.ends_with(arguments, ")")
-      && list.any(
-        text.split_top_level(string.drop_end(arguments, 1), ","),
-        is_hole,
-      )
+  let #(callee, arguments) = last_call(text.graphemes(code), 0, [], [])
+  let is_name =
+    string.split(callee, ".")
+    |> list.all(fn(part) { text.is_name(string.lowercase(part)) })
+  let is_hole = fn(argument) {
+    let argument = string.trim(argument)
+    argument == "_"
+    || case string.split_once(argument, ":") {
+      Ok(#(_, value)) -> string.trim(value) == "_"
+      Error(Nil) -> False
     }
   }
+  let is_capture =
+    is_name
+    && string.ends_with(code, ")")
+    && list.any(text.split_top_level(arguments, ","), is_hole)
   is_capture
   || string.starts_with(code, "fn(")
   || string.starts_with(code, "fn (")
+}
+
+/// Reads code such as `a.b(c)(d)`. The result is the text that is not in
+/// parentheses, `a.b`, and the arguments of the last call, `d`.
+fn last_call(
+  chars: List(String),
+  depth: Int,
+  callee: List(String),
+  arguments: List(String),
+) -> #(String, String) {
+  let join = fn(chars) { string.concat(list.reverse(chars)) }
+  case chars, depth {
+    [], _ -> #(join(callee), join(arguments))
+    ["(", ..rest], 0 -> last_call(rest, 1, callee, [])
+    [")", ..rest], 1 -> last_call(rest, 0, callee, arguments)
+    [char, ..rest], 0 -> last_call(rest, 0, [char, ..callee], arguments)
+    ["\"", ..rest], _ -> {
+      let #(arguments, rest) = text.take_string(rest, "\"", ["\"", ..arguments])
+      last_call(rest, depth, callee, arguments)
+    }
+    [char, ..rest], _ -> {
+      let depth = case char {
+        "(" | "[" | "{" -> depth + 1
+        ")" | "]" | "}" -> depth - 1
+        _ -> depth
+      }
+      last_call(rest, depth, callee, [char, ..arguments])
+    }
+  }
 }
 
 fn modifier(word: String) -> Result(Modifier, Nil) {

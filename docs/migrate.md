@@ -155,6 +155,47 @@ If a message needs a number, write the conversion in the handler:
 </.field>
 ```
 
+<a id="migrate-router"></a>
+### Pages with an address
+
+A router needs no change. Keep the `Page` type, the functions for the addresses, and the messages of `modem` in the state module. Then write one component file that selects the page:
+
+```html
+{#case model.page}
+  {:is HomePage}
+    <.home />
+  {:is OrderPage(id)}
+    <.order id={id} />
+  {:is NotFoundPage}
+    <p>There is no page at this address.</p>
+{/case}
+```
+
+Use `{#case}` here and not `{#if}`. If you add a page to the type, Gleam then reports the missing branch.
+
+If each text of a page comes from a function with the same first argument, give the call a short name with `{@let}`:
+
+```html
+<header>
+  {@let t = translate(language, _)}
+  <h1>{t("title")}</h1>
+  <p>{t("welcome")}</p>
+</header>
+```
+
+<a id="migrate-web-components"></a>
+### Web components from a different library
+
+Write the tag of the web component as usual. If it needs a property and not an attribute, add `attribute.property` in braces. The name of an event keeps its capital letters, and `.decode` reads its data:
+
+```html
+<my-input
+  label="Name"
+  {attribute.property("value", json.string(name))}
+  on:valueChange.decode={decode.at(["detail", "value"], decode.string) |> decode.map(Typed)}
+></my-input>
+```
+
 <a id="migrate-table"></a>
 ### What to write
 
@@ -229,3 +270,5 @@ The fourth app is a task board that an Erlang server renders. The browser hydrat
 The fifth project is a library of accessible components: an accordion, tabs, toggles, and a tooltip. Its 16 custom elements have local state, and most of their views are only a `<slot>`. Thus, the number of lines changed only from about 4,470 to about 4,090. After each of 1,500 random clicks, keys, and pointer moves, the elements, the attributes, the custom states, the focus, and the form data were the same as in the old version. Outside a browser, `element` now also renders the content of the shadow root. In the old version, that content needs JavaScript.
 
 The sixth app shows the processes and the memory of a running Erlang system. Its pages are one [server component](rendering-modes.md#modes-live) on Erlang. We moved 11 of its view modules and kept the others in Gleam, so both kinds call each other. These modules had about 3,220 lines and now have about 1,740. A part of this difference comes from long comments that we made shorter. All 239 tests of the web package pass. After each of 4,900 random steps, the elements, the attributes, the text, and the events were the same as in the old app. Only spaces at the start or the end of some texts and classes were different.
+
+The seventh app is for the bookings of a large scout camp. It has a router with six types of pages, translations, forms, and web components from a different library. Its views had about 3,580 lines, and now 11 component files have about 1,780. A part of this difference comes from fewer arguments and from one view for three similar search fields. You can do both in Lustre too. All 155 tests of the app pass. In 30 random walks with about 9,000 actions, the elements, the attributes, the text, the address, and the requests to the server were the same as in the old app. This comparison ignores spaces at the start and the end of a text. In 4 more walks that compare these spaces, they were the same too.
