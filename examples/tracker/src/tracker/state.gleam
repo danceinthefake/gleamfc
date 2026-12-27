@@ -106,7 +106,13 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
   case msg {
     PageOpened(uri) -> {
       let route = route.from_uri(uri)
-      #(Model(..model, route:, comment: "", deleting: None), show_title(route))
+      #(
+        Model(..model, route:, comment: "", deleting: None),
+        case route == model.route {
+          True -> effect.none()
+          False -> effect.batch([show_title(route), document.focus("page")])
+        },
+      )
     }
     IssuesLoaded(Ok(issues)) -> #(
       Model(..model, issues: Loaded(issues)),

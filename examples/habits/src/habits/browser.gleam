@@ -55,12 +55,3 @@ pub fn on_save(key: String, message: fn(String) -> msg) -> Effect(msg) {
 
 @external(javascript, "./browser_ffi.mjs", "on_save")
 fn do_on_save(key: String, send: fn(String) -> Nil) -> Nil
-
-/// Puts the focus on the element with this ID, after the next render.
-pub fn focus(id: String) -> Effect(msg) {
-  use _, _ <- effect.after_paint
-  do_focus(id)
-}
-
-@external(javascript, "./browser_ffi.mjs", "focus")
-fn do_focus(id: String) -> Nil

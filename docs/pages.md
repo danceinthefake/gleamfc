@@ -51,6 +51,8 @@ The package [modem](https://hexdocs.pm/modem) connects the app and the address. 
 
 `update` also returns the effect of `document.set_title`, so the tab of the browser shows the title of the page. The history and a bookmark then have the correct name too.
 
+The effect `document.focus` moves the keyboard focus to the new page. Without it, the focus stays on the link. A screen reader then usually does not read the new page, and the Tab key goes to the next link of the menu. `<main>` has the title of the page in `aria-label`, so a screen reader has a name for it.
+
 The Back button also sends `PageOpened`. After a reload, `init` reads the address with `modem.initial_uri`.
 
 The model stays while the user goes from page to page. Press the button on the home page, open "About", and go back. The number is still there.
@@ -99,10 +101,10 @@ Now `route.gleam` is complete, and Gleam finds the next place, the component of 
 
 ```text
 error: Inexhaustive patterns
-   ┌─ src/cookbook/app.gleamfc:47:12
-   │
-47 │     {#case model.page}
-   │            ^^^^^^^^^^
+    ┌─ src/cookbook/app.gleamfc:54:12
+    │
+ 54 │     {#case model.page}
+    │            ^^^^^^^^^^
 
 This case expression does not have a pattern for all possible values. If it
 is run on one of the values without a pattern then it will crash.
@@ -204,7 +206,7 @@ The addresses start with `/`, so the app must be at the root of its domain.
 1. Run `gleam add modem`.
 2. Make a new project with `--router` in a different folder. Copy its `route.gleam`, and change the pages.
 3. Add `page: Page` to your model and `PageOpened(Page)` to your messages.
-4. In `init`, read the first page and return the effect of `modem.init`, as the new project does. Set the title there and for each `PageOpened`. If your app uses `lustre.simple`, change it to `lustre.application`, because `init` and `update` now return an effect too.
+4. In `init`, read the first page and return the effect of `modem.init`, as the new project does. Set the title there and for each `PageOpened`. If the page is different from the one before, also move the focus to it with `document.focus`. If your app uses `lustre.simple`, change it to `lustre.application`, because `init` and `update` now return an effect too.
 5. In your view, select the page with `{#case model.page}`.
 
 To move a router that you wrote with Lustre, see [Pages with an address](migrate.md#migrate-router).

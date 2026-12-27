@@ -62,7 +62,3 @@ export function on_save(key, send) {
     if (event.key === key && event.newValue !== null) send(event.newValue);
   });
 }
-
-export function focus(id) {
-  document.getElementById(id)?.focus();
-}

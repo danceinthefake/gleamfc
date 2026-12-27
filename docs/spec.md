@@ -160,7 +160,7 @@ An element is an HTML tag, for example `<div class="card">...</div>`. The compil
 5. `<svg>`, `<math>`, and the elements in them get their XML namespace (the name that tells a browser which language an element belongs to). The compiler then calls `element.namespaced`. An element that only SVG has, for example `<path>`, always gets the SVG namespace. Thus, a component can be a part of an icon.
 6. A doctype is an error, because `element.to_document_string` adds it.
 7. `<textarea>` and `<title>` can have only text and `{expressions}`. A browser shows markup there as text. For a condition, use a `case` expression.
-8. A `<title>` changes the title of the page only in the `<head>`. If an element of the visible page, for example a `<div>` or an `<h1>`, is around it or next to it, the compiler shows a warning. In an app, use the effect `gleamfc/document.set_title(text)`. It works in a browser. On a server, and in a server component, it does nothing.
+8. A `<title>` changes the title of the page only in the `<head>`. If an element of the visible page, for example a `<div>` or an `<h1>`, is around it or next to it, the compiler shows a warning. In an app, see [Effects for the document](#spec-document).
 
 <a id="spec-template-nesting"></a>
 ### Nesting rules
@@ -728,6 +728,18 @@ The server runs `gleam build` after each change, and then the browser loads the 
 - When `dev` stops, the server also stops.
 - The server compares two versions of a file by their size and their time in seconds. If you save two versions with the same size in the same second, the browser can show the first one. Save again to correct this.
 - `dev` needs a Unix shell. On Windows, use WSL, or run `watch` and `gleam run -m lustre/dev start` in two terminals.
+
+<a id="spec-document"></a>
+## Effects for the document
+
+A view describes only the elements of the app. The module `gleamfc/document` has two effects for the parts of the browser around it. They work in a browser. On a server, and in a server component, they do nothing.
+
+| Function | Effect |
+| --- | --- |
+| `set_title(title)` | Change the title of the page. |
+| `focus(id)` | After the next render, move the keyboard focus to the element with this ID. |
+
+`focus` looks first in the component that returns the effect, and then in the document. If the element cannot have the focus by default, for example a `<main>`, `focus` adds `tabindex="-1"` and removes it when the focus goes to a different element.
 
 <a id="spec-errors"></a>
 ## Error mapping

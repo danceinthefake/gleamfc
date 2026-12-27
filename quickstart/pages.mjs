@@ -35,6 +35,7 @@ const heading = (name) => isVisible(page.getByRole("heading", { name, exact: tru
 const link = (name) => page.getByRole("link", { name, exact: true });
 const path = () => new URL(page.url()).pathname;
 const title = (text) => page.waitForFunction((text) => document.title === text, text, { timeout: 3000 }).then(() => true, () => false);
+const focused = () => page.evaluate(() => document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent.trim());
 const current = () => page.locator("nav [aria-current=page]").allTextContents().then((names) => names.join());
 
 try {
@@ -51,9 +52,27 @@ try {
   // A new load of the page removes this value.
   await page.evaluate(() => (window.isSame = true));
   await page.getByRole("button", { name: "Count: 0" }).click();
+  // In a low window, the page is longer than the window.
+  await page.setViewportSize({ width: 1000, height: 200 });
   await link("About").click();
   check("1. a link opens a page", (await heading("About")) && path() === "/about" && (await current()) === "About");
   check("2. the title changes with the page", await title("About - cookbook"));
+  check("2. the focus is on the new page", (await focused()) === "About - cookbook");
+  check("2. the focus does not hide the menu", await page.evaluate(() => scrollY === 0 && document.documentElement.scrollHeight > innerHeight));
+  await page.setViewportSize({ width: 1000, height: 600 });
+  const inComponent = await page.evaluate(async () => {
+    const { focus } = await import("/gleamfc/gleamfc_runtime_ffi.mjs");
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = '<h1 id="page">Component</h1><button>Next</button>';
+    focus(root, "page");
+    const first = root.activeElement?.textContent;
+    root.querySelector("button").focus();
+    const isClean = !root.querySelector("h1").hasAttribute("tabindex");
+    host.remove();
+    return first === "Component" && isClean;
+  });
+  check("2. the focus finds an element in a component with local state", inComponent);
   await page.goBack();
   check("2. the title is correct after the Back button", await title("cookbook"));
   check("2. the Back button works, and the number stays", (await isVisible(page.getByRole("button", { name: "Count: 1" }))) && path() === "/");
@@ -77,8 +96,10 @@ try {
   await page.waitForTimeout(1200);
   await link("First recipe").click();
   check("3. the menu opens the first recipe", (await heading("Recipe 1")) && path() === "/recipes/1" && (await current()) === "First recipe");
-  await link("Next recipe").click();
-  check("3. the link opens the next recipe", (await heading("Recipe 2")) && path() === "/recipes/2" && (await title("Recipe 2 - cookbook")));
+  await page.keyboard.press("Tab");
+  check("3. the Tab key continues in the page", (await focused()) === "Next recipe");
+  await page.keyboard.press("Enter");
+  check("3. the link opens the next recipe", (await heading("Recipe 2")) && path() === "/recipes/2" && (await title("Recipe 2 - cookbook")) && (await focused()) === "Recipe 2 - cookbook");
   await page.goto(`${url}recipes/7`);
   check("3. the address of a recipe opens it", await heading("Recipe 7"));
   await page.goto(`${url}recipes/soup`);

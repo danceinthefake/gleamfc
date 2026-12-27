@@ -74,6 +74,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8ss. An app with a router | A seventh app of another person works in gleamfc, with a router, translations, forms, and web components. It showed three gaps: a handler that a call returns, generated names in messages, and no hint for `Option` with no import. | Done |
 | 8tt. A new project with pages | `init --router` writes an app with two pages, their addresses, and a page for a wrong address. A [tutorial](pages.md) adds a page to it, and a program does each step. The files of `init` now pass `gleam format --check`. | Done |
 | 8uu. A title for each page | `gleamfc/document.set_title` changes the title of the browser tab. Lustre has no function for it, and many apps have their own JavaScript. A `<title>` with no effect gives a warning. See [A title with loaded data](pages.md#pages-title). | Done |
+| 8vv. The focus after a page change | `gleamfc/document.focus` moves the keyboard focus to the new page, so that a screen reader reads it and the Tab key continues there. See [Effects for the document](spec.md#spec-document). | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

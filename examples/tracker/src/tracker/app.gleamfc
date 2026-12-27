@@ -30,7 +30,7 @@ const links = [
   </nav>
 </header>
 
-<main>
+<main id="page" aria-label={route.title(model.route)}>
   {#case model.issues}
     {:is Loading}
       <p class="wait" role="status">Loading the issues&hellip;</p>
@@ -101,6 +101,8 @@ header a {
 .brand { font-weight: 700; }
 
 nav { display: flex; gap: 4px; }
+
+main:focus { outline: none; }
 
 main {
   max-width: 960px;

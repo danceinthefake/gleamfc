@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleamfc/document
 import habits/browser
 import habits/habit.{type Habit, Habit}
 import lustre/effect.{type Effect}
@@ -107,7 +108,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     DraftTyped(draft) -> #(Model(..model, draft:), effect.none())
     AddPressed ->
       case string.trim(model.draft) {
-        "" -> #(Model(..model, draft: ""), browser.focus("new-habit"))
+        "" -> #(Model(..model, draft: ""), document.focus("new-habit"))
         name -> Model(..model, draft: "") |> save(habit.add(model.habits, name))
       }
 
@@ -173,7 +174,7 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
 
 fn press(model: Model, key: String) -> #(Model, Effect(Msg)) {
   case key {
-    "n" -> #(model, browser.focus("new-habit"))
+    "n" -> #(model, document.focus("new-habit"))
     "e" -> update(model, EditPressed)
     "u" -> update(model, UndoPressed)
     "?" -> #(Model(..model, has_help: !model.has_help), effect.none())

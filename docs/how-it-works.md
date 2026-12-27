@@ -165,7 +165,7 @@ sequenceDiagram
 | `src/gleamfc/language_server/json_value.gleam` | JSON messages as values, with each unknown field kept. |
 | `src/gleamfc/hydration.gleam` | The model handoff for SSR and SSG: `json_script` and `read_json_script`. |
 | `src/gleamfc/component.gleam` | `render`: draws a component with local state, with a declarative shadow root outside the browser. |
-| `src/gleamfc/document.gleam` | `set_title`: an effect that changes the title of the document. |
+| `src/gleamfc/document.gleam` | `set_title` and `focus`: effects for the title of the document and for the keyboard focus. |
 | `src/gleamfc/event.gleam` | `only`: an event with modifiers and no handler. |
 | `src/gleamfc_text_ffi.mjs`, `src/gleamfc_text_ffi.erl` | Split a text into characters quickly. |
 | `src/gleamfc_ffi.mjs`, `src/gleamfc_ffi.erl` | Run a program (`gleam format`, `gleam build`, `gleam lsp`), wait, and set the exit code, on JavaScript and on Erlang. |

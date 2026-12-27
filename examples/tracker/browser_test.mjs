@@ -60,6 +60,8 @@ await check("the header tells the order", () => page.getAttribute("th:nth-child(
 
 await page.click("text=Export is empty");
 await check("the link opens the issue", async () => page.url(), (url) => url.endsWith("?id=2"));
+const focused = () => page.evaluate(() => document.activeElement.getAttribute("aria-label"));
+await check("the title and the focus change with the page", async () => [await page.title(), await focused()].join(), is("Issue 2 - Issue tracker,Issue 2 - Issue tracker"));
 await check("the comments show", () => texts("li"), length(2));
 await check("the status is selected", () => page.isChecked("input[value=doing]"), is(true));
 await page.check("input[value=done]");

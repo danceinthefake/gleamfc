@@ -283,7 +283,14 @@ pub fn init(_flags: Nil) -> #(Model, Effect(Msg)) {
 
 pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
   case msg {
-    PageOpened(page) -> #(Model(..model, page:), show_title(page))
+    // A link to a part of the same page.
+    PageOpened(page) if page == model.page -> #(model, effect.none())
+    PageOpened(page) -> #(
+      Model(..model, page:),
+      // The focus tells a screen reader about the new page, and the Tab key
+      // continues there.
+      effect.batch([show_title(page), document.focus(\"page\")]),
+    )
     Pressed -> #(Model(..model, count: model.count + 1), effect.none())
   }
 }
@@ -298,7 +305,7 @@ fn show_title(page: Page) -> Effect(Msg) {
     <.link to={Home} current={model.page} text=\"Home\" />
     <.link to={About} current={model.page} text=\"About\" />
   </nav>
-  <main>
+  <main id=\"page\" aria-label={route.title(model.page)}>
     {#case model.page}
       {:is Home}
         <home.view count={model.count} on_press={Pressed} />
@@ -338,6 +345,8 @@ nav a {
 nav a[aria-current] { background: #e3f1e9; text-decoration: none; }
 
 main { text-align: center; }
+
+main:focus { outline: none; }
 </style>
 "
 }

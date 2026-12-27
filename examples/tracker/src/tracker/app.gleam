@@ -75,7 +75,11 @@ pub fn view(model model: Model) {
     ),
     gleamfc_element.element(
       "main",
-      [gleamfc_attribute.class("gleamfc-tracker-app")],
+      [
+        gleamfc_attribute.attribute("id", "page"),
+        gleamfc_attribute.attribute("aria-label", route.title(model.route)),
+        gleamfc_attribute.class("gleamfc-tracker-app"),
+      ],
       [
         case model.issues {
           Loading ->
