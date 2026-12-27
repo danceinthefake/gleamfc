@@ -1,4 +1,5 @@
 // Follows docs/pages.md step by step. See README.md.
+import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { chromium } from "playwright";
@@ -37,6 +38,25 @@ const path = () => new URL(page.url()).pathname;
 const title = (text) => page.waitForFunction((text) => document.title === text, text, { timeout: 3000 }).then(() => true, () => false);
 const focused = () => page.evaluate(() => document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent.trim());
 const current = () => page.locator("nav [aria-current=page]").allTextContents().then((names) => names.join());
+
+/** Hex permits 100 requests in a minute, and `init` needs most of them. */
+async function addPackage(name) {
+  const add = () => run(`gleam add ${name}`);
+  let added = add();
+  for (let i = 0; i < 2 && added.output.includes("rate limit"); i++) {
+    await page.waitForTimeout(61_000);
+    added = add();
+  }
+  return added;
+}
+
+/** Starts the server of the text. */
+async function startServer() {
+  const server = spawn("node", ["server.mjs"], { cwd: project, stdio: "inherit" });
+  const isReady = await until(() => fetch("http://localhost:3000").then(() => true, () => false), 10);
+  const exit = new Promise((done) => server.on("exit", done));
+  return { isReady, stop: () => (server.kill(), exit) };
+}
 
 try {
   const isStarted = await Promise.race([until(isServed, 90), dev.exit.then(() => false)]);
@@ -114,13 +134,7 @@ try {
   await page.goBack();
   check("4. the Back button shows the home page", await isVisible(page.getByRole("button", { name: "Count: 1" })));
 
-  // Hex permits 100 requests in a minute, and `init` needs most of them.
-  const add = () => run("gleam add rsvp");
-  let added = add();
-  for (let i = 0; i < 2 && added.output.includes("rate limit"); i++) {
-    await page.waitForTimeout(61_000);
-    added = add();
-  }
+  const added = await addPackage("rsvp");
   check("5. gleam add works while dev runs", added.status === 0, added.output);
   check("5. the step has nine changes", change("data") === 9);
   await page.goto(`${url}recipes/1`);
@@ -145,43 +159,121 @@ try {
   dev.stop();
 }
 
-// A different server during development.
-const api = createServer((request, response) => response.end(`API ${request.url}`)).listen(3000);
-const [, settings] = steps.api.match(/```toml\n([^]*?)\n```/);
-writeFileSync(`${project}/gleam.toml`, `${readFileSync(`${project}/gleam.toml`, "utf8")}\n${settings}\n`);
-// The server stops a short time after dev.
+// The form needs a server program, and dev passes the requests to it.
+const [, settings] = steps.form.match(/```toml\n([^]*?)\n```/);
+writeFileSync(`${project}/gleam.toml`, `${read("gleam.toml")}\n${settings}\n`);
+const added = await addPackage("gleam_json");
+check("6. gleam add works", added.status === 0, added.output);
+const changes = ["form", "form-draft", "form-page", "form-app"].map((step) => change(step));
+check("6. the step has 17 changes", changes.join() === "3,1,5,8", changes.join());
+check("6. the changed files have the format of Gleam", isFormatted());
+let server = await startServer();
+// The server of dev stops a short time after dev.
 await until(async () => !(await isServed()), 10);
-const other = startDev();
-await until(isServed, 60);
-const passed = await fetch(`${url}api/recipes`).then((response) => response.text(), String);
-other.stop();
-api.close();
-api.closeAllConnections();
-check("5. dev passes requests to a different server", passed === "API /api/recipes", `${passed}\n${other.output}`);
+const lastDev = startDev();
+try {
+  check("6. the app starts again", server.isReady && (await until(isServed, 90)), lastDev.output);
+  const requests = [];
+  page.on("request", (request) => request.method() === "POST" && requests.push(request.postData()));
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const inFocus = () => page.evaluate(() => document.activeElement.id);
+  const send = () => page.evaluate(() => (document.querySelector("form").requestSubmit(), document.querySelector("form").requestSubmit()));
+
+  await page.goto(`${url}recipes/1`);
+  check("6. dev passes the request to the server", await heading("Tomato soup"), lastDev.output);
+  await link("New recipe").click();
+  check("6. the form has its own address", (await heading("New recipe")) && path() === "/recipes/new" && (await title("New recipe - cookbook")));
+  check("6. a new form shows no error", (await page.locator(".error").allTextContents()).join("") === "");
+  await save.click();
+  check("6. an empty form shows two errors", (await isVisible(page.getByText("Write a name."))) && (await isVisible(page.getByText("Write a whole number, for example 30."))));
+  check("6. the focus is in the first wrong field", await until(async () => (await inFocus()) === "name", 3), await inFocus());
+  check("6. a screen reader gets the error of the field", (await field("Name").getAttribute("aria-invalid")) === "true" && (await page.locator(`#${await field("Name").getAttribute("aria-describedby")}`).textContent()) === "Write a name.");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-form.png` });
+  await page.keyboard.type("Rice");
+  await page.keyboard.press("Enter");
+  check("6. the Enter key moves the focus to the next wrong field", await until(async () => (await inFocus()) === "minutes", 3), await inFocus());
+  check("6. a correct field has no error", (await page.locator("#name-error").textContent()) === "");
+  await field("Time in minutes").fill("-5");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  check("6. the app sends no wrong recipe", requests.length === 0);
+  await link("About").click();
+  await heading("About");
+  await page.goBack();
+  check("6. the text stays while a different page is open", (await heading("New recipe")) && (await field("Name").inputValue()) === "Rice");
+
+  await field("Time in minutes").fill("25");
+  await server.stop();
+  await save.click();
+  check("6. a server that stopped gives an error", await isVisible(page.getByRole("alert")), lastDev.output.slice(-1500));
+  check("6. the text stays after the error", (await field("Name").inputValue()) === "Rice" && (await field("Time in minutes").inputValue()) === "25");
+  server = await startServer();
+
+  // The answer waits, so the page shows that it saves.
+  let pass;
+  const wait = new Promise((done) => (pass = done));
+  await page.route("**/api/recipes", async (route) => (await wait, route.continue()), { times: 1 });
+  requests.length = 0;
+  await send();
+  check("6. the button shows that the app saves", await isVisible(page.getByRole("button", { name: "Saving..." })));
+  await send();
+  pass();
+  check("6. the app opens the page of the new recipe", (await heading("Rice")) && path() === "/recipes/3" && (await isVisible(page.getByText("Time: 25 minutes"))));
+  check("6. four fast tries send one request", requests.join() === '{"name":"Rice","minutes":25}', requests.join("\n"));
+  await link("New recipe").click();
+  check("6. the form is empty again", (await heading("New recipe")) && (await field("Name").inputValue()) === "");
+
+  // The user opens a different page before the answer comes.
+  await field("Name").fill("Bread");
+  await field("Time in minutes").fill("90");
+  const isSaved = page.waitForResponse((response) => response.request().method() === "POST");
+  await page.route("**/api/recipes", async (route) => (await page.waitForTimeout(700), route.continue()), { times: 1 });
+  await save.click();
+  await link("About").click();
+  await isSaved;
+  await page.waitForTimeout(500);
+  check("6. a late answer does not change the page", path() === "/about" && (await heading("About")));
+  await page.goto(`${url}recipes/4`);
+  check("6. the late recipe is saved", await heading("Bread"));
+  const wrong = await fetch(`${url}api/recipes`, { method: "POST", body: '{"name":""}' });
+  check("6. the server does not accept a wrong recipe", wrong.status === 400);
+  check("6. there is no warning at the end", !/warning/.test(lastDev.output), lastDev.output);
+} finally {
+  lastDev.stop();
+}
 
 // The two kinds of server in the text. Both send files, and they answer an
-// unknown address with one page.
+// unknown address with one page. Only the first one passes requests to the
+// server program.
 const compile = run("gleam run -m gleamfc -- compile");
 const build = run("gleam run -m lustre/dev build");
 const dist = `${project}/dist`;
-check("6. the dist folder has the app", compile.status === 0 && ["index.html", "cookbook.js", "gleamfc.css"].every((name) => existsSync(`${dist}/${name}`)), build.output);
+check("7. the dist folder has the app", compile.status === 0 && ["index.html", "cookbook.js", "gleamfc.css"].every((name) => existsSync(`${dist}/${name}`)), build.output);
 copyFileSync(`${dist}/index.html`, `${dist}/404.html`);
-for (const [name, fallback, status] of [["nginx", "index.html", 200], ["GitHub Pages", "404.html", 404]]) {
-  let isMissing = false;
+for (const [name, fallback, status, hasProgram] of [["nginx", "index.html", 200, true], ["GitHub Pages", "404.html", 404, false]]) {
   const types = { js: "text/javascript", css: "text/css", html: "text/html", json: "application/json" };
-  const server = createServer((request, response) => {
+  const web = createServer(async (request, response) => {
+    if (hasProgram && request.url.startsWith("/api")) {
+      const answer = await fetch(`http://localhost:3000${request.url}`).catch(() => new Response("Bad gateway", { status: 502 }));
+      response.writeHead(answer.status, { "content-type": answer.headers.get("content-type") });
+      return response.end(await answer.text());
+    }
     const file = request.url === "/" ? "/index.html" : request.url;
-    const isFile = existsSync(dist + file) && !(isMissing && file === "/recipes.json");
+    const isFile = existsSync(dist + file);
     response.writeHead(isFile ? 200 : status, { "content-type": types[(isFile ? file : fallback).split(".").at(-1)] ?? "text/plain" });
     response.end(readFileSync(isFile ? dist + file : `${dist}/${fallback}`));
   }).listen(0);
-  await page.goto(`http://localhost:${server.address().port}/recipes/2`);
-  check(`6. an address opens its page on a server such as ${name}`, (await heading("Pancakes")) && (await title("Recipe 2 - cookbook")));
-  isMissing = true;
-  await page.reload();
-  check(`6. a missing data file shows an error on a server such as ${name}`, await isVisible(page.getByRole("alert")));
-  server.close();
-  server.closeAllConnections();
+  await page.goto(`http://localhost:${web.address().port}/recipes/2`);
+  check(`7. an address opens its page on a server such as ${name}`, await title("Recipe 2 - cookbook"));
+  if (hasProgram) {
+    check(`7. the page has its data on a server such as ${name}`, await heading("Pancakes"));
+    await server.stop();
+    await page.reload();
+  }
+  check(`7. a missing program shows an error on a server such as ${name}`, await isVisible(page.getByRole("alert")));
+  web.close();
+  web.closeAllConnections();
 }
 await browser.close();
 check("the browser shows no error", problems.length === 0, problems.join("\n"));
