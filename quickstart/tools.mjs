@@ -57,6 +57,13 @@ export function follow({ document, name, target, port }) {
     );
   }
 
+  /** The workflow of `gleam new` has this check, so the files of `init` must pass it. */
+  function isFormatted() {
+    const { status, stdout, stderr } = spawnSync("gleam", ["format", "--check", "src", "test"], { cwd: project, encoding: "utf8" });
+    if (status !== 0) console.log(stdout + stderr);
+    return status === 0;
+  }
+
   /** Starts `dev` in its own process group, as a terminal does. */
   function startDev() {
     const [program, ...args] = words("gleam run -m gleamfc -- dev");
@@ -70,5 +77,54 @@ export function follow({ document, name, target, port }) {
     return dev;
   }
 
-  return { text, project, url, isServed, run, makeProject, startDev };
+  return { text, project, url, isServed, run, makeProject, startDev, isFormatted };
+}
+
+/** The steps of a document, and a function that does what a step tells the reader to do. */
+export function instructions({ text, prefix, project }) {
+  /** The text after each anchor. */
+  const steps = Object.fromEntries(
+    text
+      .split(`<a id="${prefix}-`)
+      .slice(1)
+      .map((step) => [step.slice(0, step.indexOf('"')), step]),
+  );
+  const read = (path) => readFileSync(`${project}/${path}`, "utf8");
+  const write = (path, content) => writeFileSync(`${project}/${path}`, content);
+
+  /** Changes one part of a component file. */
+  function changePart(path, part, code) {
+    const source = read(path);
+    const [script] = source.match(/<script[^]*<\/script>/);
+    const [style] = source.match(/<style>[^]*<\/style>/);
+    const markup = source.slice(source.indexOf(script) + script.length, source.indexOf(style)).trim();
+    const parts = { script, markup, style };
+    if (part) parts[part] = code;
+    else parts.script = script.replace(">\n", `>\n${code}\n`);
+    write(path, `${parts.script}\n\n${parts.markup}\n\n${parts.style}\n`);
+  }
+
+  /** Changes the one line with this code, or adds code after it. */
+  function changeLine(path, action, line, code) {
+    const lines = read(path).split("\n");
+    const places = lines.flatMap((text, index) => (text.trim() === line ? [index] : []));
+    if (places.length !== 1) return check(`${path} has one line "${line}"`, false);
+    lines.splice(places[0], 1, ...(action === "add" ? [lines[places[0]]] : []), code);
+    write(path, lines.join("\n"));
+  }
+
+  /** Does the changes of a step, from the number `from`, and gives their number. */
+  function change(step, from = 0, to = Infinity) {
+    const instruction = /(?:(?<action>Replace the (?<part>script|markup|style) of|Make the file|Add this import at the start of the script of) `(?<path>.+?)`|In `(?<file>[^`]+)`, (?<edit>add|replace) (?:this after )?`(?<line>[^`]+)`(?: with this)?).*:\n\n```\w+\n(?<code>[^]*?)\n```$/gm;
+    const all = [...steps[step].matchAll(instruction)].slice(from, to);
+    for (const { groups } of all) {
+      const { action, part, path, file, edit, line, code } = groups;
+      if (file) changeLine(file, edit, line, code);
+      else if (action === "Make the file") write(path, `${code}\n`);
+      else changePart(path, part, code);
+    }
+    return all.length;
+  }
+
+  return { steps, change };
 }

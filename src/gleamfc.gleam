@@ -20,6 +20,7 @@ import gleamfc/language_server
 import gleamfc/project
 import gleamfc/sourcemap
 import gleamfc/stale
+import gleamfc/starter.{type Starter}
 import gleamfc/text
 import simplifile
 
@@ -27,7 +28,7 @@ const usage =
   "gleamfc: Gleam file components, a community tool for Gleam.
 
 Usage:
-  gleam run -m gleamfc -- init [root]
+  gleam run -m gleamfc -- init [root] [--router]
   gleam run -m gleamfc -- dev [root] [--css=PATH]
   gleam run -m gleamfc -- build [root] [--css=PATH]
   gleam run -m gleamfc -- check [root] [--css=PATH]
@@ -62,6 +63,8 @@ Options:
   --target=TARGET
                 The target for gleam build: erlang or javascript. The default
                 is the target of the project.
+  --router      For init: write a first app with two pages, their addresses,
+                and a page for a wrong address.
   --check       For format: write no files. Exit with code 1 if a file is
                 not formatted.
 On the Erlang target, press Ctrl+C two times to stop."
@@ -84,7 +87,7 @@ pub fn execute(arguments: List(String)) -> Bool {
       watch(root, css_path(root, css), target)
       True
     }
-    Ok(Init(root:)) -> report(init(root))
+    Ok(Init(root:, starter:)) -> report(init(root, starter))
     Ok(Dev(root:, css:)) -> report(dev(root, css_path(root, css)))
     Ok(Format(root:, check:)) -> format(root, check)
     Ok(LanguageServer) -> {
@@ -125,7 +128,7 @@ type Mode {
 type Command {
   Run(mode: Mode, root: String, css: Option(String))
   Watch(root: String, css: Option(String), target: Option(String))
-  Init(root: String)
+  Init(root: String, starter: Starter)
   Dev(root: String, css: Option(String))
   Format(root: String, check: Bool)
   LanguageServer
@@ -137,9 +140,9 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
   use <- bool.guard(list.any(arguments, is_help), Ok(Help))
   let #(options, positional) =
     list.partition(arguments, string.starts_with(_, "--"))
-  use Options(css:, target:, check:) <- result.try(list.try_fold(
+  use Options(css:, target:, check:, starter:) <- result.try(list.try_fold(
     options,
-    Options(css: None, target: None, check: False),
+    Options(css: None, target: None, check: False, starter: starter.OnePage),
     add_option,
   ))
   let takes_target = case positional {
@@ -154,6 +157,10 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
     check && list.first(positional) != Ok("format"),
     Error("--check is only for format. To examine the modules, run check."),
   )
+  use <- bool.guard(
+    starter == starter.Router && list.first(positional) != Ok("init"),
+    Error("--router is only for init."),
+  )
   case positional {
     [] | ["help"] -> Ok(Help)
     ["build"] -> Ok(Run(Build, ".", css))
@@ -166,8 +173,8 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
     ["dev", root] -> Ok(Dev(root, css))
     ["format"] -> Ok(Format(".", check))
     ["format", root] -> Ok(Format(root, check))
-    ["init"] -> Ok(Init("."))
-    ["init", root] -> Ok(Init(root))
+    ["init"] -> Ok(Init(".", starter))
+    ["init", root] -> Ok(Init(root, starter))
     ["lsp"] -> Ok(LanguageServer)
     ["watch"] -> Ok(Watch(".", css, target))
     ["watch", root] -> Ok(Watch(root, css, target))
@@ -176,13 +183,19 @@ fn parse_arguments(arguments: List(String)) -> Result(Command, String) {
 }
 
 type Options {
-  Options(css: Option(String), target: Option(String), check: Bool)
+  Options(
+    css: Option(String),
+    target: Option(String),
+    check: Bool,
+    starter: Starter,
+  )
 }
 
 fn add_option(options: Options, option: String) -> Result(Options, String) {
   case option {
     "--css=" <> path if path != "" -> Ok(Options(..options, css: Some(path)))
     "--check" -> Ok(Options(..options, check: True))
+    "--router" -> Ok(Options(..options, starter: starter.Router))
     "--target=erlang" -> Ok(Options(..options, target: Some("erlang")))
     "--target=javascript" -> Ok(Options(..options, target: Some("javascript")))
     _ -> Error("Unknown option: " <> option)
@@ -837,33 +850,32 @@ fn read_from(path: String, start: Int) -> Result(#(String, Int), Nil) {
 // INIT ------------------------------------------------------------------------
 
 /// Prepares a project from `gleam new`. It writes only files that are missing
-/// and the main module of a new project.
-fn init(root: String) -> Result(Nil, String) {
+/// and files that nobody changed.
+fn init(root: String, starter: Starter) -> Result(Nil, String) {
   use #(project, toml) <- result.try(read_project(root))
-  let main = in_root(root, "src/" <> project.name <> ".gleam")
-  let source = simplifile.read(main)
-  let is_new = case source {
-    Ok(source) -> project.is_new_main(project, source)
-    Error(_) -> True
+  let read = fn(path) {
+    simplifile.read(in_root(root, path)) |> result.replace_error(Nil)
   }
-  let is_ours = source == Ok(project.main_module(project))
-  use Nil <- result.try(update(
-    in_root(root, "gleam.toml"),
-    project.configure(project, toml, is_new),
-  ))
-  let component = in_root(root, "src/" <> project.name <> "/app.gleamfc")
-  use Nil <- result.try(case is_new, simplifile.is_file(component) {
-    True, Ok(True) | False, _ -> Ok(Nil)
-    True, _ -> update(component, project.app_component)
-  })
-  use Nil <- result.try(case is_new, is_ours {
-    True, _ -> update(main, project.main_module(project))
-    False, True -> Ok(Nil)
-    False, False -> {
-      println("  Kept " <> main <> ", because it has your code")
-      Ok(Nil)
+  use files <- result.try(case starter.plan(project.name, starter, read) {
+    starter.Write(files) -> Ok(files)
+    starter.Ready -> Ok([])
+    starter.Keep(main) -> {
+      println("  Kept " <> in_root(root, main) <> ", because it has your code")
+      Ok([])
     }
+    starter.Blocked(paths) ->
+      Error(
+        "--router is for a new project, but your code is in "
+        <> string.join(paths, " and ")
+        <> ". gleamfc changed nothing. To add pages to your app, see docs/pages.md of gleamfc.",
+      )
   })
+  let toml =
+    project.configure(project, toml, files != [], starter.packages(starter))
+  use Nil <- result.try(update(in_root(root, "gleam.toml"), toml))
+  use Nil <- result.try(
+    list.try_each(files, fn(file) { update(in_root(root, file.0), file.1) }),
+  )
   use #(project, _) <- result.try(read_project(root))
   use <- bool.guard(
     !run(Compile(None), root, css_path(root, None)),

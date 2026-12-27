@@ -95,6 +95,8 @@ You need [Gleam](https://gleam.run/getting-started/installing/) 1.19 or later, N
    gleam run -m gleamfc -- init
    ```
 
+   If your app needs pages with their own addresses, use `init --router`. The [tutorial for apps with pages](docs/pages.md) starts with it.
+
 4. Start the app:
 
    ```sh
@@ -177,6 +179,7 @@ The [spec](docs/spec.md) gives the full rules.
 | Document | Content |
 | --- | --- |
 | [docs/tutorial.md](docs/tutorial.md) | Make a small app, step by step. Start here. |
+| [docs/pages.md](docs/pages.md) | Make an app with pages that have their own addresses. |
 | [docs/migrate.md](docs/migrate.md) | Move an existing Lustre app, one view at a time. |
 | [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. |
 | [docs/spec.md](docs/spec.md) | The `.gleamfc` format, version 0. |
@@ -206,7 +209,7 @@ Then open <http://localhost:8000/>.
 
 This repository pins its tools in `mise.toml`. Run `mise install` to get them.
 
-After a change in the compiler, run `node run.mjs` in [fuzz](fuzz). It compares random components with plain HTML and CSS in Chromium. After a change in the command line, run `node run.mjs` in [quickstart](quickstart). It follows the steps for a new project in an empty folder. After a change in the tutorial, run `node tutorial.mjs` there.
+After a change in the compiler, run `node run.mjs` in [fuzz](fuzz). It compares random components with plain HTML and CSS in Chromium. After a change in the command line, run `node run.mjs` in [quickstart](quickstart). It follows the steps for a new project in an empty folder. After a change in one of the two tutorials, run `node tutorial.mjs` or `node pages.mjs` there.
 
 <a id="readme-status"></a>
 ## Status

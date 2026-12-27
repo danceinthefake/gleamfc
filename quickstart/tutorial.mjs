@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright";
-import { check, failures, follow, until } from "./tools.mjs";
+import { check, failures, follow, instructions, until } from "./tools.mjs";
 
 const { text, project, url, isServed, run, makeProject, startDev } = follow({
   document: "docs/tutorial.md",
@@ -13,36 +13,7 @@ const { text, project, url, isServed, run, makeProject, startDev } = follow({
 const app = "src/shopping/app.gleamfc";
 const read = (path) => readFileSync(`${project}/${path}`, "utf8");
 const write = (path, content) => writeFileSync(`${project}/${path}`, content);
-
-/** The steps of the document: the text after each anchor. */
-const steps = Object.fromEntries(
-  text
-    .split('<a id="tutorial-')
-    .slice(1)
-    .map((step) => [step.slice(0, step.indexOf('"')), step]),
-);
-
-/** Does the changes that the text of a step tells the reader to do. */
-function change(step) {
-  let count = 0;
-  const instruction = /^(Replace the (script|markup|style) of|Make the file|Add this import at the start of the script of) `(.+?)`.*:\n\n```\w+\n([^]*?)\n```$/gm;
-  for (const [, action, part, path, code] of steps[step].matchAll(instruction)) {
-    count += 1;
-    if (action === "Make the file") {
-      write(path, `${code}\n`);
-      continue;
-    }
-    const source = read(path);
-    const [script] = source.match(/<script[^]*<\/script>/);
-    const [style] = source.match(/<style>[^]*<\/style>/);
-    const markup = source.slice(source.indexOf(script) + script.length, source.indexOf(style)).trim();
-    const parts = { script, markup, style };
-    if (part) parts[part] = code;
-    else parts.script = script.replace(">\n", `>\n${code}\n`);
-    write(path, `${parts.script}\n\n${parts.markup}\n\n${parts.style}\n`);
-  }
-  return count;
-}
+const { steps, change } = instructions({ text, prefix: "tutorial", project });
 
 await makeProject();
 const init = run("gleam run -m gleamfc -- init");

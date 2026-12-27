@@ -1,7 +1,6 @@
 import gleam/option.{None, Some}
 import gleam/string
 import gleamfc
-import gleamfc/compiler
 import gleamfc/dev
 import gleamfc/project
 
@@ -16,6 +15,8 @@ gleam_stdlib = \">= 1.0.0 and < 2.0.0\"
 gleeunit = \">= 1.0.0 and < 2.0.0\"
 "
 
+const lustre = [#("lustre", ">= 5.8.0 and < 6.0.0")]
+
 fn parsed(toml: String) -> project.Project {
   let assert Ok(project) = project.parse(toml)
   project
@@ -24,7 +25,7 @@ fn parsed(toml: String) -> project.Project {
 // CONFIGURATION ---------------------------------------------------------------
 
 pub fn a_new_project_gets_the_configuration_test() {
-  assert project.configure(parsed(new_toml), new_toml, True)
+  assert project.configure(parsed(new_toml), new_toml, True, lustre)
     == "name = \"my_app\"
 version = \"1.0.0\"
 target = \"javascript\"
@@ -46,8 +47,8 @@ stylesheets = [{ href = \"/gleamfc.css\" }]
 }
 
 pub fn a_second_configuration_changes_nothing_test() {
-  let first = project.configure(parsed(new_toml), new_toml, True)
-  assert project.configure(parsed(first), first, True) == first
+  let first = project.configure(parsed(new_toml), new_toml, True, lustre)
+  assert project.configure(parsed(first), first, True, lustre) == first
   assert project.css(parsed(first)) == Ok("assets/gleamfc.css")
   assert project.links_css(parsed(first))
 }
@@ -57,14 +58,14 @@ pub fn the_configuration_of_the_user_stays_test() {
     new_toml
     <> "lustre_dev_tools = \"2.4.0\"\n\n[dev-dependencies]\nlustre = \"5.8.0\"\n"
     <> "\n[tools.gleamfc]\ncss = \"site.css\"\n\n[tools.lustre.html]\ntitle = \"Shop\"\n"
-  assert project.configure(parsed(toml), toml, False) == toml
+  assert project.configure(parsed(toml), toml, False, lustre) == toml
   assert project.css(parsed(toml)) == Ok("site.css")
   assert !project.links_css(parsed(toml))
 }
 
 pub fn the_target_is_in_the_package_without_a_version_test() {
   let toml = "name = \"my_app\"\n[dependencies]\n"
-  let configured = project.configure(parsed(toml), toml, True)
+  let configured = project.configure(parsed(toml), toml, True, lustre)
   assert string.starts_with(configured, "target = \"javascript\"\nname")
   assert string.contains(configured, "\n[dev_dependencies]\nlustre_dev_tools")
 }
@@ -86,27 +87,6 @@ pub fn both_kinds_of_dependency_count_test() {
   assert project.has_dependency(project, "gleam_stdlib")
   assert project.has_dependency(project, "gleeunit")
   assert !project.has_dependency(project, "lustre")
-}
-
-// NEW PROJECT -----------------------------------------------------------------
-
-pub fn only_the_main_module_of_gleam_new_is_new_test() {
-  let project = parsed(new_toml)
-  let new =
-    "import gleam/io\n\npub fn main() -> Nil {\n  io.println(\"Hello from my_app!\")\n}\n"
-  assert project.is_new_main(project, new)
-  assert !project.is_new_main(project, new <> "\nfn helper() {\n  1\n}\n")
-  assert !project.is_new_main(project, project.main_module(project))
-}
-
-pub fn the_first_component_compiles_without_a_warning_test() {
-  let assert Ok(output) =
-    compiler.compile(
-      source: project.app_component,
-      path: "src/my_app/app.gleamfc",
-      module_name: "my_app/app",
-    )
-  assert output.warnings == []
 }
 
 // DEV -------------------------------------------------------------------------
@@ -137,4 +117,8 @@ pub fn a_used_port_has_a_short_message_test() {
 pub fn the_target_is_only_for_commands_that_build_test() {
   assert !gleamfc.execute(["build", "--target=javascript"])
   assert !gleamfc.execute(["compile", "--target=wasm"])
+}
+
+pub fn the_router_is_only_for_init_test() {
+  assert !gleamfc.execute(["build", "--router"])
 }

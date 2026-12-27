@@ -1,0 +1,120 @@
+// Follows docs/pages.md step by step. See README.md.
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { chromium } from "playwright";
+import { check, failures, follow, instructions, until } from "./tools.mjs";
+
+const { text, project, url, isServed, run, makeProject, startDev, isFormatted } = follow({
+  document: "docs/pages.md",
+  name: "cookbook",
+  target: "javascript",
+  port: 1234,
+});
+const { steps, change } = instructions({ text, prefix: "pages", project });
+const read = (path) => readFileSync(`${project}/${path}`, "utf8");
+
+await makeProject();
+const init = run("gleam run -m gleamfc -- init --router");
+check("1. init makes the project", init.status === 0, init.output.slice(-1500));
+if (failures.length) process.exit(1);
+check("1. the new files have the format of Gleam", isFormatted());
+const files = [...steps.files.matchAll(/^\| `(.+?)`/gm)].map(([, path]) => path);
+check("2. the project has the files of the text", files.length === 5 && files.every((path) => existsSync(`${project}/${path}`)));
+const before = files.map(read).join();
+const second = run("gleam run -m gleamfc -- init --router");
+check("1. a second init changes nothing", second.status === 0 && files.map(read).join() === before && !/Writing|Kept/.test(second.output), second.output);
+
+const dev = startDev();
+const browser = await chromium.launch();
+const page = await browser.newPage();
+const problems = [];
+page.on("pageerror", (error) => problems.push(error.message));
+
+const isVisible = (locator) => locator.waitFor({ timeout: 6000 }).then(() => true, () => false);
+const heading = (name) => isVisible(page.getByRole("heading", { name, exact: true }));
+const link = (name) => page.getByRole("link", { name, exact: true });
+const path = () => new URL(page.url()).pathname;
+const current = () => page.locator("nav [aria-current=page]").allTextContents().then((names) => names.join());
+
+try {
+  const isStarted = await Promise.race([until(isServed, 90), dev.exit.then(() => false)]);
+  check("1. the server starts", isStarted, dev.output.slice(-1500));
+  if (!isStarted) {
+    dev.stop();
+    process.exit(1);
+  }
+  await page.goto(url);
+  check("1. the app starts at the home page", (await heading("Hello from gleamfc")) && (await current()) === "Home");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-home.png` });
+  // A new load of the page removes this value.
+  await page.evaluate(() => (window.isSame = true));
+  await page.getByRole("button", { name: "Count: 0" }).click();
+  await link("About").click();
+  check("1. a link opens a page", (await heading("About")) && path() === "/about" && (await current()) === "About");
+  await page.goBack();
+  check("2. the Back button works, and the number stays", (await isVisible(page.getByRole("button", { name: "Count: 1" }))) && path() === "/");
+  check("2. the browser loads the page only once", await page.evaluate(() => window.isSame === true));
+  await page.goto(`${url}about`);
+  check("2. an address opens its page directly", await heading("About"));
+  await page.goto(`${url}wrong`);
+  check("1. a wrong address has a page", (await heading("Page not found")) && (await current()) === "");
+  await link("Go to the home page").click();
+  check("1. the page has a link to the home page", (await heading("Hello from gleamfc")) && path() === "/");
+
+  const start = dev.output.length;
+  const output = () => dev.output.slice(start).replace(/\x1b\[[0-9;]*m/g, "");
+  check("3. the first change is the type", change("add", 0, 1) === 1);
+  check("3. the terminal shows the missing address", await until(() => /src\/cookbook\/route\.gleam:[^]*Recipe\(id:\)/.test(output()), 8), output());
+  check("3. three changes complete the addresses", change("add", 1, 4) === 3);
+  const [, message] = steps.add.match(/```text\n([^]*?)\n```/);
+  check("3. the terminal shows the message of the text", await until(() => output().includes(message), 8), output());
+  check("3. the step has four more changes", change("add", 4) === 4);
+  check("3. the menu has the new page", await isVisible(link("First recipe")), output().slice(-1500));
+  await page.waitForTimeout(1200);
+  await link("First recipe").click();
+  check("3. the menu opens the first recipe", (await heading("Recipe 1")) && path() === "/recipes/1" && (await current()) === "First recipe");
+  await link("Next recipe").click();
+  check("3. the link opens the next recipe", (await heading("Recipe 2")) && path() === "/recipes/2");
+  await page.goto(`${url}recipes/7`);
+  check("3. the address of a recipe opens it", await heading("Recipe 7"));
+  await page.goto(`${url}recipes/soup`);
+  check("3. an address with no number has no page", await heading("Page not found"));
+  check("3. the changed files have the format of Gleam", isFormatted());
+
+  await link("Home").click();
+  check("4. the step has two changes", change("push") === 2);
+  await page.waitForTimeout(3000);
+  await page.getByRole("button", { name: "Count: 0" }).click();
+  check("4. the button opens the first recipe", (await heading("Recipe 1")) && path() === "/recipes/1", output().slice(-1500));
+  await page.goBack();
+  check("4. the Back button shows the home page", await isVisible(page.getByRole("button", { name: "Count: 1" })));
+  check("there is no warning at the end", !/warning/.test(output().slice(output().lastIndexOf("Compiled"))), output());
+} finally {
+  dev.stop();
+}
+
+// The two kinds of server in the text. Both send files, and they answer an
+// unknown address with one page.
+const compile = run("gleam run -m gleamfc -- compile");
+const build = run("gleam run -m lustre/dev build");
+const dist = `${project}/dist`;
+check("5. the dist folder has the app", compile.status === 0 && ["index.html", "cookbook.js", "gleamfc.css"].every((name) => existsSync(`${dist}/${name}`)), build.output);
+copyFileSync(`${dist}/index.html`, `${dist}/404.html`);
+for (const [name, fallback, status] of [["nginx", "index.html", 200], ["GitHub Pages", "404.html", 404]]) {
+  const types = { js: "text/javascript", css: "text/css", html: "text/html" };
+  const server = createServer((request, response) => {
+    const file = request.url === "/" ? "/index.html" : request.url;
+    const isFile = existsSync(dist + file);
+    response.writeHead(isFile ? 200 : status, { "content-type": types[(isFile ? file : fallback).split(".").at(-1)] ?? "text/plain" });
+    response.end(readFileSync(isFile ? dist + file : `${dist}/${fallback}`));
+  }).listen(0);
+  await page.goto(`http://localhost:${server.address().port}/recipes/3`);
+  check(`5. an address opens its page on a server such as ${name}`, await heading("Recipe 3"));
+  server.close();
+  server.closeAllConnections();
+}
+await browser.close();
+check("the browser shows no error", problems.length === 0, problems.join("\n"));
+
+console.log(failures.length ? `${failures.length} checks failed.` : "The tutorial with pages works.");
+process.exit(failures.length ? 1 : 0);

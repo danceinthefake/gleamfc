@@ -63,6 +63,7 @@ const together = {
 /** These jobs need almost all requests that Hex permits, and they measure the time. */
 const alone = {
   tutorial: (job) => job.browser("tutorial.mjs", "quickstart"),
+  pages: (job) => job.browser("pages.mjs", "quickstart"),
   quickstart: (job) => job.browser("run.mjs", "quickstart"),
   "quickstart-erlang": (job) => job.browser("run.mjs --target=erlang", "quickstart"),
 };

@@ -9,7 +9,7 @@ import { check, failures, follow, until } from "./tools.mjs";
 
 const target = process.argv.includes("--target=erlang") ? "erlang" : "javascript";
 const port = target === "erlang" ? 1235 : 1234;
-const { project, url, isServed, run, makeProject, startDev } = follow({ document: "README.md", name: "my_app", target, port });
+const { project, url, isServed, run, makeProject, startDev, isFormatted } = follow({ document: "README.md", name: "my_app", target, port });
 const component = `${project}/src/my_app/app.gleamfc`;
 
 const files = () =>
@@ -23,6 +23,7 @@ await makeProject();
 const first = run("gleam run -m gleamfc -- init");
 check("init makes the project", first.status === 0 && existsSync(component), first.output.slice(-1500));
 if (failures.length) process.exit(1);
+check("the new files have the format of Gleam", isFormatted());
 const before = files();
 const second = run("gleam run -m gleamfc -- init");
 check("a second init changes nothing", second.status === 0 && files() === before && !/Writing|Kept/.test(second.output), second.output);

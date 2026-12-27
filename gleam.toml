@@ -25,6 +25,7 @@ internal_modules = [
   "gleamfc/sfc",
   "gleamfc/sourcemap",
   "gleamfc/stale",
+  "gleamfc/starter",
   "gleamfc/template",
   "gleamfc/text",
   "gleamfc/unused",

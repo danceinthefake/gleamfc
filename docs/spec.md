@@ -650,7 +650,7 @@ If a component file has an error, the compiler keeps the previous CSS file. If a
 
 | Command | Result |
 | --- | --- |
-| `gleam run -m gleamfc -- init [root]` | Prepare a project. See [A new project](#spec-cli-init). |
+| `gleam run -m gleamfc -- init [root]` | Prepare a project. With `--router`, the first app has pages. See [A new project](#spec-cli-init). |
 | `gleam run -m gleamfc -- dev [root]` | Start a server that shows each change in the browser. See [The development server](#spec-cli-dev). |
 | `gleam run -m gleamfc -- build [root]` | Compile each `.gleamfc` file in `root/src`. Write the modules and the CSS file. |
 | `gleam run -m gleamfc -- check [root]` | Compile in memory. Exit with code 1 if a generated file is missing or not current. |
@@ -701,10 +701,17 @@ One mistake must give one message. Thus, gleamfc does not report an error that i
 
 `init` does these steps. It does a step only if its result is missing, so a second `init` changes nothing.
 
-1. It adds the packages `lustre` and `lustre_dev_tools` to `gleam.toml`. Hex, the package server, permits 100 requests in a minute. `init` writes both packages at the same time, because each `gleam add` asks Hex about all packages again.
+1. It adds the packages `lustre` and `lustre_dev_tools` to `gleam.toml`. Hex, the package server, permits 100 requests in a minute. `init` writes all packages at the same time, because each `gleam add` asks Hex about all packages again.
 2. It adds `css = "assets/gleamfc.css"` in `[tools.gleamfc]`, and the link to that file in `[tools.lustre.html]`.
 3. If the main module is still the one from `gleam new`, it sets the target to JavaScript, writes the component `src/NAME/app.gleamfc`, and writes a main module that starts it.
 4. It does `compile`.
+
+With the option `--router`, the first app has two pages, their addresses, and a page for a wrong address. `init` then also adds the package `modem`, and it writes the files in the table in [2. The files](pages.md#pages-files). Two rules protect your code:
+
+- A project with one page can get the router later, but only if nobody changed the main module and `app.gleamfc`.
+- If one of these files has other code, `init --router` changes nothing and reports an error with the names of the files.
+
+All files that `init` writes pass `gleam format --check`, because `gleam new` adds that check to the project.
 
 `init` does not change a main module that has other code. If `[tools.lustre.html]` exists, `init` does not change it, and it tells you which line to add.
 
