@@ -207,3 +207,19 @@ pub fn block_in_a_value_test() {
   assert errors("<p class=\"a {#if b}c{/if}\">x</p>")
     == ["1:13 A control block is n"]
 }
+
+/// The end tag of a block with no sign must not close the block around it.
+/// If it does, correct code after it looks wrong.
+pub fn errors_after_a_block_with_no_sign_test() {
+  let message = " Write {#if condition"
+  assert errors(
+      "<box.view>{#if a}{if b}x{/if}{:else}{@let n = 1}{n}{/if}</box.view>",
+    )
+    == ["1:18" <> message]
+  assert errors(
+      "<table>{#if a}<tbody><tr><td>{@if b}x{:else}y{/if}</td></tr><tr><td>{}</td></tr></tbody>{/if}</table>",
+    )
+    == ["1:30" <> message, "1:69 Expected a Gleam exp"]
+  assert errors("{#each a as b}{each c as d}{d}{/each}{}{/each}")
+    == ["1:15 Write {#each items a", "1:38 Expected a Gleam exp"]
+}

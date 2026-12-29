@@ -77,6 +77,17 @@ pub fn skip(cursor: Cursor, prefix: String) -> Cursor {
   list.fold(text.graphemes(prefix), cursor, fn(cursor, _) { advance(cursor) })
 }
 
+/// Changes `{if a}` or `{@if a}` at the cursor to `{#if a}`. Each position
+/// after the sign stays correct.
+pub fn with_block_sign(cursor: Cursor) -> Cursor {
+  case cursor.chars {
+    ["{", "@", ..rest] -> Cursor(..cursor, chars: ["{", "#", ..rest])
+    ["{", ..rest] ->
+      Cursor(..cursor, chars: ["{", "#", ..rest], column: cursor.column - 1)
+    _ -> cursor
+  }
+}
+
 pub fn is_space(char: String) -> Bool {
   char == " " || char == "\n" || char == "\t" || char == "\r"
 }

@@ -5,6 +5,7 @@ import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/pair
 import gleam/result
 import gleam/string
 import gleamfc/cursor.{type Cursor}
@@ -1873,12 +1874,16 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     True -> check_text_only(cur, context, cur)
     False -> Ok(cur)
   })
-  case is_tag, cursor.starts_with(cur, "{#"), word {
-    True, True, "if" -> if_block(cur, context)
-    True, True, "each" -> each_block(cur, context)
-    True, True, "case" -> case_block(cur, context)
-    True, True, "key" -> key_block(cur, context)
-    True, True, "slot" -> slot_block(cur, context)
+  let is_known = list.contains(["if", "each", "case", "key", "slot"], _)
+  let wrong_word = case is_known(at_word) {
+    True -> at_word
+    False -> plain_block(cur)
+  }
+  use <- bool.lazy_guard(wrong_word != "", fn() {
+    wrong_block(cur, wrong_word, context)
+  })
+  case is_tag, cursor.starts_with(cur, "{#"), is_known(word) {
+    True, True, True -> block(cur, word, context)
     True, True, _ ->
       wrong_tag(
         cur,
@@ -1911,6 +1916,33 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
       #(Expression(code), rest)
     }
   }
+}
+
+fn block(
+  cur: Cursor,
+  word: String,
+  context: Context,
+) -> Result(#(Node, Cursor), Diagnostic) {
+  case word {
+    "if" -> if_block(cur, context)
+    "each" -> each_block(cur, context)
+    "case" -> case_block(cur, context)
+    "key" -> key_block(cur, context)
+    _ -> slot_block(cur, context)
+  }
+}
+
+/// Reports a block with a wrong sign or no sign, for example `{if a}`. A
+/// tolerant parser then reads it as `{#if a}`. If not, its `{/if}` closes the
+/// block around it, and correct code after it looks wrong.
+fn wrong_block(
+  cur: Cursor,
+  word: String,
+  context: Context,
+) -> Result(#(Node, Cursor), Diagnostic) {
+  let message = correct_tag(word) |> result.unwrap("")
+  use cur <- result.try(cursor.report(cur, cursor.error(cur, message)))
+  block(cursor.with_block_sign(cur), word, context)
 }
 
 /// Reports a wrong tag. A tolerant parser goes on after its `}`.
@@ -1947,6 +1979,20 @@ fn correct_tag(word: String) -> Result(String, Nil) {
   }
   use tag <- result.map(tag)
   "Write " <> tag <> "."
+}
+
+/// The word of a block with no sign, for example `if` in `{if a}`. If there is
+/// no such block at the cursor, the result is empty.
+fn plain_block(cur: Cursor) -> String {
+  let word = tag_word(cur, "{")
+  let is_block = list.contains(["if", "each", "key", "slot"], word)
+  use <- bool.guard(!is_block, "")
+  let code =
+    cursor.take_expression(cursor.advance(cur)) |> result.map(pair.first)
+  case result.try(code, plain_tag) {
+    Ok(_) -> word
+    Error(Nil) -> ""
+  }
 }
 
 /// Finds a tag with no sign, for example `{else}` or `{each items as item}`.
