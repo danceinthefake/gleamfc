@@ -3,36 +3,40 @@
 
 [nodes.readme]
 desc = "A section of README.md"
-rules = [{ dir = "to", targets = ["readme", "tutorial", "migrate", "spec", "how", "plan", "modes", "editors", "pages"] }]
+rules = [{ dir = "to", targets = ["readme", "tutorial", "migrate", "spec", "how", "plan", "modes", "editors", "pages", "testing"] }]
 
 [nodes.spec]
 desc = "A section of docs/spec.md"
-rules = [{ dir = "to", targets = ["spec", "tutorial", "migrate", "how", "plan", "readme", "modes", "editors", "pages"] }]
+rules = [{ dir = "to", targets = ["spec", "tutorial", "migrate", "how", "plan", "readme", "modes", "editors", "pages", "testing"] }]
 
 [nodes.how]
 desc = "A section of docs/how-it-works.md"
-rules = [{ dir = "to", targets = ["how", "tutorial", "migrate", "spec", "plan", "readme", "modes", "editors", "pages"] }]
+rules = [{ dir = "to", targets = ["how", "tutorial", "migrate", "spec", "plan", "readme", "modes", "editors", "pages", "testing"] }]
 
 [nodes.plan]
 desc = "A section of docs/plan.md"
-rules = [{ dir = "to", targets = ["plan", "tutorial", "migrate", "spec", "how", "readme", "modes", "editors", "pages"] }]
+rules = [{ dir = "to", targets = ["plan", "tutorial", "migrate", "spec", "how", "readme", "modes", "editors", "pages", "testing"] }]
 
 [nodes.modes]
 desc = "A section of docs/rendering-modes.md"
-rules = [{ dir = "to", targets = ["modes", "tutorial", "migrate", "spec", "how", "plan", "readme", "editors", "pages"] }]
+rules = [{ dir = "to", targets = ["modes", "tutorial", "migrate", "spec", "how", "plan", "readme", "editors", "pages", "testing"] }]
 
 [nodes.editors]
 desc = "A section of docs/editors.md"
-rules = [{ dir = "to", targets = ["editors", "tutorial", "migrate", "spec", "how", "plan", "readme", "modes", "pages"] }]
+rules = [{ dir = "to", targets = ["editors", "tutorial", "migrate", "spec", "how", "plan", "readme", "modes", "pages", "testing"] }]
 
 [nodes.tutorial]
 desc = "A step of docs/tutorial.md"
-rules = [{ dir = "to", targets = ["tutorial", "migrate", "spec", "how", "plan", "readme", "modes", "editors", "pages"] }]
+rules = [{ dir = "to", targets = ["tutorial", "migrate", "spec", "how", "plan", "readme", "modes", "editors", "pages", "testing"] }]
 
 [nodes.migrate]
 desc = "A section of docs/migrate.md"
-rules = [{ dir = "to", targets = ["migrate", "tutorial", "spec", "how", "plan", "readme", "modes", "editors", "pages"] }]
+rules = [{ dir = "to", targets = ["migrate", "tutorial", "spec", "how", "plan", "readme", "modes", "editors", "pages", "testing"] }]
 
 [nodes.pages]
 desc = "A step of docs/pages.md"
-rules = [{ dir = "to", targets = ["pages", "readme", "spec", "how", "plan", "modes", "editors", "tutorial", "migrate"] }]
+rules = [{ dir = "to", targets = ["pages", "readme", "spec", "how", "plan", "modes", "editors", "tutorial", "migrate", "testing"] }]
+
+[nodes.testing]
+desc = "A section of docs/testing.md"
+rules = [{ dir = "to", targets = ["testing", "readme", "tutorial", "migrate", "spec", "how", "plan", "modes", "editors", "pages"] }]

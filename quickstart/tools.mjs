@@ -1,6 +1,7 @@
 // The parts that the two programs share.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
@@ -90,7 +91,10 @@ export function instructions({ text, prefix, project }) {
       .map((step) => [step.slice(0, step.indexOf('"')), step]),
   );
   const read = (path) => readFileSync(`${project}/${path}`, "utf8");
-  const write = (path, content) => writeFileSync(`${project}/${path}`, content);
+  function write(path, content) {
+    mkdirSync(dirname(`${project}/${path}`), { recursive: true });
+    writeFileSync(`${project}/${path}`, content);
+  }
 
   /** Changes one part of a component file. */
   function changePart(path, part, code) {

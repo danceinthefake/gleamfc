@@ -160,8 +160,8 @@ for (const [path, content] of Object.entries(modules)) write(path, content);
 compiled = 0;
 
 for (const document of documentsIn("")) {
-  // The programs in quickstart/ do each step of the two tutorials.
-  if (["docs/tutorial.md", "docs/pages.md"].includes(document)) continue;
+  // The programs in quickstart/ do each step of these documents.
+  if (["docs/tutorial.md", "docs/pages.md", "docs/testing.md"].includes(document)) continue;
   const { blocks, rows } = read(document);
   // A copy, because the loop removes the entries that it uses.
   const entries = structuredClone(examples[document] ?? {});

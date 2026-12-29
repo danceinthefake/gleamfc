@@ -1,16 +1,12 @@
-// Follows docs/pages.md step by step. See README.md.
+// Follows docs/pages.md and docs/testing.md step by step. See README.md.
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { chromium } from "playwright";
 import { check, failures, follow, instructions, until } from "./tools.mjs";
 
-const { text, project, url, isServed, run, makeProject, startDev, isFormatted } = follow({
-  document: "docs/pages.md",
-  name: "cookbook",
-  target: "javascript",
-  port: 1234,
-});
+const cookbook = { name: "cookbook", target: "javascript", port: 1234 };
+const { text, project, url, isServed, run, makeProject, startDev, isFormatted } = follow({ document: "docs/pages.md", ...cookbook });
 const { steps, change } = instructions({ text, prefix: "pages", project });
 const read = (path) => readFileSync(`${project}/${path}`, "utf8");
 
@@ -53,6 +49,8 @@ async function addPackage(name) {
 /** Starts the server of the text. */
 async function startServer() {
   const server = spawn("node", ["server.mjs"], { cwd: project, stdio: "inherit" });
+  // If this program stops with an error, the server must stop too.
+  process.once("exit", () => server.kill());
   const isReady = await until(() => fetch("http://localhost:3000").then(() => true, () => false), 10);
   const exit = new Promise((done) => server.on("exit", done));
   return { isReady, stop: () => (server.kill(), exit) };
@@ -242,6 +240,27 @@ try {
 } finally {
   lastDev.stop();
 }
+
+// The guide about tests uses this app.
+const guide = follow({ document: "docs/testing.md", ...cookbook });
+const tests = instructions({ text: guide.text, prefix: "testing", project });
+const test = () => guide.run("gleam test");
+check("tests: the guide has three files", ["functions", "component", "app"].map((step) => tests.change(step)).join() === "1,1,1");
+const passing = test();
+check("tests: all tests pass", passing.status === 0 && passing.output.includes("7 passed, no failures"), passing.output);
+check("tests: the files have the format of Gleam", isFormatted());
+const example = readFileSync(new URL("../examples/timer/test/focus_timer_test.gleam", import.meta.url), "utf8");
+check("tests: the timer has the example with local state", example.includes(tests.steps.state.match(/```gleam\n([^]*?)```/)[1]));
+// A change with no compile, as in the text.
+const component = read("src/cookbook/pages/recipe.gleamfc");
+writeFileSync(`${project}/src/cookbook/pages/recipe.gleamfc`, component.replace("<h1>{recipe.name}</h1>", "<h1>Name</h1>"));
+check("tests: with no compile, the tests use the old page", test().status === 0);
+const old = guide.run("gleam run -m gleamfc -- check");
+check("tests: check finds the old module", old.status === 1 && old.output.includes("src/cookbook/pages/recipe.gleam"), old.output);
+guide.run("gleam run -m gleamfc -- compile");
+const failing = test();
+check("tests: a failed test shows the message of the text", failing.status === 1 && failing.output.replace(/\x1b\[[0-9;]*m/g, "").includes(tests.steps.app.match(/```text\n([^]*?)```/)[1]), failing.output);
+writeFileSync(`${project}/src/cookbook/pages/recipe.gleamfc`, component);
 
 // The two kinds of server in the text. Both send files, and they answer an
 // unknown address with one page. Only the first one passes requests to the

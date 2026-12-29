@@ -677,6 +677,8 @@ If the connection stops after the server saved the recipe, the app also shows th
 <a id="pages-publish"></a>
 ## 7. Publish the app
 
+The app is now complete. Before you publish it, you can write tests for it. The guide [Test an app](testing.md) uses this cookbook as its example.
+
 Press Ctrl+C to stop `dev`. The server from step 6 must continue. Then make the files for a web server:
 
 ```sh

@@ -403,6 +403,7 @@ If you use Git, commit the `.gleamfc` files and also the `.gleam` files that gle
 ## Where to go from here
 
 - This app has one page. The [next tutorial](pages.md) makes an app with pages that have their own addresses.
+- [Test an app](testing.md) shows how to test your components with `gleam test`.
 - The list is empty again after a reload. The [habit tracker](../examples/habits) shows how to keep data in the browser.
 - The [editor guide](editors.md) tells you how to get colors, errors, and completion in your editor.
 - [Markup syntax](../README.md#readme-syntax) is a short list of all the syntax, and the [spec](spec.md#spec-template) has the full rules.

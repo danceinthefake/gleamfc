@@ -207,7 +207,7 @@ You can also run each part from the repository root:
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, files with errors do not crash the compiler, each known error gives one message, and the language server gives correct places during random edits. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |
 | `cd quickstart && node tutorial.mjs` | Each step of the [tutorial](tutorial.md) works, and the messages are the same as in the text. |
-| `cd quickstart && node pages.mjs` | Each step of the [tutorial for apps with pages](pages.md) works: links, the Back button, addresses, and two kinds of server. |
+| `cd quickstart && node pages.mjs` | Each step of the [tutorial for apps with pages](pages.md) works: links, the Back button, addresses, loaded data, a form, and two kinds of server. The tests of [Test an app](testing.md) pass too. |
 | `cd editors/test && npm test` | The editors highlight the syntax, and the language server gives correct positions on both targets and in Neovim. If a new version of Gleam changes a message that gleamfc reads for a hint or an action, a test fails. |
 | `cd examples/counter && gleam run -m gleamfc -- build` | gleamfc compiles the three example components. |
 | `cd examples/counter && gleam build` | The Gleam compiler accepts the generated modules with zero warnings. |

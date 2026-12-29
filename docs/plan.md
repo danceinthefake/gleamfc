@@ -77,6 +77,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8vv. The focus after a page change | `gleamfc/document.focus` moves the keyboard focus to the new page, so that a screen reader reads it and the Tab key continues there. See [Effects for the document](spec.md#spec-document). | Done |
 | 8ww. Data from a server in the tutorial | The [tutorial](pages.md) loads the recipes, with a view for the wait, for an error, and for the data. The program does this step too, also with a slow and with a wrong answer. | Done |
 | 8xx. A form in the tutorial | The [tutorial](pages.md) sends a new recipe to a small server. The form checks its fields, stops a second request, and keeps the text after an error. The program does this step too, also with a server that stopped. See [6. Send a form to a server](pages.md#pages-form). | Done |
+| 8yy. Tests for an app | The guide [Test an app](testing.md) tests a function, a component, and the full app with the test functions of Lustre. These work with gleamfc components on both targets, so gleamfc has no test functions of its own. A program does each step of the guide. | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

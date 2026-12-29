@@ -1,6 +1,8 @@
 import gleam/list
 import gleam/string
 import gleeunit
+import lustre/dev/query
+import lustre/dev/simulate
 import lustre/element
 import timer/app
 import timer/clock
@@ -51,6 +53,15 @@ pub fn time_text_test() {
   // A part of a second counts as a second, so the clock ends at 00:00.
   assert clock.time_text(1) == "00:01"
   assert clock.time_text(1_500_000) == "25:00"
+}
+
+pub fn the_clock_runs_test() {
+  let page =
+    simulate.start(clock.component(), Nil)
+    |> simulate.message(clock.MinutesChanged(25))
+    |> simulate.message(clock.Started(now: 0))
+    |> simulate.message(clock.Ticked(end: 1_500_000, now: 60_000))
+  assert query.has(in: simulate.view(page), matching: query.text("24:00"))
 }
 
 pub fn a_page_from_a_server_shows_the_clock_test() {

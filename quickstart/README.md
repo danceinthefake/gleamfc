@@ -13,7 +13,7 @@ It makes sure that:
 
 The second program, `tutorial.mjs`, follows the [tutorial](../docs/tutorial.md) in the same way. It takes the code from the document, does the changes of each step, and makes sure that the page and the messages are as the text says. If you change the tutorial, keep the first words of each instruction, for example "Replace the markup of", because the program reads them.
 
-The third program, `pages.mjs`, follows the [tutorial for apps with pages](../docs/pages.md). It starts the small server of the tutorial on port 3000, and it opens an address directly on two kinds of web server.
+The third program, `pages.mjs`, follows the [tutorial for apps with pages](../docs/pages.md). It also makes the tests of the guide [Test an app](../docs/testing.md) and runs them. It starts the small server of the tutorial on port 3000, and it opens an address directly on two kinds of web server.
 
 ## Run it
 
