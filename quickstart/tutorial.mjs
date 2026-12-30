@@ -4,7 +4,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { chromium } from "playwright";
 import { check, failures, follow, instructions, until } from "./tools.mjs";
 
-const { text, project, url, isServed, run, makeProject, startDev } = follow({
+const { text, project, url, isServed, run, makeProject, startDev, isFormatted } = follow({
   document: "docs/tutorial.md",
   name: "shopping",
   target: "javascript",
@@ -91,6 +91,10 @@ try {
   check("7. the browser shows it too", await isVisible(page.getByText("app.gleamfc:")));
   write(app, correct);
   check("7. the app works again", await isVisible(page.getByText("The list is empty.")));
+  check("8. the step has one change", change("test") === 1);
+  const tests = run("gleam test");
+  check("8. the test passes while dev runs", tests.status === 0 && tests.output.includes("2 passed, no failures"), tests.output);
+  check("8. the files have the format of Gleam", isFormatted());
   if (process.env.SHOT) {
     await wait(1200);
     for (const name of ["Milk", "Bread", "Apples"]) await field.fill(name), await field.press("Enter");
@@ -104,7 +108,7 @@ try {
 
 const compile = run("gleam run -m gleamfc -- compile");
 const build = run("gleam run -m lustre/dev build");
-check("8. the dist folder has the app", compile.status === 0 && ["index.html", "shopping.js", "gleamfc.css"].every((name) => existsSync(`${project}/dist/${name}`)), build.output);
+check("9. the dist folder has the app", compile.status === 0 && ["index.html", "shopping.js", "gleamfc.css"].every((name) => existsSync(`${project}/dist/${name}`)), build.output);
 
 console.log(failures.length ? `${failures.length} checks failed.` : "The tutorial works.");
 process.exit(failures.length ? 1 : 0);

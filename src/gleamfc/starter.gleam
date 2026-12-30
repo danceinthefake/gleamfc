@@ -50,7 +50,10 @@ pub fn plan(
     list.partition(files(name, starter), fn(file) { is_free(file.0) })
   let has_router = read(route_path(name)) |> result.is_ok
   case starter, is_free(main), used {
-    OnePage, True, _ | Router, True, [] -> Write(free)
+    _, True, [] -> Write(free)
+    // The test is for the first component, not for the one of the user.
+    OnePage, True, _ ->
+      Write(list.filter(free, fn(file) { file.0 != test_path(name) }))
     OnePage, False, _ -> Keep(main)
     Router, False, _ if has_router -> Keep(main)
     Router, _, _ -> Blocked(list.map(used, fn(file) { file.0 }))
@@ -72,12 +75,17 @@ pub fn files(name: String, starter: Starter) -> List(#(String, String)) {
   let main = #(main_path(name), main_module(name, starter))
   let in = fn(path) { "src/" <> name <> "/" <> path }
   case starter {
-    OnePage -> [#(in("app.gleamfc"), counter), main]
+    OnePage -> [
+      #(in("app.gleamfc"), counter),
+      #(test_path(name), counter_test(name)),
+      main,
+    ]
     Router -> [
       #(route_path(name), route(name)),
       #(in("pages/home.gleamfc"), home),
       #(in("pages/about.gleamfc"), about(name)),
       #(in("app.gleamfc"), app(name)),
+      #(test_path(name), app_test(name)),
       main,
     ]
   }
@@ -89,6 +97,10 @@ fn main_path(name: String) -> String {
 
 fn route_path(name: String) -> String {
   "src/" <> name <> "/route.gleam"
+}
+
+fn test_path(name: String) -> String {
+  "test/" <> name <> "/app_test.gleam"
 }
 
 /// True for the main module that `gleam new` writes.
@@ -177,6 +189,43 @@ button {
 
 .quiet { background: white; color: #176b43; }
 </style>
+"
+
+/// The test of the first component. `gleam build` also compiles the tests, so
+/// this one uses only the parts of the app that the main module uses. Then a
+/// change of the app gives no type error here.
+fn counter_test(name: String) -> String {
+  test_imports([name <> "/app"]) <> "
+/// Runs with `gleam test`. If you change the app, change this test too.
+pub fn the_button_counts_test() {
+  let button = query.element(matching: query.tag(\"button\"))
+  lustre.simple(app.init, app.update, app.view)
+  |> simulate.start(Nil)
+  |> see(\"Count: 0\")
+  |> simulate.click(on: button)
+  |> see(\"Count: 1\")
+}
+" <> see
+}
+
+fn test_imports(modules: List(String)) -> String {
+  imports([
+    "lustre",
+    "lustre/dev/query",
+    "lustre/dev/simulate.{type Simulation}",
+    ..modules
+  ])
+}
+
+const see =
+  "
+/// Makes sure that an element of the page has exactly this text.
+fn see(page: Simulation(model, msg), text: String) -> Simulation(model, msg) {
+  let is_visible =
+    query.has(in: simulate.view(page), matching: query.text(text))
+  assert is_visible as { \"The page does not show: \" <> text }
+  page
+}
 "
 
 /// The pages and their addresses, in the project with a router.
@@ -349,4 +398,22 @@ main { text-align: center; }
 main:focus { outline: none; }
 </style>
 "
+}
+
+fn app_test(name: String) -> String {
+  test_imports([name <> "/app", name <> "/route"]) <> "
+/// Runs with `gleam test`. If you change the app, change this test too.
+pub fn the_count_stays_on_a_different_page_test() {
+  let button = query.element(matching: query.tag(\"button\"))
+  lustre.application(app.init, app.update, app.view)
+  |> simulate.start(Nil)
+  |> see(\"Count: 0\")
+  |> simulate.click(on: button)
+  // A simulation has no addresses, so the test sends the message of a link.
+  |> simulate.message(app.PageOpened(route.NotFound))
+  |> see(\"Page not found\")
+  |> simulate.message(app.PageOpened(route.Home))
+  |> see(\"Count: 1\")
+}
+" <> see
 }

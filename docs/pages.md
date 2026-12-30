@@ -40,6 +40,7 @@ If you did `init` without `--router` before, you can do it again with the option
 | `src/cookbook/app.gleamfc` | The model, the messages, the menu, and the `{#case}` that selects the page. |
 | `src/cookbook/pages/home.gleamfc` | The home page. |
 | `src/cookbook/pages/about.gleamfc` | The page "About". |
+| `test/cookbook/app_test.gleam` | A first test for the app. Run it with `gleam test`. |
 | `src/cookbook.gleam` | The start of the app. You do not have to change it. |
 
 The package [modem](https://hexdocs.pm/modem) connects the app and the address. A click on a link then does these steps:
@@ -677,7 +678,7 @@ If the connection stops after the server saved the recipe, the app also shows th
 <a id="pages-publish"></a>
 ## 7. Publish the app
 
-The app is now complete. Before you publish it, you can write tests for it. The guide [Test an app](testing.md) uses this cookbook as its example.
+The app is now complete. Before you publish it, you can write more tests for it. The guide [Test an app](testing.md) uses this cookbook as its example.
 
 Press Ctrl+C to stop `dev`. The server from step 6 must continue. Then make the files for a web server:
 

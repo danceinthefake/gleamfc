@@ -13,7 +13,7 @@ const { project, url, isServed, run, makeProject, startDev, isFormatted } = foll
 const component = `${project}/src/my_app/app.gleamfc`;
 
 const files = () =>
-  ["gleam.toml", "src/my_app.gleam", "src/my_app/app.gleamfc", "src/my_app/app.gleam", "assets/gleamfc.css"]
+  ["gleam.toml", "src/my_app.gleam", "src/my_app/app.gleamfc", "src/my_app/app.gleam", "test/my_app/app_test.gleam", "assets/gleamfc.css"]
     .map((file) => readFileSync(`${project}/${file}`, "utf8"))
     .join("\n");
 
@@ -27,6 +27,17 @@ check("the new files have the format of Gleam", isFormatted());
 const before = files();
 const second = run("gleam run -m gleamfc -- init");
 check("a second init changes nothing", second.status === 0 && files() === before && !/Writing|Kept/.test(second.output), second.output);
+
+/** The test of `init` finds a wrong page, and a changed component gives it no type error. */
+const original = readFileSync(component, "utf8");
+const plain = ({ output }) => output.replace(/\x1b\[[0-9;]*m/g, "");
+const passing = run("gleam test");
+check("the first test passes", passing.status === 0 && plain(passing).includes("2 passed, no failures"), passing.output);
+writeFileSync(component, original.replace("count + 1", "count + 2").replace("  ResetPressed\n", "").replace(/ *ResetPressed -> 0\n/, "").replace(/  \{#if[^]*?\{\/if\}\n/, ""));
+run("gleam run -m gleamfc -- compile");
+const failing = run("gleam test");
+check("the first test finds a mistake", failing.status === 1 && plain(failing).includes("The page does not show: Count: 1"), failing.output);
+writeFileSync(component, original);
 
 // DEV
 

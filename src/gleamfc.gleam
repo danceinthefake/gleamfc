@@ -40,8 +40,8 @@ Usage:
 
 Commands:
   init    Prepare a project from gleam new: add Lustre, Lustre Dev Tools,
-          the configuration, and a first component. It does not change your
-          own code.
+          the configuration, a first component, and a test for it. It does
+          not change your own code.
   dev     Start the server of Lustre Dev Tools. The browser shows each
           change and each error. Press Ctrl+C to stop.
   build   Compile each .gleamfc file in root/src into a .gleam module.

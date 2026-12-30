@@ -45,7 +45,7 @@ The code follows the pattern of Lustre, which has four names:
 
 The markup shows the model. The button has `on:click={Pressed}`, so a click sends the message `Pressed`. Then `update` returns a new model, and the page shows it.
 
-gleamfc makes the file `app.gleam` from this file. Do not edit `app.gleam`. The file `src/shopping.gleam` starts the app, and you do not have to change it.
+gleamfc makes the file `app.gleam` from this file. Do not edit `app.gleam`. The file `src/shopping.gleam` starts the app, and you do not have to change it. The file `test/shopping/app_test.gleam` has a test for the counter. You change it in step 8.
 
 <a id="tutorial-list"></a>
 ## 3. Show a list
@@ -385,8 +385,59 @@ Found type:
 
 The message comes from the Gleam compiler, but the line is in your component file. The line number can be different if you have more or fewer empty lines. Change the code back, and the app works again.
 
+<a id="tutorial-test"></a>
+## 8. Test the app
+
+After each change, you can click through the app to see if it still works. A test does this for you. The test from `init` is for the counter, so it does not fit your app.
+
+Replace the content of `test/shopping/app_test.gleam` with this:
+
+```gleam
+import lustre
+import lustre/dev/query
+import lustre/dev/simulate.{type Simulation}
+import shopping/app
+
+pub fn the_list_counts_the_items_test() {
+  let name = query.element(matching: query.id("name"))
+  let form = query.element(matching: query.tag("form"))
+  let milk =
+    query.element(
+      matching: query.tag("button") |> query.and(query.text("Milk")),
+    )
+  lustre.simple(app.init, app.update, app.view)
+  |> simulate.start(Nil)
+  |> see("The list is empty.")
+  |> simulate.input(on: name, value: "Milk")
+  |> simulate.submit(on: form, fields: [])
+  |> see("Items to buy: 1")
+  |> simulate.click(on: milk)
+  |> see("You have everything.")
+}
+
+/// Makes sure that an element of the page has exactly this text.
+fn see(page: Simulation(model, msg), text: String) -> Simulation(model, msg) {
+  let is_visible =
+    query.has(in: simulate.view(page), matching: query.text(text))
+  assert is_visible as { "The page does not show: " <> text }
+  page
+}
+```
+
+Open a second terminal in the project, and run the test:
+
+```sh
+gleam test
+```
+
+- `simulate` starts the app with no browser and sends events to it.
+- `query` finds an element, for example by its `id` or its text.
+- `see` is an ordinary function of this file. If the text is not on the page, the test fails and shows the text.
+
+The test must run while `dev` is open, or after `gleam run -m gleamfc -- compile`. If not, it uses the old page. The guide [Test an app](testing.md) tells you more.
+
 <a id="tutorial-publish"></a>
-## 8. Publish the app
+## 9. Publish the app
 
 Press Ctrl+C to stop `dev`. Then make the files for a web server:
 
@@ -403,7 +454,6 @@ If you use Git, commit the `.gleamfc` files and also the `.gleam` files that gle
 ## Where to go from here
 
 - This app has one page. The [next tutorial](pages.md) makes an app with pages that have their own addresses.
-- [Test an app](testing.md) shows how to test your components with `gleam test`.
 - The list is empty again after a reload. The [habit tracker](../examples/habits) shows how to keep data in the browser.
 - The [editor guide](editors.md) tells you how to get colors, errors, and completion in your editor.
 - [Markup syntax](../README.md#readme-syntax) is a short list of all the syntax, and the [spec](spec.md#spec-template) has the full rules.

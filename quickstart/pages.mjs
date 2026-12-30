@@ -16,10 +16,13 @@ check("1. init makes the project", init.status === 0, init.output.slice(-1500));
 if (failures.length) process.exit(1);
 check("1. the new files have the format of Gleam", isFormatted());
 const files = [...steps.files.matchAll(/^\| `(.+?)`/gm)].map(([, path]) => path);
-check("2. the project has the files of the text", files.length === 5 && files.every((path) => existsSync(`${project}/${path}`)));
+check("2. the project has the files of the text", files.length === 6 && files.every((path) => existsSync(`${project}/${path}`)));
 const before = files.map(read).join();
 const second = run("gleam run -m gleamfc -- init --router");
 check("1. a second init changes nothing", second.status === 0 && files.map(read).join() === before && !/Writing|Kept/.test(second.output), second.output);
+
+const firstTest = run("gleam test");
+check("2. the first test passes", firstTest.status === 0 && firstTest.output.includes("2 passed, no failures"), firstTest.output);
 
 const dev = startDev();
 const browser = await chromium.launch();
@@ -245,6 +248,8 @@ try {
 const guide = follow({ document: "docs/testing.md", ...cookbook });
 const tests = instructions({ text: guide.text, prefix: "testing", project });
 const test = () => guide.run("gleam test");
+const own = test();
+check("tests: the test of init passes at the end of the tutorial", own.status === 0 && own.output.includes("2 passed, no failures"), own.output);
 check("tests: the guide has three files", ["functions", "component", "app"].map((step) => tests.change(step)).join() === "1,1,1");
 const passing = test();
 check("tests: all tests pass", passing.status === 0 && passing.output.includes("7 passed, no failures"), passing.output);

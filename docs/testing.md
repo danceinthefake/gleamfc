@@ -74,7 +74,7 @@ Do not compare the full HTML of a page. Such a test fails after each small chang
 <a id="testing-app"></a>
 ## Test the app
 
-A simulation has the model and the page. Each event gives a new simulation, so you can write a test as a list of steps. Make the file `test/cookbook/app_test.gleam`:
+A simulation has the model and the page. Each event gives a new simulation, so you can write a test as a list of steps. `init` already made a small test of this type. Replace the content of `test/cookbook/app_test.gleam` with this:
 
 ```gleam
 import cookbook/app.{type Model, type Msg}

@@ -89,7 +89,7 @@ You need [Gleam](https://gleam.run/getting-started/installing/) 1.19 or later, N
    gleamfc = { path = "../gleamfc" }
    ```
 
-3. Prepare the project. This command adds Lustre, Lustre Dev Tools, the configuration, and a first component:
+3. Prepare the project. This command adds Lustre, Lustre Dev Tools, the configuration, a first component, and a test for it:
 
    ```sh
    gleam run -m gleamfc -- init
@@ -104,6 +104,12 @@ You need [Gleam](https://gleam.run/getting-started/installing/) 1.19 or later, N
    ```
 
 5. Open <http://localhost:1234>. Change `src/my_app/app.gleamfc` and save it. The browser shows the change. If the file has an error, the browser and the terminal show its place.
+
+6. Test the app. The first test is in `test/my_app/app_test.gleam`. If you changed the button, change the test too:
+
+   ```sh
+   gleam test
+   ```
 
 The [tutorial](docs/tutorial.md) continues from here and makes a small app, step by step.
 
