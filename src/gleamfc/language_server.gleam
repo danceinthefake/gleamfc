@@ -29,7 +29,7 @@ import gleamfc/language_server/actions
 import gleamfc/language_server/case_to_if
 import gleamfc/language_server/classes
 import gleamfc/language_server/components
-import gleamfc/language_server/corrections
+import gleamfc/language_server/corrections.{Checked, Messages}
 import gleamfc/language_server/definition
 import gleamfc/language_server/hover
 import gleamfc/language_server/imports
@@ -414,16 +414,12 @@ fn change(
       ),
     )
   let #(document, actions) = case compile(state, source, file) {
-    Error(first) -> #(
-      Document(
-        ..previous,
-        source:,
-        positions: None,
-        errors: compiler.errors(source:, first:),
-        warnings: [],
-      ),
-      [],
-    )
+    Error(first) -> {
+      let #(errors, warnings) = compiler.messages(source:, first:)
+      let document =
+        Document(..previous, source:, positions: None, errors:, warnings:)
+      #(document, [])
+    }
     Ok(output) -> {
       let positions = positions.new(source:, generated: output.module, output:)
       let version = previous.version + 1
@@ -1079,8 +1075,8 @@ fn module_actions(
   result.unwrap(actions, [])
 }
 
-/// The actions that change the syntax of another framework. There is an action
-/// only if the new text has fewer messages.
+/// The actions that change the syntax of another framework: one for the mistake
+/// in the range, and one for all mistakes of the file.
 fn correction_actions(
   state: State,
   file: String,
@@ -1088,42 +1084,48 @@ fn correction_actions(
   range: Range,
 ) -> List(JsonValue) {
   let source = document.source
-  let messages = fn(source) {
+  let compile = fn(source) {
     case compile(state, source, file) {
-      Ok(output) -> #(0, list.length(output.warnings))
-      Error(first) -> #(list.length(compiler.errors(source:, first:)), 0)
+      Ok(output) -> Messages([], output.warnings)
+      Error(first) -> {
+        let #(errors, warnings) = compiler.messages(source:, first:)
+        Messages(errors:, warnings:)
+      }
     }
   }
-  let old = #(list.length(document.errors), list.length(document.warnings))
-  use error <- list.filter_map(list.append(document.errors, document.warnings))
-  use found <- result.try(corrections.correction(source, error))
-  // For a component call, the message is at its start, and the mistake can be
-  // some lines after it.
-  let start = place_of(source, error)
-  let end = case positions.compare_positions(found.place.end, start.end) {
-    order.Gt -> found.place.end
-    _ -> start.end
-  }
-  let is_here = tokens.touches(Range(start.start, end), range)
-  use <- bool.guard(!is_here, Error(Nil))
-  let edits =
-    list.map(found.edits, fn(edit) {
-      Object([
-        #("range", positions.range_to_json(edit.range)),
-        #("newText", String(edit.text)),
-      ])
-    })
-  let new = messages(actions.applied(source, edits))
-  let is_better = new.0 < old.0 || new.0 == 0 && old.0 == 0 && new.1 < old.1
-  use <- bool.guard(!is_better, Error(Nil))
-  Ok(
+  let messages = Messages(document.errors, document.warnings)
+  let old = Checked(source:, messages:)
+  let action = fn(title, edits, is_preferred) {
     Object([
-      #("title", String(found.title)),
+      #("title", String(title)),
       #("kind", String("quickfix")),
-      #("isPreferred", Bool(True)),
+      #("isPreferred", Bool(is_preferred)),
       #("edit", Object([#("changes", Object([#(file, Array(edits))]))])),
-    ]),
-  )
+    ])
+  }
+  let here = {
+    use error <- list.filter_map(list.append(document.errors, document.warnings))
+    use found <- result.try(corrections.correction(source, error))
+    // For a component call, the message is at its start, and the mistake can
+    // be some lines after it.
+    let start = place_of(source, error)
+    let end = case positions.compare_positions(found.place.end, start.end) {
+      order.Gt -> found.place.end
+      _ -> start.end
+    }
+    let is_here = tokens.touches(Range(start.start, end), range)
+    use <- bool.guard(!is_here, Error(Nil))
+    use _ <- result.map(corrections.corrected(old, found, error, compile))
+    action(found.title, list.map(found.edits, actions.to_json), True)
+  }
+  use <- bool.guard(here == [], [])
+  let #(text, count) = corrections.all(old, compile)
+  use <- bool.guard(count < 2, here)
+  let title =
+    "Correct all "
+    <> int.to_string(count)
+    <> " mistakes from other frameworks in this file"
+  list.append(here, [action(title, changed_lines(source, text), False)])
 }
 
 /// The actions that correct a misspelled class. If no element uses the class of
@@ -1941,15 +1943,16 @@ fn diagnostics(file: String, items: List(JsonValue)) -> JsonValue {
 
 /// The diagnostics of an open component file.
 fn report(file: String, document: Document) -> JsonValue {
+  let warnings =
+    list.map(document.warnings, gleamfc_diagnostic(document.source, _, 2))
   let items = case document.errors, document.positions {
     [_, ..] as errors, _ ->
       list.map(errors, gleamfc_diagnostic(document.source, _, 1))
+      |> list.append(warnings)
     [], Some(positions) ->
       list.map(document.gleam_diagnostics, gleam_diagnostic(positions, _))
       |> list.unique
-      |> list.append(
-        list.map(document.warnings, gleamfc_diagnostic(document.source, _, 2)),
-      )
+      |> list.append(warnings)
     [], None -> []
   }
   diagnostics(file, items)

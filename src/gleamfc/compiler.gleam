@@ -138,24 +138,35 @@ pub fn errors(
   source source: String,
   first first: Diagnostic,
 ) -> List(Diagnostic) {
+  messages(source:, first:).0
+}
+
+/// The same as `errors`, with the warnings of the parser. The other warnings
+/// need a file with no error.
+pub fn messages(
+  source source: String,
+  first first: Diagnostic,
+) -> #(List(Diagnostic), List(Diagnostic)) {
   let #(syntax, component) = sfc.errors(source, first)
   let #(blocks, markup) = list.partition(component.markup, template.is_view)
   let view = view(component.script, markup)
   let views =
     list.append(option.values([view]), list.filter_map(blocks, block_view))
-  [
-    failed(script(component.script)),
-    failed(check_views(component.script, views)),
-    failed(check_attributes(component.style, "style", ["global"])),
-    failed(stateful(component.script, view, None)),
-  ]
-  |> list.flatten
-  |> list.append(syntax, _)
-  |> list.unique
-  |> list.sort(fn(a, b) {
-    int.compare(a.line, b.line)
-    |> order.break_tie(int.compare(a.column, b.column))
-  })
+  let errors =
+    [
+      failed(script(component.script)),
+      failed(check_views(component.script, views)),
+      failed(check_attributes(component.style, "style", ["global"])),
+      failed(stateful(component.script, view, None)),
+    ]
+    |> list.flatten
+    |> list.append(syntax, _)
+    |> list.unique
+    |> list.sort(fn(a, b) {
+      int.compare(a.line, b.line)
+      |> order.break_tie(int.compare(a.column, b.column))
+    })
+  #(errors, component.warnings)
 }
 
 fn failed(check: Result(a, Diagnostic)) -> List(Diagnostic) {

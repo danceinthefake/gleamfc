@@ -27,7 +27,7 @@ import gleamfc/language_server/tokens.{type Token, Token}
 import gleamfc/sfc
 import gleamfc/sourcemap
 
-type Edit {
+pub type Edit {
   Edit(range: Range, text: String)
 }
 
@@ -169,7 +169,7 @@ fn from_json(edit: JsonValue) -> Result(Edit, Nil) {
   Edit(range:, text:)
 }
 
-fn to_json(edit: Edit) -> JsonValue {
+pub fn to_json(edit: Edit) -> JsonValue {
   Object([
     #("range", positions.range_to_json(edit.range)),
     #("newText", String(edit.text)),
@@ -322,7 +322,7 @@ fn after(start: Position, text: String) -> Position {
 }
 
 /// The text of a file after the edits.
-fn apply(source: String, edits: List(Edit)) -> String {
+pub fn apply(source: String, edits: List(Edit)) -> String {
   let edits =
     list.sort(edits, fn(a, b) {
       positions.compare_positions(a.range.start, b.range.start)

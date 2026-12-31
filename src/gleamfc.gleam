@@ -374,8 +374,12 @@ fn compile_file(
         )
       {
         Error(first) -> {
-          list.each(compiler.errors(source:, first:), fn(error) {
+          let #(errors, warnings) = compiler.messages(source:, first:)
+          list.each(errors, fn(error) {
             println_error(diagnostic.to_string(error, display, source))
+          })
+          list.each(warnings, fn(warning) {
+            println_error(diagnostic.warning_to_string(warning, display, source))
           })
           Error(Nil)
         }

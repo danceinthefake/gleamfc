@@ -243,18 +243,18 @@ fn open_string_loop(
 
 /// The text from one cursor to a later one.
 pub fn text_between(from: Cursor, to: Cursor) -> String {
-  text_between_loop(from, #(to.line, to.column), [])
+  text_between_loop(from, to.line, to.column, [])
 }
 
 fn text_between_loop(
   cursor: Cursor,
-  end: #(Int, Int),
+  line: Int,
+  column: Int,
   taken: List(String),
 ) -> String {
-  let place = #(cursor.line, cursor.column)
   case cursor.chars {
-    [char, ..] if place != end ->
-      text_between_loop(advance(cursor), end, [char, ..taken])
+    [char, ..] if cursor.line != line || cursor.column != column ->
+      text_between_loop(advance(cursor), line, column, [char, ..taken])
     _ -> string.concat(list.reverse(taken))
   }
 }
@@ -349,8 +349,10 @@ pub fn stop(cursor: Cursor, resume: Option(Cursor)) -> Cursor {
 /// The place where the parser can read again after `stop`.
 pub fn resume(cursor: Cursor) -> Result(Cursor, Nil) {
   case cursor.mode {
-    Tolerant(errors:, resume: Some(place), ..) ->
-      Ok(Cursor(..place, mode: Tolerant(errors:, resume: None, stopped: False)))
+    Tolerant(errors:, resume: Some(place), ..) -> {
+      let mode = Tolerant(errors:, resume: None, stopped: False)
+      Ok(Cursor(..place, warnings: cursor.warnings, mode:))
+    }
     _ -> Error(Nil)
   }
 }

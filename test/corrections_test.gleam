@@ -67,7 +67,8 @@ fn corrections(marked: String) -> List(#(String, String)) {
 }
 
 fn corrects(marked: String, title: String, text: String) -> Nil {
-  assert corrections(marked) == [#(title, text)]
+  // The second action is for all mistakes of the file.
+  assert list.first(corrections(marked)) == Ok(#(title, text))
 }
 
 pub fn an_attribute_test() {
@@ -268,5 +269,61 @@ pub fn a_loop_over_a_list_with_no_sign_test() {
     "{ea|ch [a, b] as c}d{/each}",
     "Change `{each` to `{#each`",
     "{#each [a, b] as c}d{/each}",
+  )
+}
+
+const title_of_all = " mistakes from other frameworks in this file"
+
+pub fn all_mistakes_of_a_file_test() {
+  let source =
+    "<ul className=\"list\" @click.stop=\"open\">
+  {#for item in items}
+    <li :key=\"item.id\" :title=\"item.name\" on|Click={select}>
+      {#if item.a and item.b}{item.name}{#else}{/* nothing */}{/if}
+      <button disabled=\"false\" v-if=\"a\">b</button>
+    </li>
+  {/for}
+</ul>"
+  let assert [_, #(title, text)] = corrections(source)
+  assert title == "Correct all 10" <> title_of_all
+  assert text == "<ul class=\"list\" on:click.stop_propagation={open}>
+  {#each items as item (item.id)}
+    <li title={item.name} on:click={select}>
+      {#if item.a && item.b}{item.name}{:else}<!-- nothing -->{/if}
+      <button v-if=\"a\">b</button>
+    </li>
+  {/each}
+</ul>"
+}
+
+pub fn all_mistakes_next_to_an_error_with_no_correction_test() {
+  let assert [_, #(title, text)] =
+    corrections(
+      "<p class|Name=\"a\" @click=\"b\">c</p>\n<p>&foo;</p>\n<b :id=\"d\">e</b>",
+    )
+  assert title == "Correct all 3" <> title_of_all
+  assert text
+    == "<p class=\"a\" on:click={b}>c</p>\n<p>&foo;</p>\n<b id={d}>e</b>"
+}
+
+pub fn one_mistake_has_one_action_test() {
+  assert list.length(corrections("<p class|Name=\"a\" v-if=\"b\">c</p>")) == 1
+}
+
+pub fn a_mistake_that_hides_another_one_test() {
+  let source = "<p {i|f a}id=\"b\"{/if} className=\"c\" {...d}>e</p>"
+  let assert [first, #(title, text)] = corrections(source)
+  assert first
+    == #(
+      "Change `{if` to `{#if`",
+      "<p {#if a}id=\"b\"{/if} className=\"c\" {...d}>e</p>",
+    )
+  assert title == "Correct all 3" <> title_of_all
+  assert text == "<p {#if a}id=\"b\"{/if} class=\"c\" {..d}>e</p>"
+  // The mistake after it has no correction.
+  corrects(
+    "<p {.|..a} id=b>c</p>",
+    "Change `...` to `..`",
+    "<p {..a} id=b>c</p>",
   )
 }

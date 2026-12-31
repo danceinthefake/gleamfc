@@ -203,6 +203,12 @@ for (const target of ["javascript", "erlang"]) {
       const loop = edit("{#for item in model.history}{int.to_string(item)}{/for}");
       const each = await act(loop, "{#fo|r item", "Change `{#for` to `{#each`");
       assert.equal(each, edit("{#each model.history as item}{int.to_string(item)}{/each}"));
+      // Both at the same time: the error does not hide the warning.
+      const pasted = loop.replace("on:input={DraftChanged}", '@input="DraftChanged"');
+      client.change(file, pasted);
+      await client.waitFor(file, (items) => new Set(items.map((item) => item.severity)).size === 2);
+      const correctAll = "Correct all 2 mistakes from other frameworks in this file";
+      assert.equal(await act(pasted, "@|input", correctAll), each);
       const noPattern = edit("{#case model.count == 1}{:is True}one{/case}");
       const complete = await act(noPattern, "{#case mod|el.count", "Add missing patterns");
       assert.equal(complete, noPattern.replace("one{/case}", "one{:is False}{/case}"));

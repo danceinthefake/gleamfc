@@ -223,3 +223,12 @@ pub fn errors_after_a_block_with_no_sign_test() {
   assert errors("{#each a as b}{each c as d}{d}{/each}{}{/each}")
     == ["1:15 Write {#each items a", "1:38 Expected a Gleam exp"]
 }
+
+pub fn a_file_with_an_error_also_has_warnings_test() {
+  let source = "<p v-if=\"a\">&foo;</p>\n<p class=b @click=\"a\">c</p>"
+  let assert Error(first) = compiler.compile(source, "x", "x")
+  let #(errors, warnings) = compiler.messages(source:, first:)
+  assert list.length(errors) == 2
+  assert list.map(warnings, fn(warning) { #(warning.line, warning.column) })
+    == [#(1, 4), #(2, 12)]
+}

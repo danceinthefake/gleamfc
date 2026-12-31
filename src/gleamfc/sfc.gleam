@@ -39,10 +39,7 @@ pub fn parse(source: String) -> Result(Component, Diagnostic) {
   let views = views(source) |> list.map(fn(view) { view.0 })
   file(cursor.new(source, 1, 1), views, Component(None, None, [], []))
   |> result.map(fn(found) {
-    let warnings =
-      list.reverse({ found.1 }.warnings)
-      |> other_syntax.without_alpine(source)
-    Component(..found.0, warnings:)
+    Component(..found.0, warnings: warnings(found.1, source))
   })
 }
 
@@ -66,7 +63,12 @@ pub fn errors(
         False -> [error, ..found]
       }
     })
-  #(errors, component)
+  #(errors, Component(..component, warnings: warnings(end, source)))
+}
+
+/// The warnings of the parser, in the order of the file.
+fn warnings(end: Cursor, source: String) -> List(Diagnostic) {
+  list.reverse(end.warnings) |> other_syntax.without_alpine(source)
 }
 
 fn is_same_place(a: Diagnostic, b: Diagnostic) -> Bool {

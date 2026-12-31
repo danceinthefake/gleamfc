@@ -2,19 +2,22 @@
 //// for example `@click="save"` to `on:click={save}`. See
 //// `gleamfc/other_syntax`.
 ////
-//// A change here is only a proposal, because this module reads the text and
-//// not the full markup. The caller must compile the new text.
+//// A change is only a proposal, because this module reads the text and not the
+//// full markup. Thus, it compiles the new text and compares the messages.
 
 import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/pair
 import gleam/result
 import gleam/string
 import gleamfc/cursor.{type Cursor}
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/html_names
+import gleamfc/language_server/actions.{type Edit, Edit}
 import gleamfc/language_server/positions.{type Range, Position, Range}
+import gleamfc/language_server/tokens
 import gleamfc/other_syntax
 import gleamfc/text
 
@@ -24,8 +27,9 @@ pub type Correction {
   Correction(title: String, place: Range, edits: List(Edit))
 }
 
-pub type Edit {
-  Edit(range: Range, text: String)
+/// The messages of a text.
+pub type Messages {
+  Messages(errors: List(Diagnostic), warnings: List(Diagnostic))
 }
 
 /// A change of the text `old`. `before` is all text of the file before it.
@@ -33,15 +37,160 @@ type Change {
   Change(before: String, old: String, new: String)
 }
 
+/// A text with its messages.
+pub type Checked {
+  Checked(source: String, messages: Messages)
+}
+
+/// The text after a correction. The result is an error if the messages do not
+/// prove that the correction is good.
+pub fn corrected(
+  old: Checked,
+  found: Correction,
+  error: Diagnostic,
+  compile: fn(String) -> Messages,
+) -> Result(Checked, Nil) {
+  let new = apply(old, [found], compile)
+  let is_later = fn(other: Diagnostic) {
+    other.line > error.line
+    || other.line == error.line
+    && other.column > error.column
+  }
+  let extra = new_messages(old, new)
+  let has_no_more_errors =
+    list.length(new.messages.errors) <= list.length(old.messages.errors)
+  // A mistake can hide the next one in the same tag. After its correction, the
+  // compiler then reports that one.
+  let is_good =
+    is_better(new.messages, old.messages)
+    || !list.contains(all_messages(new), error)
+    && {
+      list.all(extra, has_correction(new, _))
+      || has_no_more_errors
+      && list.all(extra, is_later)
+    }
+  case is_good {
+    True -> Ok(new)
+    False -> Error(Nil)
+  }
+}
+
+/// True if there are fewer messages. After the last error, there can be more
+/// warnings, because the compiler can then do all its checks.
+fn is_better(new: Messages, old: Messages) -> Bool {
+  let errors = list.length(new.errors) - list.length(old.errors)
+  let warnings = list.length(new.warnings) - list.length(old.warnings)
+  errors < 0 || errors == 0 && warnings < 0
+}
+
+fn apply(
+  old: Checked,
+  corrections: List(Correction),
+  compile: fn(String) -> Messages,
+) -> Checked {
+  let edits = list.flat_map(corrections, fn(found) { found.edits })
+  let source = actions.apply(old.source, edits)
+  Checked(source:, messages: compile(source))
+}
+
+fn all_messages(text: Checked) -> List(Diagnostic) {
+  list.append(text.messages.errors, text.messages.warnings)
+}
+
+fn has_correction(text: Checked, message: Diagnostic) -> Bool {
+  correction(text.source, message) != Error(Nil)
+}
+
+/// The messages that were not there before. The edits move the places, so only
+/// the texts count. If there are errors in both texts, it ignores the warnings.
+fn new_messages(old: Checked, new: Checked) -> List(Diagnostic) {
+  let known = list.map(all_messages(old), fn(error) { error.message })
+  let messages = case new.messages.errors {
+    // The compiler does some checks only if there is no error.
+    [] if old.messages.errors != [] -> []
+    _ -> all_messages(new)
+  }
+  let #(_, extra) =
+    list.fold(messages, #(known, []), fn(state, error) {
+      let #(known, extra) = state
+      case list.split_while(known, fn(text) { text != error.message }) {
+        #(before, [_, ..after]) -> #(list.append(before, after), extra)
+        #(_, []) -> #(known, [error, ..extra])
+      }
+    })
+  extra
+}
+
+/// Corrects all mistakes of a text. The result has the new text and the number
+/// of mistakes that it corrects.
+pub fn all(text: Checked, compile: fn(String) -> Messages) -> #(String, Int) {
+  all_loop(text, compile, 0, 100)
+}
+
+/// `rounds` is a limit, so that two corrections cannot undo each other without
+/// an end.
+fn all_loop(
+  text: Checked,
+  compile: fn(String) -> Messages,
+  count: Int,
+  rounds: Int,
+) -> #(String, Int) {
+  let found = separate(text)
+  use <- bool.guard(found == [] || rounds == 0, #(text.source, count))
+  let next = fn(new, found) {
+    all_loop(new, compile, count + list.length(found), rounds - 1)
+  }
+  // Usually, all changes are correct, and one compile proves it. If not, each
+  // change needs its own proof.
+  let new = apply(text, list.map(found, pair.first), compile)
+  let is_good = list.all(new_messages(text, new), has_correction(new, _))
+  use <- bool.lazy_guard(is_good, fn() { next(new, found) })
+  let proved =
+    list.filter(found, fn(found) {
+      corrected(text, found.0, found.1, compile) != Error(Nil)
+    })
+  case proved {
+    [] -> #(text.source, count)
+    [first, ..] -> {
+      let new = apply(text, list.map(proved, pair.first), compile)
+      let is_good =
+        list.length(new.messages.errors) <= list.length(text.messages.errors)
+        || list.all(new_messages(text, new), has_correction(new, _))
+      case is_good {
+        True -> next(new, proved)
+        False -> next(apply(text, [first.0], compile), [first])
+      }
+    }
+  }
+}
+
+/// The corrections of a text that do not change the same place, with their
+/// messages.
+fn separate(text: Checked) -> List(#(Correction, Diagnostic)) {
+  use kept, error <- list.fold(all_messages(text), [])
+  let used =
+    list.flat_map(kept, fn(kept: #(Correction, Diagnostic)) { { kept.0 }.edits })
+  let is_free = fn(edit: Edit) {
+    !list.any(used, fn(other) { tokens.touches(edit.range, other.range) })
+  }
+  case correction(text.source, error) {
+    Ok(found) ->
+      case list.all(found.edits, is_free) {
+        True -> [#(found, error), ..kept]
+        False -> kept
+      }
+    Error(Nil) -> kept
+  }
+}
+
 /// Finds the change for a message of gleamfc.
 pub fn correction(
   source: String,
   error: Diagnostic,
 ) -> Result(Correction, Nil) {
-  let start = cursor.new(string.replace(source, "\r\n", "\n"), 1, 1)
-  use at <- result.try(move_to(start, error.line, error.column))
-  let before = cursor.text_between(start, at)
-  let rest = string.concat(at.chars)
+  let source = string.replace(source, "\r\n", "\n")
+  use #(before, rest) <- result.try(split_at(source, error.line, error.column))
+  let at = cursor.new(rest, error.line, error.column)
   use #(title, changes) <- result.try(case rest {
     "{/*" <> comment -> html_comment(before, comment)
     "{..." <> _ ->
@@ -56,12 +205,23 @@ pub fn correction(
   Correction(title:, place: range_of(first), edits:)
 }
 
-fn move_to(cur: Cursor, line: Int, column: Int) -> Result(Cursor, Nil) {
-  case cur.line == line && cur.column == column, cursor.is_end(cur) {
-    True, False -> Ok(cur)
-    _, True -> Error(Nil)
-    False, False -> move_to(cursor.advance(cur), line, column)
-  }
+/// The text before a place and the text after it. A file can have many messages,
+/// so this does not read each character before the place.
+fn split_at(
+  source: String,
+  line: Int,
+  column: Int,
+) -> Result(#(String, String), Nil) {
+  let #(before, after) = list.split(string.split(source, "\n"), line - 1)
+  use #(line, after) <- result.try(case after {
+    [line, ..after] -> Ok(#(line, after))
+    [] -> Error(Nil)
+  })
+  let #(start, end) = list.split(text.graphemes(line), column - 1)
+  let rest = string.join([string.concat(end), ..after], "\n")
+  use <- bool.guard(rest == "", Error(Nil))
+  let before = list.append(before, [string.concat(start)])
+  Ok(#(string.join(before, "\n"), rest))
 }
 
 fn range_of(change: Change) -> Range {
