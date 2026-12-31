@@ -8,14 +8,9 @@ A `.gleamfc` file holds four languages: HTML-like markup, Gleam, CSS, and someti
 <a id="editors-concepts"></a>
 ## Concepts
 
-Grammar
-: A set of patterns that gives each piece of text a type, for example a keyword or a string. The editor gives each type a color.
-
-Embedded language
-: A language in a part of a file. The gleamfc grammars define only the markup. For Gleam, CSS, and JavaScript, they use the grammars that the editor already has.
-
-Language server
-: A program that gives an editor errors, types, and completion while you type. The editor starts it and sends each change to it. Gleam has its own language server, `gleam lsp`, but it reads only `.gleam` files.
+- **Grammar.** A set of patterns that gives each piece of text a type, for example a keyword or a string. The editor gives each type a color.
+- **Embedded language.** A language in a part of a file. The gleamfc grammars define only the markup. For Gleam, CSS, and JavaScript, they use the grammars that the editor already has.
+- **Language server.** A program that gives an editor errors, types, and completion while you type. The editor starts it and sends each change to it. Gleam has its own language server, `gleam lsp`, but it reads only `.gleam` files.
 
 | Editor | Folder | Gleam grammar |
 | --- | --- | --- |

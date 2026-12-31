@@ -15,26 +15,13 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you write
 <a id="spec-concepts"></a>
 ## Concepts
 
-Component file
-: A UTF-8 text file with the extension `.gleamfc`, for example `button.gleamfc`. It looks like an HTML file.
-
-Block
-: A top-level `<script>` or `<style>` element of a component file. Its content is Gleam code or CSS, not markup.
-
-Markup
-: All top-level content of a component file that is not a block. The markup becomes the body of the view function.
-
-Generated module
-: The `.gleam` file that gleamfc writes next to the component file. The file `src/ui/button.gleamfc` gives the module `src/ui/button.gleam`, which has the module name `ui/button`.
-
-View function
-: The public Gleam function that gleamfc makes from the markup. Its name is `view`. It returns a Lustre `Element`.
-
-Slot
-: A piece of markup that a component call gives to one argument of the component.
-
-Scope class
-: A CSS class that gleamfc adds to each HTML element of the markup when the component has a scoped style. The name is `gleamfc-` and then the module name with `/` changed to `-`. The module `ui/button` has the scope class `gleamfc-ui-button`.
+- **Component file.** A UTF-8 text file with the extension `.gleamfc`, for example `button.gleamfc`. It looks like an HTML file.
+- **Block.** A top-level `<script>` or `<style>` element of a component file. Its content is Gleam code or CSS, not markup.
+- **Markup.** All top-level content of a component file that is not a block. The markup becomes the body of the view function.
+- **Generated module.** The `.gleam` file that gleamfc writes next to the component file. The file `src/ui/button.gleamfc` gives the module `src/ui/button.gleam`, which has the module name `ui/button`.
+- **View function.** The public Gleam function that gleamfc makes from the markup. Its name is `view`. It returns a Lustre `Element`.
+- **Slot.** A piece of markup that a component call gives to one argument of the component.
+- **Scope class.** A CSS class that gleamfc adds to each HTML element of the markup when the component has a scoped style. The name is `gleamfc-` and then the module name with `/` changed to `-`. The module `ui/button` has the scope class `gleamfc-ui-button`.
 
 <a id="spec-file"></a>
 ## File structure

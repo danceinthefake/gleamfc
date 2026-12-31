@@ -10,23 +10,12 @@ gleamfc solves this with one rule: a component file gives one plain Gleam view f
 <a id="modes-concepts"></a>
 ## Concepts
 
-CSR (client-side rendering)
-: The server sends a page with an empty root element. The browser runs the app and renders all of the HTML. A single-page application (SPA) uses CSR.
-
-SSR (server-side rendering)
-: The server renders the HTML for each request with `element.to_document_string`. The browser shows the page before JavaScript runs.
-
-SSG (static site generation)
-: A build step renders the HTML once and writes it to files. A static file server sends the files.
-
-Hydration
-: The browser starts the app on the HTML that SSR or SSG made. Lustre reads the existing DOM and keeps it. It does not render the page again.
-
-Model handoff
-: The server puts the model in the page as JSON. The browser reads it, so that the first client render is the same as the server HTML.
-
-Server component
-: A component with local state that runs on the server. The browser shows its view and sends its events through a WebSocket. It does not load the code of the component.
+- **CSR (client-side rendering).** The server sends a page with an empty root element. The browser runs the app and renders all of the HTML. A single-page application (SPA) uses CSR.
+- **SSR (server-side rendering).** The server renders the HTML for each request with `element.to_document_string`. The browser shows the page before JavaScript runs.
+- **SSG (static site generation).** A build step renders the HTML once and writes it to files. A static file server sends the files.
+- **Hydration.** The browser starts the app on the HTML that SSR or SSG made. Lustre reads the existing DOM and keeps it. It does not render the page again.
+- **Model handoff.** The server puts the model in the page as JSON. The browser reads it, so that the first client render is the same as the server HTML.
+- **Server component.** A component with local state that runs on the server. The browser shows its view and sends its events through a WebSocket. It does not load the code of the component.
 
 <a id="modes-mechanism"></a>
 ## Mechanism

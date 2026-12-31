@@ -8,14 +8,9 @@ You have a Lustre app, and its views are nested function calls. You want to use 
 <a id="migrate-concepts"></a>
 ## Concepts
 
-What stays
-: `init`, `update`, the effects, the tests, and the style sheet. gleamfc changes nothing in them.
-
-What moves
-: The functions that return an `Element`. Each one that has its own markup can become a component file.
-
-Import cycle
-: Two modules that import each other. Gleam does not permit it. This is the one point to plan before you start. See [Move the types first](#migrate-types).
+- **What stays.** `init`, `update`, the effects, the tests, and the style sheet. gleamfc changes nothing in them.
+- **What moves.** The functions that return an `Element`. Each one that has its own markup can become a component file.
+- **Import cycle.** Two modules that import each other. Gleam does not permit it. This is the one point to plan before you start. See [Move the types first](#migrate-types).
 
 <a id="migrate-mechanism"></a>
 ## Mechanism

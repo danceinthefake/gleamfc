@@ -10,17 +10,10 @@ gleamfc (Gleam file components) is a community tool for Gleam. It gives you one 
 <a id="how-concepts"></a>
 ## Concepts
 
-Component file
-: A `.gleamfc` file. It looks like an HTML file: markup, one `<script>` block, and one `<style>` block. All top-level content outside the two blocks is the markup. The [spec](spec.md#spec-file) gives the full rules.
-
-Generated module
-: The `.gleam` file that gleamfc writes next to the component file. You commit it with your code. Do not edit it.
-
-View function
-: The function `view` in the generated module. gleamfc makes it from the markup. It returns a Lustre `Element`.
-
-Scope class
-: A class such as `gleamfc-components-button`. gleamfc adds it to each element of a component that a page can show, and to each CSS selector of that component. Thus, the styles of one component do not change other components.
+- **Component file.** A `.gleamfc` file. It looks like an HTML file: markup, one `<script>` block, and one `<style>` block. All top-level content outside the two blocks is the markup. The [spec](spec.md#spec-file) gives the full rules.
+- **Generated module.** The `.gleam` file that gleamfc writes next to the component file. You commit it with your code. Do not edit it.
+- **View function.** The function `view` in the generated module. gleamfc makes it from the markup. It returns a Lustre `Element`.
+- **Scope class.** A class such as `gleamfc-components-button`. gleamfc adds it to each element of a component that a page can show, and to each CSS selector of that component. Thus, the styles of one component do not change other components.
 
 <a id="how-mechanism"></a>
 ## Mechanism
