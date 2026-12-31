@@ -286,8 +286,8 @@ These parts are different from Svelte and Vue:
 5. Write a new script with `args="model: Model"`. Each `$state` or `ref` of the old script becomes a field of `Model`. Write `init` with the first values.
 6. Write `model.` before the other names of the state in the markup.
 7. Write a message for each event that has none. For a field, the action already wrote the name, for example `DraftChanged`.
-8. Put the cursor on a message, and select "Add all ... missing messages". The action writes `Msg` with the types. See [Add the messages of the markup](editors.md#editors-messages).
-9. Write `update` with one branch for each message.
+8. Put the cursor on a message, and select "Add all ... missing messages". The action writes `Msg` with the types, and `update` with one branch for each message. See [Add the messages of the markup](editors.md#editors-messages).
+9. Write the code for each branch that has `todo`.
 10. Write a function for each `$derived` or `computed`.
 11. Correct the messages of gleamfc and Gleam that stay.
 

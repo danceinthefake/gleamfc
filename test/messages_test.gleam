@@ -237,6 +237,105 @@ pub fn update(model: Int, msg: Msg) -> Int {
 }"
 }
 
+/// The new branches of an `update` with a `Model`.
+fn new_branches(
+  model: String,
+  signature: String,
+  variants: List(String),
+) -> String {
+  let code =
+    model
+    <> "\n\npub type Msg {\n  Closed\n}\n\npub fn update("
+    <> signature
+    <> " {\n  case msg {\n    Closed -> todo\n"
+  let text = in_script(code <> "  }\n}", variants)
+  let assert Ok(#(_, new)) = string.split_once(text, "    Closed -> todo\n")
+  let assert Ok(#(new, _)) = string.split_once(new, "  }\n}")
+  new
+}
+
+const model =
+  "pub type Model {
+  // The state (all of it).
+  Model(
+    draft: String,
+    is_open: Bool,
+    tags: List( String ),
+    pair: #(Int, Int),
+    model: String,
+  )
+}"
+
+pub fn write_the_branch_for_a_new_value_test() {
+  let new = new_branches(model, "model: Model, msg: Msg) -> Model", _)
+  assert new(["DraftChanged(String)"])
+    == "    DraftChanged(draft) -> Model(..model, draft:)\n"
+  assert new(["DraftTyped(text: String)", "OpenToggled(Bool)"])
+    == "    DraftTyped(draft) -> Model(..model, draft:)
+    OpenToggled(is_open) -> Model(..model, is_open:)\n"
+  assert new(["TagsPicked(List(String))", "PairChanged(#(Int, Int))"])
+    == "    TagsPicked(tags) -> Model(..model, tags:)
+    PairChanged(pair) -> Model(..model, pair:)\n"
+}
+
+pub fn a_branch_that_the_person_must_write_test() {
+  let new = new_branches(model, "model: Model, msg: Msg) -> Model", _)
+  // The type or the name is different.
+  assert new(["DraftChanged(Int)"]) == "    DraftChanged(_) -> todo\n"
+  assert new(["TitleChanged(String)"]) == "    TitleChanged(_) -> todo\n"
+  // The verb tells about something else than a new value.
+  assert new(["DraftRemoved(String)"]) == "    DraftRemoved(_) -> todo\n"
+  assert new(["Changed(String)"]) == "    Changed(_) -> todo\n"
+  assert new(["DraftChanged"]) == "    DraftChanged -> todo\n"
+  assert new(["DraftChanged(Int, String)"])
+    == "    DraftChanged(_, _) -> todo\n"
+  // The name hides the model.
+  assert new(["ModelChanged(String)"]) == "    ModelChanged(_) -> todo\n"
+  // It is not clear which constructor the model has.
+  let two =
+    "pub type Model {\n  Loading(draft: String)\n  Ready(draft: String)\n}"
+  let new = new_branches(two, "model: Model, msg: Msg) -> Model", _)
+  assert new(["DraftChanged(String)"]) == "    DraftChanged(_) -> todo\n"
+  let new = new_branches(
+    "import a.{type Model}",
+    "model: Model, msg: Msg) -> Model",
+    _,
+  )
+  assert new(["DraftChanged(String)"]) == "    DraftChanged(_) -> todo\n"
+}
+
+pub fn a_new_value_and_an_effect_test() {
+  let new = fn(import_, result) {
+    new_branches(
+      import_ <> "\n" <> model,
+      "with state: Model, msg: Msg) -> " <> result,
+      ["DraftChanged(String)"],
+    )
+  }
+  let with_effect =
+    "    DraftChanged(draft) -> #(Model(..state, draft:), effect.none())\n"
+  assert new("import lustre/effect.{type Effect}", "#(Model, Effect(Msg))")
+    == with_effect
+  assert new("import lustre/effect", "#(\n  Model,\n  effect.Effect(Msg),\n)")
+    == with_effect
+  assert new("import lustre/effect", "#(Model, Int)")
+    == "    DraftChanged(_) -> todo\n"
+  assert new("", "#(Model, Effect(Msg))") == "    DraftChanged(_) -> todo\n"
+}
+
+pub fn a_long_branch_test() {
+  let name = "description_of_the_first_task"
+  let model = "pub type Model {\n  Model(" <> name <> ": String)\n}"
+  assert new_branches(model, "model: Model, msg: Msg) -> Model", [
+      "DescriptionOfTheFirstTaskChanged(String)",
+    ])
+    == "    DescriptionOfTheFirstTaskChanged("
+    <> name
+    <> ") ->\n      Model(..model, "
+    <> name
+    <> ":)\n"
+}
+
 pub fn an_update_that_needs_no_new_branch_test() {
   let only_type = fn(update) {
     let code = "pub type Msg {\n  Closed\n}\n" <> update
@@ -271,6 +370,32 @@ pub fn add_the_message_type_test() {
     == Ok(
       "<script>\npub type Msg {\n  Saved\n  Named(String)\n}\n</script>\n\n<b>a</b>",
     )
+}
+
+pub fn add_the_message_type_and_update_test() {
+  let new = fn(script) {
+    let assert Ok(#(text, _)) =
+      changed(
+        NewType,
+        with_script(script),
+        ["DraftChanged(String)", "Added"],
+        [],
+      )
+    let assert Ok(#(_, new)) = string.split_once(text, script)
+    string.replace(new, "\n</script>\n", "")
+  }
+  let new_type = "\n\npub type Msg {\n  DraftChanged(String)\n  Added\n}"
+  let model = "pub type Model {\n  Model(draft: String)\n}"
+  assert new(model) == new_type <> "
+
+pub fn update(model: Model, msg: Msg) -> Model {
+  case msg {
+    DraftChanged(draft) -> Model(..model, draft:)
+    Added -> todo
+  }
+}"
+  assert new("const a = 1") == new_type
+  assert new(model <> "\n\nfn update() {\n  1\n}") == new_type
 }
 
 pub fn add_messages_to_another_module_test() {

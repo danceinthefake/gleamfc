@@ -15,6 +15,7 @@ import gleamfc/cursor
 import gleamfc/language_server/actions.{Edit}
 import gleamfc/language_server/imports
 import gleamfc/language_server/json_value.{type JsonValue, Array, Object}
+import gleamfc/language_server/new_value.{Branch}
 import gleamfc/language_server/positions.{
   type Position, type Range, Position, Range,
 }
@@ -326,7 +327,13 @@ pub fn change(
   let lines = list.map(variants, fn(variant) { "  " <> variant <> "\n" })
   case owner {
     NewType -> {
-      let code = "pub " <> type_head <> "\n" <> string.concat(lines) <> "}"
+      let code =
+        "pub "
+        <> type_head
+        <> "\n"
+        <> string.concat(lines)
+        <> "}"
+        <> new_update(script(source).text, variants)
       Ok(Change(actions.definition_edits(source, code), []))
     }
     Script -> {
@@ -343,6 +350,23 @@ pub fn change(
       Change(imports, edits)
     }
   }
+}
+
+/// The function `update`, if the script has a `Model` and no such function.
+fn new_update(code: String, variants: List(String)) -> String {
+  let has_model = string.contains(code, "type Model {")
+  use <- bool.guard(!has_model || string.contains(code, "fn update("), "")
+  let signature = "model: Model, msg: Msg) -> Model"
+  let branches =
+    list.map(variants, fn(variant) {
+      let #(name, types) = name_and_types(variant)
+      branch(code, signature, name, types, "    ")
+    })
+  "\n\npub fn update("
+  <> signature
+  <> " {\n  case msg {\n"
+  <> string.concat(branches)
+  <> "  }\n}"
 }
 
 fn type_and_update(
@@ -363,9 +387,9 @@ fn type_and_update(
 fn branches(code: Code, variants: List(String)) -> Result(JsonValue, Nil) {
   let head = "fn update("
   use #(before, after) <- result.try(string.split_once(code.text, head))
-  use #(arguments, _) <- result.try(string.split_once(after, "{"))
-  let before = before <> head <> arguments <> "{"
-  use #(arguments, _) <- result.try(string.split_once(arguments, ": Msg"))
+  use #(signature, _) <- result.try(string.split_once(after, "{"))
+  let before = before <> head <> signature <> "{"
+  use #(arguments, _) <- result.try(string.split_once(signature, ": Msg"))
   use name <- result.try(list.last(codegen.names_in(arguments)))
   let case_ = "case " <> name <> " {"
   use function <- result.try(block(code.text, before))
@@ -388,11 +412,9 @@ fn branches(code: Code, variants: List(String)) -> Result(JsonValue, Nil) {
   )
   let lines =
     list.filter_map(variants, fn(variant) {
-      let #(name, fields) = name_and_fields(variant)
-      case has_branch(name) {
-        True -> Error(Nil)
-        False -> Ok(indent <> name <> fields <> " -> todo\n")
-      }
+      let #(name, types) = name_and_types(variant)
+      use <- bool.guard(has_branch(name), Error(Nil))
+      Ok(branch(code.text, signature, name, types, indent))
     })
   case lines {
     [] -> Error(Nil)
@@ -410,14 +432,49 @@ fn is_catch_all(line: String) -> Bool {
   }
 }
 
-/// The name of a message, and a pattern for its fields, for example `(_, _)`.
-fn name_and_fields(variant: String) -> #(String, String) {
+/// The lines of a branch. Its code is `todo` if the person must write it.
+fn branch(
+  source: String,
+  signature: String,
+  name: String,
+  types: List(String),
+  indent: String,
+) -> String {
+  let new_value = case types {
+    [type_] -> new_value.branch(source, signature, name, type_)
+    _ -> Error(Nil)
+  }
+  let #(fields, body) = case new_value {
+    Ok(Branch(field:, code:)) -> #([field], code)
+    Error(Nil) -> #(list.map(types, fn(_) { "_" }), "todo")
+  }
+  let pattern = case fields {
+    [] -> name
+    _ -> name <> "(" <> string.join(fields, ", ") <> ")"
+  }
+  let line = indent <> pattern <> " -> " <> body
+  // `gleam format` breaks a longer line at the arrow.
+  case string.length(line) > 80 {
+    True -> indent <> pattern <> " ->\n" <> indent <> "  " <> body <> "\n"
+    False -> line <> "\n"
+  }
+}
+
+/// The name of a message, and the types of its values without the labels.
+fn name_and_types(variant: String) -> #(String, List(String)) {
   case string.split_once(variant, "(") {
-    Error(Nil) -> #(variant, "")
+    Error(Nil) -> #(variant, [])
     Ok(#(name, fields)) -> {
-      let fields = text.split_top_level(string.drop_end(fields, 1), ",")
-      let pattern = list.map(fields, fn(_) { "_" }) |> string.join(", ")
-      #(name, "(" <> pattern <> ")")
+      let types =
+        text.split_top_level(string.drop_end(fields, 1), ",")
+        |> list.map(fn(field) {
+          let field = string.trim(field)
+          case string.split_once(field, ": ") {
+            Ok(#(_, type_)) -> type_
+            Error(Nil) -> field
+          }
+        })
+      #(name, types)
     }
   }
 }

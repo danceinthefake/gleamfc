@@ -196,16 +196,8 @@ for (const target of ["javascript", "erlang"]) {
       assert.equal(await act(typo, 'class="cou|tn"', "Change `coutn` to `count`"), source);
       const wrongRule = source.replace(/^\.count\b/gm, ".coutn");
       assert.equal(await act(wrongRule, 'class="cou|nt"', "Change the rule `.coutn` to `.count`"), source);
-      // The script gets the messages of the markup.
-      const buttons = edit("<b on:click={Named}>a</b><i on:click={Sent(1, model.draft)}>a</i>");
-      client.change(file, buttons);
-      await client.waitFor(file, (items) => items.length > 1);
-      const both = await act(buttons, "{Na|med", "Add all 2 missing messages");
-      assert.match(both, /  Named\n  Sent\(Int, String\)\n}/);
-      assert.match(both, /    Named -> todo\n    Sent\(_, _\) -> todo\n  }/);
-      client.change(file, both);
-      const warnings = await client.waitFor(file, (items) => items.some((item) => /todo/i.test(item.message)));
-      assert.deepEqual(warnings.filter((item) => item.severity === 1), []);
+      // blessing-perf: allow each step changes the same open file, so the steps need this order
+      await addsMessages(client, act);
       // Code from another framework, with a warning and then with an error.
       const vue = source.replace("on:input={DraftChanged}", '@input="DraftChanged"');
       assert.notEqual(vue, source);
@@ -296,6 +288,22 @@ async function runNeovim(name) {
   const result = JSON.parse(output);
   assert.equal(result.failed, undefined);
   return result;
+}
+
+// The script gets the messages that the markup uses.
+async function addsMessages(client, act) {
+  const buttons = edit("<b on:click={Named}>a</b><i on:click={Sent(1, model.draft)}>a</i>")
+    .replace("  DraftChanged(String)\n", "").replace(/    DraftChanged\(.*\n/, "");
+  assert.doesNotMatch(buttons, /DraftChanged\(/);
+  client.change(file, buttons);
+  await client.waitFor(file, (items) => items.length > 1);
+  const both = await act(buttons, "{Na|med", "Add all 3 missing messages");
+  assert.match(both, /    DraftChanged\(draft\) -> Model\(\.\.model, draft:\)\n/);
+  assert.match(both, /  Named\n  Sent\(Int, String\)\n/);
+  assert.match(both, /    Named -> todo\n    Sent\(_, _\) -> todo\n/);
+  client.change(file, both);
+  const warnings = await client.waitFor(file, (items) => items.some((item) => /todo/i.test(item.message)));
+  assert.deepEqual(warnings.filter((item) => item.severity === 1), []);
 }
 
 // gleamfc reads some messages of Gleam to add a hint or an action. If a new

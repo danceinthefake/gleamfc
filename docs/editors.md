@@ -278,34 +278,47 @@ For a name, gleamfc looks for public types and constructors in your project and 
 
 If the markup uses a message that `Msg` does not have, Gleam reports an unknown constructor. In Neovim, put the cursor on the message, press `gra`, and select "Add the message `DraftChanged(String)`". If more messages are missing, one more action adds them all.
 
-For example, this script had only the message `Cleared`. The action added `DraftChanged(String)` to `Msg`, and the last branch to `update`:
+For example, this script had only the message `Cleared`. The action for all missing messages added the last two messages to `Msg`, and the last two branches to `update`:
 
 ```html
-<script args="model: String">
+<script args="model: Model">
+pub type Model {
+  Model(draft: String, tasks: List(String))
+}
+
 pub type Msg {
   Cleared
   DraftChanged(String)
+  Added
 }
 
-pub fn update(model: String, msg: Msg) -> String {
+pub fn update(model: Model, msg: Msg) -> Model {
   case msg {
-    Cleared -> ""
-    DraftChanged(_) -> todo
+    Cleared -> Model(..model, draft: "")
+    DraftChanged(draft) -> Model(..model, draft:)
+    Added -> todo
   }
 }
 </script>
 
-<input value={model} on:input={DraftChanged} />
+<input value={model.draft} on:input={DraftChanged} />
+<button on:click={Added}>Add</button>
 <button on:click={Cleared}>Clear</button>
 ```
 
-The type `String` comes from the event. Write the code for the new branch in place of `todo`.
+The type `String` comes from the event. Write the code for `Added` in place of `todo`.
+
+The action writes the code of a branch only if the message gives a new value to a field of the model:
+
+- The message is the name of the field with a word such as `Changed`, `Typed`, `Toggled`, `Picked`, or `Selected`. For a `Bool`, the field can also start with `is_` or `has_`. For example, `SoundToggled(Bool)` fits the field `has_sound`.
+- The message has one value, and its type is the type of the field.
+- `update` returns the model, or the model with an effect. For an effect, the action writes `effect.none()`.
 
 `Msg` can be in one of three places:
 
 - **In the script.** The action changes the script, as in this example.
 - **In a Gleam module that the script imports,** for example `app/state`. The action changes that module and adds the import of the message. Save the module after the action, because Gleam reads it from the disk.
-- **In no place.** The action adds the type `Msg` with the message to the script. It does not write `update`.
+- **In no place.** The action adds the type `Msg` with the message to the script. If the script has a type `Model` and no `update`, the action also writes `update`.
 
 There is no action if the script imports more than one module with a type `Msg`, or if Gleam cannot find the type of a value in the message. The action adds no branch if `update` has no `case` for the message, or if that `case` has a branch for all other messages, such as `_ ->`.
 
