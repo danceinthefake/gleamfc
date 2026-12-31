@@ -1440,11 +1440,26 @@ fn value_hint(message: String) -> Result(String, Nil) {
   )
   let has = string.contains(message, _)
   let is_unknown = has("nknown variable")
+  let is_arrow = has("This parenthesis cannot be understood here") && has("=>")
+  let is_emit =
+    has("I can't figure out what to do with this character") && has("$emit(")
   let is_null = has("name `null`") || has("name `undefined`")
   let is_bool = has("name `true`") || has("name `false`")
   let has_no_field =
     has("This field does not exist") || has("nknown record field")
+  // Only an event with the text of a field expects a function from a String.
+  let is_field_event =
+    { has("on:change") || has("on:input") }
+    && has("Expected type:\n\n    fn(String) -> ")
+  let is_bool_message = has("Found type:\n\n    fn(Bool) -> ")
   let hint = case types {
+    _ if is_field_event && is_bool_message ->
+      "This event gives the text of a field. For a checkbox, write on:check={...},
+which gives a Bool."
+    #(_, Ok("fn(" <> _)) if is_field_event -> ""
+    _ if is_field_event ->
+      "This event gives the text of the field to the message, for example
+NameChanged(String). For a checkbox, write on:check={...}, which gives a Bool."
     #(Ok("String"), Ok("Int")) ->
       "To make a text from an Int, write int.to_string(value) and import gleam/int.
 To join two texts, write <> and not +."
@@ -1462,6 +1477,12 @@ gleam/float."
     #(Ok("Bool"), Ok("Option(" <> _)) ->
       "A condition must be a Bool. For a value that is there, write
 {#if value is Some(name)}."
+    _ if is_arrow ->
+      "An event handler is a message, for example on:click={Saved}. A function in
+Gleam is fn(value) { ... }."
+    _ if is_emit ->
+      "Gleam has no $emit. The parent gives its message as an argument, for example
+on:click={on_close}."
     _ if is_unknown && is_null ->
       "Gleam has no null. A value that can be absent has the type Option, with
 Some(value) or None."

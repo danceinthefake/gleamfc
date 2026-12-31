@@ -219,6 +219,8 @@ A browser accepts each attribute name, so a mistake such as `v-if` gives no erro
 5. A browser does not show the content of a `<template>`. If a `<template>` with no attribute is around the markup of the file, there is a warning. A gleamfc file has its markup directly in the file.
 6. Some elements do nothing without Vue, for example `<router-link>` and `<transition>`. The warning tells what to write.
 
+For a full example, see [Come from Svelte or Vue](from-svelte-or-vue.md).
+
 <a id="spec-template-attribute-if"></a>
 #### Attributes with a condition
 

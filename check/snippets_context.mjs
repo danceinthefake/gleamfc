@@ -172,6 +172,13 @@ export const examples = {
       { kind: "generated", replace: ["components-counter", "components-mapping"] },
     ],
   },
+  "docs/from-svelte-or-vue.md": {
+    "switch-after": [
+      { kind: "file", path: "src/tasks/task_row.gleamfc" },
+      { kind: "file", path: "src/tasks/app.gleamfc" },
+      { kind: "file", path: "src/tasks.gleam" },
+    ],
+  },
   "docs/migrate.md": {
     "migrate-types": [{ kind: "file", path: "src/shop.gleam" }],
     "migrate-views": [
@@ -384,6 +391,30 @@ pub fn update(model: Nil, _msg: Nil) {
           args: markup.includes("render element") ? "element: Element(msg)" : "",
           values: { total: "" },
           imports: { panel: "helpers/panel" },
+        };
+      },
+    },
+  },
+  "docs/from-svelte-or-vue.md": {
+    "switch-table": {
+      accepts: ({ cells }) => cells.length === 3 && cells[2].codes.length > 0,
+      example({ cells }) {
+        // The other rows name a part of the syntax. The spec has the full form.
+        const code = cells[2].codes.find((code) => /^[a-z:]+=\{|\{\/\w+\}$|^<script args/.test(code));
+        if (!code) return [];
+        if (code.startsWith("<script")) {
+          const type = "pub type Task {\n  Task(id: Int)\n}";
+          return { script: `${code}\n${type}\n</script>\n<p>a</p>\n` };
+        }
+        return {
+          markup: isAttribute(code) ? inTag(code) : closed(code),
+          args: code.includes("model.") ? "model: Model" : "",
+          values: {
+            a: "pub const a = True",
+            done: "pub const done = True",
+            model: "pub type Model {\n  Model(name: String, done: Bool)\n}",
+          },
+          messages: { NameChanged: "(String)", DoneChanged: "(Bool)" },
         };
       },
     },

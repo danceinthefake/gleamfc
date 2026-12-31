@@ -4,10 +4,13 @@
 import gleam/list
 import gleam/result
 import gleam/string
+import gleamfc/compiler
 import gleamfc/language_server.{ToEditor, ToGleam}
 import gleamfc/language_server/actions
+import gleamfc/language_server/corrections
 import gleamfc/language_server/json_value.{Array}
 import gleamfc/language_server/positions.{Position, Range}
+import simplifile
 
 const file = "file:///p/src/a.gleamfc"
 
@@ -464,4 +467,74 @@ pub fn a_rule_of_a_style_is_correct_test() {
     == []
   assert corrections("<p>a</p>\n<style>\nb, |:hover i { color: red }\n</style>")
     == []
+}
+
+// THE GUIDE FOR SVELTE AND VUE -------------------------------------------------
+
+/// The code blocks of the guide in one language, after the action.
+fn corrected_blocks(language: String) -> List(#(String, List(String))) {
+  let assert Ok(guide) = simplifile.read("docs/from-svelte-or-vue.md")
+  let start = "```" <> language <> "\n"
+  let blocks = string.split(guide, start) |> list.drop(1)
+  use block <- list.map(blocks)
+  let assert Ok(#(source, _)) = string.split_once(block, "\n```")
+  let #(text, _) =
+    corrections.all(corrections.Checked(source, messages(source)), messages)
+  let corrections.Messages(errors:, warnings:) = messages(text)
+  #(text, list.map(list.append(errors, warnings), fn(item) { item.message }))
+}
+
+fn messages(source: String) -> corrections.Messages {
+  case compiler.compile(source, "src/a.gleamfc", "a") {
+    Ok(output) -> corrections.Messages([], output.warnings)
+    Error(first) -> {
+      let #(errors, warnings) = compiler.messages(source:, first:)
+      corrections.Messages(errors:, warnings:)
+    }
+  }
+}
+
+/// The result has all parts of the text, and one message for each start.
+fn has_result(
+  result: #(String, List(String)),
+  parts: List(String),
+  starts: List(String),
+) -> Nil {
+  list.each(parts, fn(part) {
+    assert string.contains(result.0, part)
+  })
+  assert list.length(result.1) == list.length(starts)
+  use start <- list.each(starts)
+  assert list.any(result.1, string.starts_with(_, start))
+}
+
+pub fn the_svelte_app_of_the_guide_test() {
+  let assert [app, row] = corrected_blocks("svelte")
+  has_result(app, ["<form on:submit={add}>", "<task_row.view task={task} "], [
+    "This is not Gleam code.", "gleamfc has no bind:value.",
+    "gleamfc has no bind:checked.",
+  ])
+  has_result(row, ["<li class:done={task.done}>", "on:change={ontoggle}"], [
+    "This is not Gleam code.",
+  ])
+}
+
+pub fn the_vue_app_of_the_guide_test() {
+  let assert [app, row] = corrected_blocks("vue")
+  has_result(
+    app,
+    [
+      "<form on:submit.prevent_default={add}>", "disabled={draft == \"\"}",
+      "{#if shown.length > 0}<ul>",
+      "{#each shown as task (task.id)}<task_row.view",
+      "{:else}<p class=\"empty\">",
+    ],
+    [
+      "A gleamfc script has Gleam code.", "gleamfc has no v-model.",
+      "gleamfc has no v-model.", "@toggle is not a Gleam argument name.",
+    ],
+  )
+  has_result(row, ["checked={task.done}"], [
+    "A gleamfc script has Gleam code.", "gleamfc has no :class.",
+  ])
 }

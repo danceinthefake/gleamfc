@@ -407,7 +407,11 @@ pub fn directive(name: String) -> Result(String, Nil) {
         "gleamfc has no v-for. Write {#each items as item} and {/each} around the element.",
       )
     "v-show" -> Ok("gleamfc has no v-show. Write hidden={!condition}.")
-    "v-model" | "v-model." <> _ -> Ok(no_binding(name))
+    "v-model" | "v-model." <> _ ->
+      Ok(
+        no_binding(name)
+        <> " For a checkbox, write checked={model.done} on:check={DoneChanged}.",
+      )
     "v-html" -> Ok("gleamfc has no v-html. Write " <> raw_html <> ".")
     "v-text" -> Ok("gleamfc has no v-text. Write {text} in the element.")
     "v-bind" ->
@@ -448,6 +452,10 @@ fn binding(name: String, attribute: String) -> String {
       "gleamfc has no "
       <> name
       <> ". To select one of some components, write {#case value}."
+    "class" ->
+      "gleamfc has no "
+      <> name
+      <> ". Write class={...}, or class:done={condition} for the class done."
     _ -> "gleamfc has no " <> name <> ". Write " <> attribute <> "={...}."
   }
 }

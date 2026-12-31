@@ -102,7 +102,7 @@ async function commonPackages(job) {
 async function withPackages(job, name, change) {
   const path = join(work, name);
   mkdirSync(path, { recursive: true });
-  for (const folder of ["src", "test"]) cpSync(join(copy, folder), join(path, folder), { recursive: true });
+  for (const folder of ["src", "test", "docs"]) cpSync(join(copy, folder), join(path, folder), { recursive: true });
   const [before, after] = readFileSync(join(copy, "gleam.toml"), "utf8").split("[dependencies]");
   const [packages, rest] = after.split("[dev_dependencies]");
   writeFileSync(join(path, "gleam.toml"), `${before}[dependencies]${change(packages)}[dev_dependencies]${rest}`);

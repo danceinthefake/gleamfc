@@ -141,7 +141,7 @@ You can use the same steps. `init` does not change your code, but it adds packag
    css = "assets/gleamfc.css"
    ```
 
-If you have Lustre views already, see [Move a Lustre app to gleamfc](docs/migrate.md).
+If you know Svelte or Vue, read [Come from Svelte or Vue](docs/from-svelte-or-vue.md). If you have Lustre views already, see [Move a Lustre app to gleamfc](docs/migrate.md).
 
 Commit the generated `.gleam` files. In CI, run `gleam run -m gleamfc -- check` to make sure that they are current. `gleam run -m gleamfc -- format` formats the script and the arguments of each component file, and `format --check` examines it in CI.
 
@@ -187,6 +187,7 @@ The [spec](docs/spec.md) gives the full rules.
 | [docs/tutorial.md](docs/tutorial.md) | Make a small app, step by step. Start here. |
 | [docs/pages.md](docs/pages.md) | Make an app with pages that have their own addresses, load data from a server, and send a form. |
 | [docs/testing.md](docs/testing.md) | Test the functions, the components, and the app with `gleam test`. |
+| [docs/from-svelte-or-vue.md](docs/from-svelte-or-vue.md) | One app in Svelte, Vue, and gleamfc, and the steps to move your own component. |
 | [docs/migrate.md](docs/migrate.md) | Move an existing Lustre app, one view at a time. |
 | [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. |
 | [docs/spec.md](docs/spec.md) | The `.gleamfc` format, version 0. |

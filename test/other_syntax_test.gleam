@@ -35,6 +35,11 @@ pub fn a_directive_of_vue_has_a_warning_test() {
   )
   has_warning("<p @click.stop=\"a\">b</p>", "1:4 gleamfc has no @click.stop")
   has_warning("<p :class=\"a\">b</p>", "1:4 gleamfc has no :class. Write class")
+  let has_part = fn(source, part) {
+    assert list.any(warnings(source), string.contains(_, part))
+  }
+  has_part("<p :class=\"{ a: b }\">c</p>", "class:done={condition}")
+  has_part("<input type=\"checkbox\" v-model=\"a\">", "on:check={DoneChanged}")
   has_warning("<my-card v-bind:id=\"a\" />", "1:10 gleamfc has no v-bind:id")
   has_error("<x.view v-if=\"a\" />", "Write {#if condition}")
   has_error("<x.view className=\"a\" />", "Use class")
@@ -137,6 +142,20 @@ pub fn code_of_javascript_has_a_hint_test() {
   hint("Unknown variable\n\nThe name `null` is not in scope here.", "Option")
   hint("Unknown variable\n\nThe name `true` is not in scope here.", "True")
   hint("I was not expecting this\n\nFound `[`, expected one of:", "list.first")
+  let on_change = fn(found) {
+    types("fn(String) -> Msg", found) <> "\n\n<input on:change={A}>"
+  }
+  hint(on_change("fn(Bool) -> Msg"), "gives a Bool")
+  hint(on_change("Msg"), "NameChanged(String)")
+  assert sourcemap.hint(on_change("fn(Int) -> Msg")) == Error(Nil)
+  assert sourcemap.hint(types("fn(String) -> Msg", "Msg")) == Error(Nil)
+  let syntax = "This parenthesis cannot be understood here\n\n"
+  hint(syntax <> "<b on:click={() => save()}>", "on:click={Saved}")
+  assert sourcemap.hint(syntax <> "<b>{(a)}</b>") == Error(Nil)
+  hint(
+    "I can't figure out what to do with this character\n\n{$emit('close')}",
+    "The parent gives its message",
+  )
   assert sourcemap.hint(types("Int", "String")) == Error(Nil)
   assert sourcemap.hint("The name `nullable` is not in scope here.")
     == Error(Nil)

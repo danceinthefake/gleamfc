@@ -300,6 +300,11 @@ pub fn generated_after(positions: Positions, at: Position) -> String {
   text.drop_start(line_text(positions.generated_lines, line), column - 1)
 }
 
+/// A line of the component file. The first line has the number 0.
+pub fn source_line(positions: Positions, line: Int) -> String {
+  line_text(positions.source_lines, line + 1)
+}
+
 /// The text of a range in one line of the generated module.
 pub fn generated_name_at(positions: Positions, range: Range) -> String {
   line_text(positions.generated_lines, range.start.line + 1) |> part(range)

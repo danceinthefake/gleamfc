@@ -314,6 +314,19 @@ const hints = {
     edit("<button on:click={DraftChanged}>a</button>"),
     /An event handler in this markup is a function/,
   ],
+  "the event of a text field on a checkbox": [
+    edit('<input type="checkbox" on:change={switched}>')
+      .replace("</script>", 'fn switched(_: Bool) -> Msg {\n  DraftChanged("")\n}\n</script>'),
+    /For a checkbox, write on:check=\{\.\.\.\}/,
+  ],
+  "a function of JavaScript": [
+    edit("<button on:click={() => save()}>a</button>"),
+    /A function in\s+Gleam is fn\(value\)/,
+  ],
+  "an event of Vue": [
+    edit("<button on:click={$emit('close')}>a</button>"),
+    /Gleam has no \$emit/,
+  ],
   "a view with no model": [
     `${source}\n{#view probe()}<p>{int.to_string(model.count)}</p>{/view}\n`,
     /A view gets only its own arguments/,

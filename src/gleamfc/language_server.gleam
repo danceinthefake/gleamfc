@@ -2009,7 +2009,12 @@ fn gleam_diagnostic(positions: Positions, item: JsonValue) -> JsonValue {
     Ok(_) -> sourcemap.condition_message(message)
     Error(Nil) -> message
   }
-  let message = case sourcemap.hint(message) {
+  // The messages of the server have no code, and some hints need it.
+  let code = case place {
+    Ok(place) -> "\n\n" <> positions.source_line(positions, place.start.line)
+    Error(Nil) -> ""
+  }
+  let message = case sourcemap.hint(message <> code) {
     Error(Nil) -> message
     Ok(hint) -> message <> "\n\n" <> hint
   }
