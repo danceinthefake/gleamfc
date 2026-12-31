@@ -907,6 +907,46 @@ fn import_actions(
   marked: String,
   error: String,
 ) -> List(#(String, String)) {
+  error_actions(source, marked, error, "[]")
+}
+
+/// `trial_answer` has the actions of Gleam for the trial module of a missing
+/// message.
+fn error_actions(
+  source: String,
+  marked: String,
+  error: String,
+  trial_answer: String,
+) -> List(#(String, String)) {
+  let #(state, actions) = asked(source, marked, error)
+  let actions = case actions {
+    [ToGleam(_), ToGleam(question), ToGleam(_)] -> {
+      let assert Ok(id) = json_value.get(question, ["id"])
+      let answer =
+        json_value.Object([#("id", id), #("result", json(trial_answer))])
+      language_server.from_gleam(state, answer).1
+    }
+    _ -> actions
+  }
+  let assert [ToEditor(message)] = actions
+  let assert Ok(json_value.Array(actions)) = json_value.get(message, ["result"])
+  use action <- list.map(actions)
+  let assert Ok(title) = json_value.get_string(action, ["title"])
+  let assert Ok(json_value.Array([edit])) =
+    json_value.get(action, ["edit", "changes", file])
+  let assert Ok(range) = json_value.get(edit, ["range"])
+  let assert Ok(Range(start, _)) = positions.range_from_json(range)
+  let assert Ok(text) = json_value.get_string(edit, ["newText"])
+  let #(before, after) = positions.split_at(source, start)
+  #(title, before <> text <> after)
+}
+
+/// Asks for the actions for an error of Gleam at `marked`. Gleam has none.
+fn asked(
+  source: String,
+  marked: String,
+  error: String,
+) -> #(language_server.State, List(Action)) {
   let modules = [
     #("/p/src/app/state.gleam", "pub type Model {\n  Model(n: Int)\n}\n"),
     #("/p/src/app/page.gleam", "import ui/a\n\npub type Page {\n  Page\n}\n"),
@@ -980,19 +1020,7 @@ fn import_actions(
         <> "},\"context\":{\"diagnostics\":[]}}}",
       ),
     )
-  let #(_, actions) =
-    language_server.from_gleam(state, json("{\"id\":8,\"result\":[]}"))
-  let assert [ToEditor(message)] = actions
-  let assert Ok(json_value.Array(actions)) = json_value.get(message, ["result"])
-  use action <- list.map(actions)
-  let assert Ok(title) = json_value.get_string(action, ["title"])
-  let assert Ok(json_value.Array([edit])) =
-    json_value.get(action, ["edit", "changes", file])
-  let assert Ok(range) = json_value.get(edit, ["range"])
-  let assert Ok(Range(start, _)) = positions.range_from_json(range)
-  let assert Ok(text) = json_value.get_string(edit, ["newText"])
-  let #(before, after) = positions.split_at(source, start)
-  #(title, before <> text <> after)
+  language_server.from_gleam(state, json("{\"id\":8,\"result\":[]}"))
 }
 
 fn unknown_type(name: String) -> String {
@@ -1016,6 +1044,41 @@ pub fn import_a_type_test() {
         "<script>\nimport app/state.{type Model}\n\nconst a: Model = b\n</script>\n<p></p>",
       ),
     ]
+}
+
+pub fn add_a_missing_message_test() {
+  let source = "<p>\n  <b on:click={Saved}>a</b>\n</p>"
+  let answer =
+    "[{\"title\":\"Generate `Msg` variant\",\"edit\":{\"changes\":{\"m\":[{\"newText\":\"  Saved\\n\"}]}}}]"
+  assert error_actions(source, "Saved", unknown_constructor("Saved"), answer)
+    == [
+      #(
+        "Add the type `Msg` with `Saved`",
+        "<script>\npub type Msg {\n  Saved\n}\n</script>\n\n" <> source,
+      ),
+    ]
+}
+
+pub fn a_missing_constructor_in_the_script_is_no_message_test() {
+  let source = "<script>\nconst a = Saved\n</script>\n<p>a</p>"
+  let #(_, actions) = asked(source, "Saved", unknown_constructor("Saved"))
+  let assert [ToEditor(_)] = actions
+}
+
+pub fn a_change_stops_the_questions_about_messages_test() {
+  let source = "<b on:click={Saved}>a</b>"
+  let #(state, actions) = asked(source, "Saved", unknown_constructor("Saved"))
+  // Gleam gets the correct module again directly after the question.
+  let assert [ToGleam(trial), ToGleam(question), ToGleam(again)] = actions
+  assert string.contains(json_value.to_string(trial), "gleamfc_trial")
+  assert !string.contains(json_value.to_string(again), "gleamfc_trial")
+  let assert Ok(id) = json_value.get(question, ["id"])
+  let #(state, actions) = change(state, "didChange", file, "<p>new</p>")
+  let assert [ToEditor(answer), ToGleam(_)] = actions
+  assert json_value.get(answer, ["id"]) == Ok(json_value.Int(8))
+  assert json_value.get(answer, ["result"]) == Ok(json_value.Null)
+  let late = json_value.Object([#("id", id), #("result", json("[]"))])
+  assert language_server.from_gleam(state, late).1 == []
 }
 
 pub fn import_a_constructor_with_no_script_test() {

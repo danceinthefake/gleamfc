@@ -282,14 +282,16 @@ These parts are different from Svelte and Vue:
 1. If you have no project, make one with `gleam run -m gleamfc -- init`. See the [quick start](../README.md).
 2. Paste the component into a new file with a lowercase name. For `TaskRow.svelte`, the name is `task_row.gleamfc`.
 3. Put the cursor on a message in the markup, and select "Correct all ... mistakes from other frameworks in this file". This changes most of the markup. See [Correct code with an action](editors.md#editors-actions).
-4. List the state of the old script. Each `$state` or `ref` becomes a field of `Model`.
-5. List the messages in the markup. Each one becomes a value of `Msg`. For a field, the action already wrote the name, for example `DraftChanged`.
-6. Write `init` with the first values. Then write `update` with one branch for each message.
-7. Write a function for each `$derived` or `computed`.
-8. Write `model.` before the other names of the state in the markup.
-9. Delete the old script, and correct the messages that stay.
+4. Move the old script to a different file, so that you can read it.
+5. Write a new script with `args="model: Model"`. Each `$state` or `ref` of the old script becomes a field of `Model`. Write `init` with the first values.
+6. Write `model.` before the other names of the state in the markup.
+7. Write a message for each event that has none. For a field, the action already wrote the name, for example `DraftChanged`.
+8. Put the cursor on a message, and select "Add all ... missing messages". The action writes `Msg` with the types. See [Add the messages of the markup](editors.md#editors-messages).
+9. Write `update` with one branch for each message.
+10. Write a function for each `$derived` or `computed`.
+11. Correct the messages of gleamfc and Gleam that stay.
 
-If the component has no state of its own, omit steps 4, 6, 7, and 8. Write its props and its callbacks in `args`.
+If the component has no state of its own, omit steps 5, 6, 8, and 9. Write its props and its callbacks in `args`.
 
 The action changes only the markup. It does not translate the script. Thus, you must change these parts:
 

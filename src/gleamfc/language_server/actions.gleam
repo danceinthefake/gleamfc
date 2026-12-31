@@ -182,6 +182,11 @@ pub fn import_edits(source: String, module: String) -> List(JsonValue) {
   importer(source)(module)
 }
 
+/// The edits that add a function or a type at the end of the script.
+pub fn definition_edits(source: String, code: String) -> List(JsonValue) {
+  placed(script_place(source), [Definition(code)]) |> list.map(to_json)
+}
+
 /// The same as `import_edits`, for many modules. It reads the source one time.
 pub fn importer(source: String) -> fn(String) -> List(JsonValue) {
   let place = script_place(source)

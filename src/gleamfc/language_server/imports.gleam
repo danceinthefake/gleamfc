@@ -76,9 +76,13 @@ pub fn actions(
     |> without_cycles(modules, own)
     |> list.map(fn(module) { module.name })
     |> list.unique
+  let item = case missing {
+    Type(name) -> "type " <> name
+    Constructor(name) -> name
+  }
   let edits = {
     use module <- list.filter_map(found)
-    edits(source, module, missing) |> result.map(fn(edits) { #(module, edits) })
+    edits(source, module, item) |> result.map(fn(edits) { #(module, edits) })
   }
   use #(module, edits) <- list.map(edits)
   let title = case missing {
@@ -104,6 +108,15 @@ pub fn modules_of_type(
   |> without_cycles(modules, own)
   |> list.map(fn(module) { module.name })
   |> list.unique
+}
+
+/// The edits that import some constructors that the script does not have.
+pub fn constructor_edits(
+  source: String,
+  module: String,
+  names: List(String),
+) -> Result(List(JsonValue), Nil) {
+  edits(source, module, string.join(names, ", "))
 }
 
 // DEFINITIONS -----------------------------------------------------------------
@@ -216,12 +229,8 @@ fn imported(source: String) -> List(String) {
 fn edits(
   source: String,
   module: String,
-  missing: Missing,
+  item: String,
 ) -> Result(List(JsonValue), Nil) {
-  let item = case missing {
-    Type(name) -> "type " <> name
-    Constructor(name) -> name
-  }
   let existing = {
     use block <- result.try(sfc.only_block(source, "script"))
     use found <- result.map(find_import(

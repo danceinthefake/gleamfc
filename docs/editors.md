@@ -253,15 +253,16 @@ A code action is a change that the server offers for the code below the cursor. 
 
 - **Import a module.** For `{int.to_string(count)}` with no import, the action adds `import gleam/int` to the script. If the file has no script, the action makes one.
 - **Import a name.** For `Some(1)` or the type `Model` with no import, the action adds `import gleam/option.{Some}` or adds the name to the import that is there. If more than one module has the name, there is one action for each module.
+- **Add a message.** You can write the markup first, for example `on:input={DraftChanged}`, and then add `DraftChanged(String)` to the script. See [Add the messages of the markup](#editors-messages).
 - **Correct a class.** If gleamfc shows a warning for a misspelled class, the action changes it to the class of the rule. If no element uses the class of the rule, a second action changes the rule. See [The style block](spec.md#spec-style).
-- **Correct the syntax of another framework.** If gleamfc shows a message for code from Svelte, React, or Vue, the action writes the gleamfc form. For example, it changes `@click="save"` to `on:click={save}`, `className` to `class`, and `{#for item in items}` to `{#each items as item}` with its end tag. It also moves a `key` from an element to the `{#each}` around it, and writes `{#if}`, `{:else}`, and `{#each}` for `v-if`, `v-else`, and `v-for`. For a component with an uppercase name, such as `<DropdownMenu />`, it writes `<dropdown_menu.view />`. The import of that module needs its own action. For `bind:value={draft}` and `v-model="draft"`, it writes `value={model.draft} on:input={DraftChanged}`. You then add the message `DraftChanged(String)` to the script. See [Attributes from other frameworks](spec.md#spec-template-other-syntax).
+- **Correct the syntax of another framework.** If gleamfc shows a message for code from Svelte, React, or Vue, the action writes the gleamfc form. For example, it changes `@click="save"` to `on:click={save}`, `className` to `class`, and `{#for item in items}` to `{#each items as item}` with its end tag. It also moves a `key` from an element to the `{#each}` around it, and writes `{#if}`, `{:else}`, and `{#each}` for `v-if`, `v-else`, and `v-for`. For a component with an uppercase name, such as `<DropdownMenu />`, it writes `<dropdown_menu.view />`. The import of that module needs its own action. For `bind:value={draft}` and `v-model="draft"`, it writes `value={model.draft} on:input={DraftChanged}`. The message `DraftChanged(String)` needs its own action. See [Attributes from other frameworks](spec.md#spec-template-other-syntax).
 - **Correct all code from another framework.** If you paste a component from a different project, it can have many of these mistakes. Put the cursor on one of them, and select "Correct all 5 mistakes from other frameworks in this file". The number tells you how many mistakes the action corrects. The messages that stay need your decision. See [Move your own component](from-svelte-or-vue.md#switch-steps).
 - **Add missing patterns.** In a `{#case}` block, the action adds an empty `{:is}` branch for each pattern that is not there.
 - **Change a `{#case}` to an `{#if}`.** If a `{#case}` has two branches and one of them is empty, the action writes the short form, for example `{#if user is Some(name)}`. Put the cursor on a tag of the block. See [Control blocks](spec.md#spec-template-blocks).
 - **Move markup to a new view.** Select one or more full elements or blocks, and press `gra`. The action moves them into a `{#view}` with an argument for each value that they use, and writes the call. See [Move markup to a new view](#editors-new-view).
 - **Generate a function.** For `{format(price)}` with no function `format`, the action adds the function to the end of the script. Its body is `todo`.
 
-gleamfc makes the actions for one name, for a class, for another framework, for an `{#if}`, and for a new view. The action for another framework also works in a file with an error. gleamfc compiles the new text and offers the action only if the messages prove that the change is good. If a value is JavaScript that cannot be Gleam, for example `:class="{ active: on }"`, there is no action. There is also no action for an element with `v-if` and `v-for`, because Vue 2 and Vue 3 read it in different ways. gleamfc offers the `{#if}` only if the page stays the same. Thus, there is no action if the empty branch has a comment, or if Gleam reports a missing pattern. After the change, an import such as `None` can be unused, and Gleam then has an action to remove it.
+gleamfc makes the actions for one name, for a message, for a class, for another framework, for an `{#if}`, and for a new view. The action for another framework also works in a file with an error. gleamfc compiles the new text and offers the action only if the messages prove that the change is good. If a value is JavaScript that cannot be Gleam, for example `:class="{ active: on }"`, there is no action. There is also no action for an element with `v-if` and `v-for`, because Vue 2 and Vue 3 read it in different ways. gleamfc offers the `{#if}` only if the page stays the same. Thus, there is no action if the empty branch has a comment, or if Gleam reports a missing pattern. After the change, an import such as `None` can be unused, and Gleam then has an action to remove it.
 
 For a name, gleamfc looks for public types and constructors in your project and in the dependencies of your `gleam.toml`. It omits the internal modules of a dependency, and each module that already imports your component. The other actions come from `gleam lsp`, and gleamfc changes their edits to the component file. gleamfc does not offer an action of `gleam lsp` in these cases:
 
@@ -271,6 +272,42 @@ For a name, gleamfc looks for public types and constructors in your project and 
 - The action gives a new name to an argument of a view. Use [Rename a name](#editors-rename) for that, because it also changes the calls.
 
 `gleam lsp` 1.19 and 1.20 have some actions that give wrong code, for example "Pattern match on value" at a function capture. The same occurs in an ordinary `.gleam` file. If an action gives an error, undo it.
+
+<a id="editors-messages"></a>
+### Add the messages of the markup
+
+If the markup uses a message that `Msg` does not have, Gleam reports an unknown constructor. In Neovim, put the cursor on the message, press `gra`, and select "Add the message `DraftChanged(String)`". If more messages are missing, one more action adds them all.
+
+For example, this script had only the message `Cleared`. The action added `DraftChanged(String)` to `Msg`, and the last branch to `update`:
+
+```html
+<script args="model: String">
+pub type Msg {
+  Cleared
+  DraftChanged(String)
+}
+
+pub fn update(model: String, msg: Msg) -> String {
+  case msg {
+    Cleared -> ""
+    DraftChanged(_) -> todo
+  }
+}
+</script>
+
+<input value={model} on:input={DraftChanged} />
+<button on:click={Cleared}>Clear</button>
+```
+
+The type `String` comes from the event. Write the code for the new branch in place of `todo`.
+
+`Msg` can be in one of three places:
+
+- **In the script.** The action changes the script, as in this example.
+- **In a Gleam module that the script imports,** for example `app/state`. The action changes that module and adds the import of the message. Save the module after the action, because Gleam reads it from the disk.
+- **In no place.** The action adds the type `Msg` with the message to the script. It does not write `update`.
+
+There is no action if the script imports more than one module with a type `Msg`, or if Gleam cannot find the type of a value in the message. The action adds no branch if `update` has no `case` for the message, or if that `case` has a branch for all other messages, such as `_ ->`.
 
 <a id="editors-new-view"></a>
 ### Move markup to a new view

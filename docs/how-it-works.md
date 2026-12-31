@@ -148,6 +148,7 @@ sequenceDiagram
 | `src/gleamfc/language_server/binding.gleam` | Changes `bind:value` and `v-model` to a value and an event. |
 | `src/gleamfc/language_server/element_text.gleam` | Finds the start tag, the attributes, and the end tag of an element in a text that is not correct yet. |
 | `src/gleamfc/language_server/case_to_if.gleam` | Changes a `{#case}` block with an empty branch to an `{#if}`. |
+| `src/gleamfc/language_server/messages.gleam` | Adds a missing message to `Msg` and `update`. |
 | `src/gleamfc/language_server/new_view.gleam` | Moves selected markup into a new `{#view}`. |
 | `src/gleamfc/language_server/blocks.gleam` | Finds the tags of blocks and changes the indentation, for the actions `case_to_if` and `new_view`. |
 | `src/gleamfc/language_server/place.gleam` | Finds the place of the cursor in markup that is not complete. |
@@ -200,7 +201,7 @@ You can also run each part from the repository root:
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 368 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 382 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `node check/snippets.mjs` | The code examples in the documents compile, also those in the tables of the syntax. If the text shows the generated code, gleamfc generates the same code. A new example, or a new table with markup, needs an entry in `check/snippets_context.mjs`. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, files with errors do not crash the compiler, each known error gives one message, and the language server gives correct places during random edits. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |

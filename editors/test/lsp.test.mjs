@@ -196,6 +196,16 @@ for (const target of ["javascript", "erlang"]) {
       assert.equal(await act(typo, 'class="cou|tn"', "Change `coutn` to `count`"), source);
       const wrongRule = source.replace(/^\.count\b/gm, ".coutn");
       assert.equal(await act(wrongRule, 'class="cou|nt"', "Change the rule `.coutn` to `.count`"), source);
+      // The script gets the messages of the markup.
+      const buttons = edit("<b on:click={Named}>a</b><i on:click={Sent(1, model.draft)}>a</i>");
+      client.change(file, buttons);
+      await client.waitFor(file, (items) => items.length > 1);
+      const both = await act(buttons, "{Na|med", "Add all 2 missing messages");
+      assert.match(both, /  Named\n  Sent\(Int, String\)\n}/);
+      assert.match(both, /    Named -> todo\n    Sent\(_, _\) -> todo\n  }/);
+      client.change(file, both);
+      const warnings = await client.waitFor(file, (items) => items.some((item) => /todo/i.test(item.message)));
+      assert.deepEqual(warnings.filter((item) => item.severity === 1), []);
       // Code from another framework, with a warning and then with an error.
       const vue = source.replace("on:input={DraftChanged}", '@input="DraftChanged"');
       assert.notEqual(vue, source);
@@ -323,6 +333,11 @@ const hints = {
     edit("<button on:click={() => save()}>a</button>"),
     /A function in\s+Gleam is fn\(value\)/,
   ],
+  // The action for a missing message reads this text.
+  "a message that another module does not have": [
+    edit("<button on:click={int.Probe}>a</button>"),
+    /The module `gleam\/int` does not have a\s+`Probe` value/,
+  ],
   "an event of Vue": [
     edit("<button on:click={$emit('close')}>a</button>"),
     /Gleam has no \$emit/,
@@ -346,7 +361,17 @@ const hints = {
   ],
 };
 const names = "{type Option, None, Some}";
-const imports = {
+const actions = {
+  "a new message": [
+    edit("<button on:click={Probed(1)}>a</button>"),
+    "{Prob|ed",
+    "Add the message `Probed(Int)`",
+  ],
+  "the first message": [
+    "<button on:click={Probed}>a</button>\n",
+    "{Prob|ed",
+    "Add the type `Msg` with `Probed`",
+  ],
   "a type": [
     replace(names, "{None, Some}"),
     "note: Opt|ion",
@@ -384,7 +409,7 @@ test("gleamfc knows the messages of this version of Gleam", async (t) => {
       });
       await correct();
     }
-    for (const [name, [text, marked, title]] of Object.entries(imports)) {
+    for (const [name, [text, marked, title]] of Object.entries(actions)) {
       await t.test(name, async () => {
         client.change(file, text);
         await client.waitFor(file, (items) => items.length > 0);

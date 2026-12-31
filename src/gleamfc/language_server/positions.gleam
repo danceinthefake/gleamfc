@@ -399,7 +399,8 @@ pub fn verbatim_range(
   })
 }
 
-fn is_in_script(positions: Positions, at: Position) -> Bool {
+/// True for a position of the generated module that is in the script.
+pub fn is_in_script(positions: Positions, at: Position) -> Bool {
   case positions.script {
     Some(Script(generated_line:, count:, ..)) ->
       at.line + 1 >= generated_line && at.line + 1 < generated_line + count

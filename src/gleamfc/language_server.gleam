@@ -37,6 +37,7 @@ import gleamfc/language_server/json_value.{
   type JsonValue, Array, Bool, Int, Null, Object, String,
 }
 import gleamfc/language_server/markup
+import gleamfc/language_server/messages
 import gleamfc/language_server/names
 import gleamfc/language_server/new_view
 import gleamfc/language_server/outline
@@ -70,8 +71,12 @@ pub opaque type State {
     /// Each request for the actions of a selection. `gleam lsp` must first give
     /// the arguments for a new view.
     selections: Dict(String, Selected),
-    /// The action that makes a new view, for each request that has one.
-    new_views: Dict(String, JsonValue),
+    /// Each request for the actions of a missing message. `gleam lsp` must
+    /// give the fields of the messages before the editor gets an answer.
+    unknown_messages: Dict(String, Unknown),
+    /// The actions of gleamfc that needed an answer of `gleam lsp`, for each
+    /// request that has some.
+    prepared_actions: Dict(String, List(JsonValue)),
     /// The modules with a syntax error of Gleam. For these, `gleam lsp` answers
     /// with the places of an earlier text.
     syntax_errors: List(String),
@@ -94,6 +99,27 @@ type Selected {
     file: String,
     selection: new_view.Selection,
     trial: String,
+  )
+}
+
+/// Questions about the fields of the messages that the script does not have.
+type Unknown {
+  Unknown(
+    /// The ID of the request of the editor.
+    id: JsonValue,
+    /// The other actions for the request.
+    actions: JsonValue,
+    file: String,
+    owner: messages.Owner,
+    /// The missing message at the cursor.
+    name: String,
+    /// The missing messages that the component file must import.
+    imported: List(String),
+    /// The questions that have no answer, with the name of the message.
+    waiting: List(#(JsonValue, String)),
+    /// The names with the code of the messages, for example
+    /// `DraftChanged(String)`. The last answer is the first one.
+    variants: List(#(String, String)),
   )
 }
 
@@ -127,7 +153,8 @@ pub fn new(
     pending: dict.new(),
     searches: dict.new(),
     selections: dict.new(),
-    new_views: dict.new(),
+    unknown_messages: dict.new(),
+    prepared_actions: dict.new(),
     syntax_errors: [],
     read:,
     files:,
@@ -282,10 +309,8 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
             _, _ -> ask(state, message, id, method, file)
           }
         _, _ if method == code_action ->
-          case ask_arguments(state, message, id, file) {
-            Ok(step) -> step
-            Error(Nil) -> ask_actions(state, message, id, file)
-          }
+          ask_arguments(state, message, id, file)
+          |> result.lazy_unwrap(fn() { ask_actions(state, message, id, file) })
         _, _ -> #(state, [ToEditor(not_supported(id, method))])
       }
     }
@@ -879,20 +904,7 @@ fn ask_arguments(
 
   let uri = module_uri(file)
   let question_id = String("gleamfc-view-" <> json_value.to_string(id))
-  let question =
-    Object([
-      #("jsonrpc", String("2.0")),
-      #("id", question_id),
-      #("method", String(code_action)),
-      #(
-        "params",
-        Object([
-          #("textDocument", Object([#("uri", String(uri))])),
-          #("range", positions.range_to_json(range)),
-          #("context", Object([#("diagnostics", Array([]))])),
-        ]),
-      ),
-    ])
+  let question = action_question(question_id, uri, range)
   let version = document.version + 2
   let document = Document(..document, version:)
   let selected = Selected(message:, file:, selection:, trial:)
@@ -908,6 +920,258 @@ fn ask_arguments(
     ToGleam(question),
     ToGleam(module_text(uri, version, positions.generated_code(positions))),
   ])
+}
+
+/// Asks for the fields of the missing messages, if one of them is at the
+/// cursor. As in `ask_arguments`, `gleam lsp` gets a trial module. `actions`
+/// has the other actions. With their answer, Gleam also gave the errors of the
+/// last text.
+fn ask_messages(
+  state: State,
+  id: JsonValue,
+  file: String,
+  range: Result(Range, Nil),
+  actions: JsonValue,
+) -> Result(#(State, List(Action)), Nil) {
+  use range <- result.try(range)
+  use document <- result.try(dict.get(state.documents, file))
+  use positions <- result.try(option.to_result(document.positions, Nil))
+  let missing = missing_messages(document, positions)
+  use <- bool.guard(missing == [], Error(Nil))
+  use owner <- result.try(
+    messages.owner(document.source, fn(module) {
+      // A component file with its own `Msg` has local state.
+      case component_source(state, file, module) {
+        Ok(_) -> Error(Nil)
+        Error(Nil) -> {
+          use path <- result.try(to_path(split_path(file).0))
+          state.read(path <> module <> ".gleam")
+        }
+      }
+    }),
+  )
+  let missing =
+    list.filter(missing, fn(item) {
+      case { item.0 }.module, owner {
+        None, _ -> True
+        Some(module), messages.Module(name:, ..) -> module == name
+        Some(_), _ -> False
+      }
+    })
+  use #(here, _) <- result.map(
+    list.find(missing, fn(item) { tokens.touches(item.1, range) }),
+  )
+  let missing =
+    list.map(missing, fn(item) { item.0 })
+    |> list.fold([], fn(found: List(messages.Missing), item) {
+      case list.any(found, fn(other) { other.name == item.name }) {
+        True -> found
+        False -> [item, ..found]
+      }
+    })
+    |> list.reverse
+  let trial =
+    messages.trial(
+      owner,
+      positions.generated_code(positions),
+      positions.views(positions),
+      missing,
+    )
+
+  let uri = module_uri(file)
+  let questions =
+    list.index_map(trial.missing, fn(missing, index) {
+      let id =
+        "gleamfc-message-"
+        <> int.to_string(index)
+        <> "-"
+        <> json_value.to_string(id)
+      #(String(id), missing)
+    })
+  let version = document.version + 2
+  let document = Document(..document, version:)
+  let waiting =
+    list.map(questions, fn(question) { #(question.0, { question.1 }.name) })
+  let imported =
+    list.filter(missing, fn(missing) { missing.module == None })
+    |> list.map(fn(missing) { missing.name })
+  let unknown =
+    Unknown(
+      id:,
+      actions:,
+      file:,
+      owner:,
+      name: here.name,
+      imported:,
+      waiting:,
+      variants: [],
+    )
+  let key = json_value.to_string(id)
+  let state =
+    State(
+      ..state,
+      documents: dict.insert(state.documents, file, document),
+      unknown_messages: dict.insert(state.unknown_messages, key, unknown),
+    )
+  #(
+    state,
+    list.flatten([
+      [ToGleam(module_text(uri, version - 1, trial.module))],
+      list.map(questions, fn(question) {
+        ToGleam(action_question(question.0, uri, { question.1 }.at))
+      }),
+      [ToGleam(module_text(uri, version, positions.generated_code(positions)))],
+    ]),
+  )
+}
+
+/// The constructors in the markup that Gleam does not know, with their places
+/// in the component file.
+fn missing_messages(
+  document: Document,
+  positions: Positions,
+) -> List(#(messages.Missing, Range)) {
+  use item <- list.filter_map(document.gleam_diagnostics)
+  use text <- result.try(json_value.get_string(item, ["message"]))
+  use at <- result.try(json_value.get(item, ["range"]))
+  use at <- result.try(positions.range_from_json(at))
+  use missing <- result.try(messages.missing(text, at))
+  use place <- result.try(positions.source_range(positions, at))
+  case positions.is_in_script(positions, at.start) {
+    True -> Error(Nil)
+    False -> Ok(#(missing, place))
+  }
+}
+
+fn action_question(id: JsonValue, uri: String, range: Range) -> JsonValue {
+  Object([
+    #("jsonrpc", String("2.0")),
+    #("id", id),
+    #("method", String(code_action)),
+    #(
+      "params",
+      Object([
+        #("textDocument", Object([#("uri", String(uri))])),
+        #("range", positions.range_to_json(range)),
+        #("context", Object([#("diagnostics", Array([]))])),
+      ]),
+    ),
+  ])
+}
+
+/// Keeps the answer to a question of `ask_messages`. After the last answer,
+/// the editor gets its answer.
+fn message_answered(
+  state: State,
+  id: JsonValue,
+  reply: JsonValue,
+) -> #(State, List(Action)) {
+  let found =
+    dict.to_list(state.unknown_messages)
+    |> list.find_map(fn(entry) {
+      use name <- result.map(list.key_find({ entry.1 }.waiting, id))
+      #(entry.0, entry.1, name)
+    })
+  case found {
+    // The file changed.
+    Error(Nil) -> #(state, [])
+    Ok(#(key, unknown, name)) -> {
+      let waiting = list.filter(unknown.waiting, fn(item) { item.0 != id })
+      let source =
+        dict.get(state.documents, unknown.file)
+        |> result.map(fn(document) { document.source })
+        |> result.unwrap("")
+      let variants = case
+        json_value.get(reply, ["result"])
+        |> result.try(messages.variant(unknown.owner, source, name, _))
+      {
+        Ok(variant) -> [#(name, variant), ..unknown.variants]
+        Error(Nil) -> unknown.variants
+      }
+      let unknown = Unknown(..unknown, waiting:, variants:)
+      let others = dict.delete(state.unknown_messages, key)
+      case waiting {
+        [_, ..] -> {
+          let unknown_messages = dict.insert(others, key, unknown)
+          #(State(..state, unknown_messages:), [])
+        }
+        [] -> {
+          let own = message_actions(state, unknown)
+          let actions = case own, unknown.actions {
+            [], actions -> actions
+            _, Array(actions) ->
+              // For a message, Gleam has an action that changes only the type.
+              list.filter(actions, fn(action) {
+                !messages.is_generated_variant(action)
+              })
+              |> list.append(own, _)
+              |> Array
+            _, _ -> Array(own)
+          }
+          #(State(..state, unknown_messages: others), [
+            ToEditor(answer(unknown.id, actions)),
+          ])
+        }
+      }
+    }
+  }
+}
+
+fn request_id(message: JsonValue) -> JsonValue {
+  json_value.get(message, ["id"]) |> result.unwrap(Null)
+}
+
+/// The actions that add the message at the cursor, or all missing messages.
+fn message_actions(state: State, unknown: Unknown) -> List(JsonValue) {
+  let Unknown(file:, owner:, name:, ..) = unknown
+  let action = fn(title, variants, is_preferred) {
+    use document <- result.try(dict.get(state.documents, file))
+    let names = list.map(variants, pair.first)
+    let imported = list.filter(names, list.contains(unknown.imported, _))
+    let codes = list.map(variants, pair.second)
+    use change <- result.map(messages.change(
+      owner,
+      document.source,
+      codes,
+      imported,
+    ))
+    let module = case owner {
+      messages.Module(name:, ..) -> split_path(file).0 <> name <> ".gleam"
+      _ -> ""
+    }
+    let changes =
+      list.filter(
+        [#(file, change.component), #(module, change.module)],
+        fn(item) { item.1 != [] },
+      )
+      |> list.map(pair.map_second(_, Array))
+    Object([
+      #("title", String(title)),
+      #("kind", String("quickfix")),
+      #("isPreferred", Bool(is_preferred)),
+      #("edit", Object([#("changes", Object(changes))])),
+    ])
+  }
+  let all = list.reverse(unknown.variants)
+  let one = {
+    use variant <- result.try(list.key_find(unknown.variants, name))
+    let title = case owner {
+      messages.Script -> "Add the message `" <> variant <> "`"
+      messages.NewType -> "Add the type `Msg` with `" <> variant <> "`"
+      messages.Module(name: module, ..) ->
+        "Add the message `" <> variant <> "` to `" <> module <> "`"
+    }
+    action(title, [#(name, variant)], True)
+  }
+  let count = list.length(all)
+  case one {
+    Error(Nil) -> []
+    Ok(one) if count < 2 -> [one]
+    Ok(one) -> {
+      let title = "Add all " <> int.to_string(count) <> " missing messages"
+      [one, ..result.values([action(title, all, False)])]
+    }
+  }
 }
 
 /// False if the editor asks only for other kinds of actions, for example to
@@ -1019,26 +1283,32 @@ fn ask_actions(
     Error(Nil) -> {
       let actions =
         own_actions(state, file, result.try(range, positions.range_from_json))
-      let #(state, actions) = with_new_view(state, id, Array(actions))
+      let #(state, actions) = add_prepared(state, id, Array(actions))
       #(state, [ToEditor(answer(id, actions))])
     }
   }
 }
 
-/// Adds the action for a new view to the other actions.
-fn with_new_view(
+/// Keeps some actions until Gleam gives the other actions of the request.
+fn with_prepared(state: State, key: String, actions: List(JsonValue)) -> State {
+  let prepared_actions = dict.insert(state.prepared_actions, key, actions)
+  State(..state, prepared_actions:)
+}
+
+/// Adds the actions of `with_prepared` to the other actions.
+fn add_prepared(
   state: State,
   id: JsonValue,
   actions: JsonValue,
 ) -> #(State, JsonValue) {
   let key = json_value.to_string(id)
-  let new_views = dict.delete(state.new_views, key)
-  let all = case dict.get(state.new_views, key), actions {
-    Ok(action), Array(actions) -> Array([action, ..actions])
-    Ok(action), Null -> Array([action])
+  let prepared_actions = dict.delete(state.prepared_actions, key)
+  let all = case dict.get(state.prepared_actions, key), actions {
+    Ok(prepared), Array(actions) -> Array(list.append(prepared, actions))
+    Ok([_, ..] as prepared), Null -> Array(prepared)
     _, _ -> actions
   }
-  #(State(..state, new_views:), all)
+  #(State(..state, prepared_actions:), all)
 }
 
 /// The actions of gleamfc for a range of a component file.
@@ -1435,14 +1705,21 @@ fn stop_actions(state: State) -> #(State, List(Action)) {
     }
   }
   let answers =
-    list.map(dict.values(state.selections), fn(selected) {
-      json_value.get(selected.message, ["id"])
-      |> result.unwrap(Null)
-      |> answer(Null)
-      |> ToEditor
-    })
+    list.append(
+      list.map(dict.values(state.selections), fn(selected) {
+        request_id(selected.message)
+      }),
+      list.map(dict.values(state.unknown_messages), fn(unknown) { unknown.id }),
+    )
+    |> list.map(fn(id) { ToEditor(answer(id, Null)) })
   let state =
-    State(..state, pending:, selections: dict.new(), new_views: dict.new())
+    State(
+      ..state,
+      pending:,
+      selections: dict.new(),
+      unknown_messages: dict.new(),
+      prepared_actions: dict.new(),
+    )
   #(state, answers)
 }
 
@@ -1459,23 +1736,23 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
         Ok(selected) -> {
           let selections = dict.delete(state.selections, key)
           let state = State(..state, selections:)
-          let id =
-            json_value.get(selected.message, ["id"]) |> result.unwrap(Null)
+          let id = request_id(selected.message)
           let action =
             json_value.get(message, ["result"])
             |> result.try(new_view_action(state, selected, _))
-          let new_views = case action {
-            Ok(action) ->
-              dict.insert(state.new_views, json_value.to_string(id), action)
-            Error(Nil) -> state.new_views
-          }
-          let state = State(..state, new_views:)
-          ask_actions(state, selected.message, id, selected.file)
+          with_prepared(
+            state,
+            json_value.to_string(id),
+            result.values([action]),
+          )
+          |> ask_actions(selected.message, id, selected.file)
         }
         // The file changed.
         Error(Nil) -> #(state, [])
       }
     }
+    Error(Nil), Ok(String("gleamfc-message-" <> _) as id) ->
+      message_answered(state, id, message)
     Error(Nil), Ok(String("gleamfc-" <> _) as id) -> {
       let key = json_value.to_string(id)
       let rest = State(..state, searches: dict.delete(state.searches, key))
@@ -1506,21 +1783,29 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
     Error(Nil), Ok(id) -> {
       let key = json_value.to_string(id)
       let pending = dict.delete(state.pending, key)
-      let #(state, message) = case
-        dict.get(state.pending, key),
-        json_value.get(message, ["result"])
-      {
+      let request = dict.get(state.pending, key)
+      let state = State(..state, pending:)
+      case request, json_value.get(message, ["result"]) {
+        Ok(#(method, file)), Ok(result) if method == code_action -> {
+          let #(state, actions) =
+            add_prepared(state, id, answered(state, method, file, result))
+          let #(file, range) =
+            string.split_once(file, "#") |> result.unwrap(#(file, ""))
+          let range =
+            json_value.parse(range) |> result.try(positions.range_from_json)
+          ask_messages(state, id, file, range, actions)
+          |> result.unwrap(
+            #(state, [
+              ToEditor(json_value.set(message, "result", actions)),
+            ]),
+          )
+        }
         Ok(#(method, file)), Ok(result) -> {
           let result = answered(state, method, file, result)
-          let #(state, result) = case method == code_action {
-            True -> with_new_view(state, id, result)
-            False -> #(state, result)
-          }
-          #(state, json_value.set(message, "result", result))
+          #(state, [ToEditor(json_value.set(message, "result", result))])
         }
-        _, _ -> #(state, message)
+        _, _ -> #(state, [ToEditor(message)])
       }
-      #(State(..state, pending:), [ToEditor(message)])
     }
     // Requests and other notifications, for example the progress.
     _, _ -> #(state, [ToEditor(message)])

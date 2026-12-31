@@ -153,6 +153,7 @@ export const examples = {
   },
   "docs/editors.md": {
     "editors-hover": [{ kind: "file" }],
+    "editors-messages": [{ kind: "file", path: "src/components/draft.gleamfc" }],
     "editors-new-view": [
       { kind: "file", path: "src/components/tasks.gleamfc" },
       { kind: "file", path: "src/components/tasks_moved.gleamfc" },
