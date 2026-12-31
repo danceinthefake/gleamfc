@@ -208,7 +208,7 @@ These attributes take a `Bool`: `autofocus`, `autoplay`, `checked`, `controls`, 
 
 ARIA attributes tell assistive technology, for example a screen reader, about an element. These ones take a `Bool`: `aria-atomic`, `aria-busy`, `aria-checked`, `aria-disabled`, `aria-expanded`, `aria-hidden`, `aria-invalid`, `aria-modal`, `aria-multiline`, `aria-multiselectable`, `aria-pressed`, `aria-readonly`, `aria-required`, and `aria-selected`. The value in the HTML is `true` or `false`. For another value, use quotes: `aria-checked="mixed"`, or `aria-checked="{state}"` with a `String`. All other ARIA attributes take a `String`, for example `aria-current`, because its usual value is `page`.
 
-These attributes of Svelte and React have no effect in HTML, so they are errors: `className`, `htmlFor`, `onclick={...}` and the other event names without a colon, and names that start with `bind:`, `use:`, `transition:`, `in:`, `out:`, or `animate:`. The message tells the gleamfc syntax.
+These attributes of Svelte and React have no effect in HTML, so they are errors: `className`, `htmlFor`, `onclick={...}` and the other event names without a colon, and names that start with `bind:`, `use:`, `transition:`, `in:`, `out:`, or `animate:`. The message tells the gleamfc syntax, and the editor can correct most of these mistakes. See [Correct code with an action](editors.md#editors-actions).
 
 <a id="spec-template-other-syntax"></a>
 #### Attributes from other frameworks

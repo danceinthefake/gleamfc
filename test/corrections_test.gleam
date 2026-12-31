@@ -1,0 +1,272 @@
+//// Tests for the actions that correct the syntax of other frameworks. Each
+//// test opens a file in the language server and applies the edits.
+
+import gleam/list
+import gleam/result
+import gleam/string
+import gleamfc/language_server.{ToEditor, ToGleam}
+import gleamfc/language_server/actions
+import gleamfc/language_server/json_value.{Array}
+import gleamfc/language_server/positions.{Position, Range}
+
+const file = "file:///p/src/a.gleamfc"
+
+/// The title and the new text of each action for the place of `|`.
+fn corrections(marked: String) -> List(#(String, String)) {
+  let assert Ok(#(before, after)) = string.split_once(marked, "|")
+  let source = before <> after
+  let at = positions.after(Position(0, 0), before)
+  let range = json_value.to_string(positions.range_to_json(Range(at, at)))
+  let document = "\"textDocument\":{\"uri\":\"" <> file <> "\""
+  let send = fn(state, text) {
+    let assert Ok(message) = json_value.parse(text)
+    language_server.from_editor(state, message)
+  }
+  let state =
+    language_server.new(
+      read: fn(_) { Error(Nil) },
+      files: fn(_) { [] },
+      format: fn(_) { Error("") },
+    )
+  let #(state, _) =
+    send(
+      state,
+      "{\"method\":\"textDocument/didOpen\",\"params\":{"
+        <> document
+        <> ",\"text\":"
+        <> json_value.to_string(json_value.String(source))
+        <> "}}}",
+    )
+  let #(state, answer) =
+    send(
+      state,
+      "{\"id\":8,\"method\":\"textDocument/codeAction\",\"params\":{"
+        <> document
+        <> "},\"range\":"
+        <> range
+        <> ",\"context\":{\"diagnostics\":[]}}}",
+    )
+  let answer = case answer {
+    [ToGleam(_)] -> {
+      let assert Ok(message) = json_value.parse("{\"id\":8,\"result\":null}")
+      language_server.from_gleam(state, message).1
+    }
+    _ -> answer
+  }
+  let assert [ToEditor(message)] = answer
+  let found = json_value.get(message, ["result"]) |> result.unwrap(Array([]))
+  let found = case found {
+    Array(found) -> found
+    _ -> []
+  }
+  use action <- list.map(found)
+  let assert Ok(title) = json_value.get_string(action, ["title"])
+  let assert Ok(Array(edits)) =
+    json_value.get(action, ["edit", "changes", file])
+  #(title, actions.applied(source, edits))
+}
+
+fn corrects(marked: String, title: String, text: String) -> Nil {
+  assert corrections(marked) == [#(title, text)]
+}
+
+pub fn an_attribute_test() {
+  corrects(
+    "<p class|Name=\"a\">b</p>",
+    "Change `className` to `class`",
+    "<p class=\"a\">b</p>",
+  )
+  corrects(
+    "<label html|For=\"a\">b</label>",
+    "Change `htmlFor` to `for`",
+    "<label for=\"a\">b</label>",
+  )
+  corrects(
+    "<p on|Click={a}>b</p>",
+    "Change `onClick` to `on:click`",
+    "<p on:click={a}>b</p>",
+  )
+  corrects(
+    "<p on:|keyDown={a}>b</p>",
+    "Change `on:keyDown` to `on:keydown`",
+    "<p on:keydown={a}>b</p>",
+  )
+  corrects(
+    "<p title=\"é😀\" on|Click={a}>b</p>",
+    "Change `onClick` to `on:click`",
+    "<p title=\"é😀\" on:click={a}>b</p>",
+  )
+}
+
+pub fn a_directive_of_vue_test() {
+  corrects(
+    "<p @cl|ick=\"save\">b</p>",
+    "Change `@click` to `on:click`",
+    "<p on:click={save}>b</p>",
+  )
+  corrects(
+    "<p |v-on:click.stop.prevent=\"save\">b</p>",
+    "Change `v-on:click.stop.prevent` to `on:click.stop_propagation.prevent_default`",
+    "<p on:click.stop_propagation.prevent_default={save}>b</p>",
+  )
+  corrects(
+    "<p :cl|ass=\"a.b\">b</p>",
+    "Change `:class` to `class`",
+    "<p class={a.b}>b</p>",
+  )
+  // There is no clear correction.
+  assert corrections("<p @cl|ick.once=\"a\">b</p>") == []
+  assert corrections("<p :cl|ass=\"{ a: b }\">b</p>") == []
+  assert corrections("<p v-|if=\"a\">b</p>") == []
+}
+
+pub fn an_attribute_with_no_effect_test() {
+  corrects(
+    "<button id=\"a\" dis|abled=\"false\">b</button>",
+    "Remove `disabled=\"false\"`",
+    "<button id=\"a\">b</button>",
+  )
+  assert corrections("<p id=\"a\" i|d=\"b\">c</p>") == []
+}
+
+pub fn a_key_test() {
+  let title = "Move the key to the {#each}"
+  corrects(
+    "{#each a as b}\n  <li class=\"c\" k|ey={b.id}>d</li>\n{/each}",
+    title,
+    "{#each a as b (b.id)}\n  <li class=\"c\">d</li>\n{/each}",
+  )
+  corrects(
+    "{#each a as b, i}<li :k|ey=\"b\">d</li>{/each}",
+    title,
+    "{#each a as b, i (b)}<li>d</li>{/each}",
+  )
+  assert corrections("<li k|ey={a}>b</li>") == []
+  assert corrections("{#each a as b (b)}<li k|ey={b}>c</li>{/each}") == []
+  assert corrections("{#each a as b}<ul><li k|ey={b}>c</li></ul>{/each}") == []
+}
+
+pub fn punctuation_test() {
+  corrects(
+    "<p id=\"a\"|, lang=\"b\">c</p>",
+    "Remove the comma",
+    "<p id=\"a\" lang=\"b\">c</p>",
+  )
+  corrects(
+    "<p i|d = \"a\">b</p>",
+    "Remove the spaces around `=`",
+    "<p id=\"a\">b</p>",
+  )
+  corrects("<p {|...a}>b</p>", "Change `...` to `..`", "<p {..a}>b</p>")
+  corrects(
+    "<p>{/* a| } */}b</p>",
+    "Change to an HTML comment",
+    "<p><!-- a } -->b</p>",
+  )
+}
+
+pub fn a_block_test() {
+  corrects(
+    "{#f|or a as b}{#for c as d}e{/for}{/for}",
+    "Change `{#for` to `{#each`",
+    "{#each a as b}{#for c as d}e{/for}{/each}",
+  )
+  corrects(
+    "{#f|or b in a}\n  c\n{/for}",
+    "Change `{#for` to `{#each`",
+    "{#each a as b}\n  c\n{/each}",
+  )
+  corrects(
+    "{#ma|tch a}{:is b}c{/match}",
+    "Change `{#match` to `{#case`",
+    "{#case a}{:is b}c{/case}",
+  )
+  corrects("{|if a}b{/if}", "Change `{if` to `{#if`", "{#if a}b{/if}")
+  corrects(
+    "{#if a}b{#el|se}c{/if}",
+    "Change `{#else` to `{:else`",
+    "{#if a}b{:else}c{/if}",
+  )
+  corrects(
+    "{@con|st a = 1}{b}",
+    "Change `{@const` to `{@let`",
+    "{@let a = 1}{b}",
+  )
+}
+
+pub fn a_condition_test() {
+  corrects(
+    "{#if a a|nd b}c{/if}" |> string.replace("a a|nd", "|a and"),
+    "Change `a and b` to `a && b`",
+    "{#if a && b}c{/if}",
+  )
+  corrects(
+    "{#if a}b{:else if  no|t c or d == \" or \"}e{/if}",
+    "Change `not c or d == \" or \"` to `!c || d == \" or \"`",
+    "{#if a}b{:else if  !c || d == \" or \"}e{/if}",
+  )
+}
+
+pub fn a_component_call_test() {
+  let script = "<script>\nimport ui/card\n</script>\n"
+  corrects(
+    script <> "<ca|rd title=\"a\" />",
+    "Change `<card>` to `<card.view>`",
+    script <> "<card.view title=\"a\" />",
+  )
+  corrects(
+    script <> "<ca|rd><p>a</p></card>",
+    "Change `<card>` to `<card.view>`",
+    script <> "<card.view><p>a</p></card.view>",
+  )
+  corrects(
+    script <> "<card.view a=\"b\" {na|me} />",
+    "Change `{name}` to `name={name}`",
+    script <> "<card.view a=\"b\" name={name} />",
+  )
+  corrects(
+    "<r|ow />{#view row()}a{/view}",
+    "Change `<row>` to `<.row>`",
+    "<.row />{#view row()}a{/view}",
+  )
+}
+
+pub fn there_is_an_action_only_at_the_mistake_test() {
+  assert corrections("<p className=\"a\">|b</p>") == []
+  corrects(
+    "<p className=\"a\"><b html|For=\"c\">d</b></p>",
+    "Change `htmlFor` to `for`",
+    "<p className=\"a\"><b for=\"c\">d</b></p>",
+  )
+}
+
+pub fn an_argument_of_a_call_test() {
+  corrects(
+    "<x.vi|ew\n  className=\"a\"\n  b=\"c\" />",
+    "Change `className` to `class`",
+    "<x.view\n  class=\"a\"\n  b=\"c\" />",
+  )
+  corrects(
+    "<x.view a=\"b\" |:title=\"c.d\" />",
+    "Change `:title` to `title`",
+    "<x.view a=\"b\" title={c.d} />",
+  )
+  // A component call has no events.
+  assert corrections("<x.view |@click=\"a\" />") == []
+}
+
+pub fn an_event_of_a_custom_element_test() {
+  corrects(
+    "<my-clock |@timeUp=\"a\" />",
+    "Change `@timeUp` to `on:timeUp`",
+    "<my-clock on:timeUp={a} />",
+  )
+}
+
+pub fn a_loop_over_a_list_with_no_sign_test() {
+  corrects(
+    "{ea|ch [a, b] as c}d{/each}",
+    "Change `{each` to `{#each`",
+    "{#each [a, b] as c}d{/each}",
+  )
+}

@@ -1052,14 +1052,7 @@ fn check_call(
       case attribute {
         Spread(code) ->
           case text.is_label(code) {
-            True ->
-              Ok(
-                "An argument needs its name. Write "
-                <> code
-                <> "={"
-                <> code
-                <> "}.",
-              )
+            True -> Ok(other_syntax.no_name(code))
             False -> Ok(not_an_argument)
           }
         Event(..) | SpreadList(..) | ClassIf(..) | StyleOf(..) ->
@@ -1069,7 +1062,7 @@ fn check_call(
             "{#if} is not permitted in a component call. Write the condition in the value of the argument.",
           )
         Value(name:, ..) | Flag(name:) ->
-          case text.is_label(name), other_syntax.directive(name) {
+          case text.is_label(name), other_syntax.argument(name) {
             True, _ -> Error(Nil)
             False, Ok(message) -> Ok(message)
             False, Error(Nil) ->
@@ -2005,6 +1998,11 @@ fn plain_tag(code: String) -> Result(String, Nil) {
     "if" | "else" -> other_syntax.block(word)
     "case" | "let" -> Error(Nil)
     _ if has_name -> other_syntax.block(word)
+    "each" ->
+      case string.contains(rest, " as ") {
+        True -> other_syntax.block(word)
+        False -> Error(Nil)
+      }
     _ -> Error(Nil)
   }
 }

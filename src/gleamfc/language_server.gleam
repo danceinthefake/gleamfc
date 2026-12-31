@@ -29,6 +29,7 @@ import gleamfc/language_server/actions
 import gleamfc/language_server/case_to_if
 import gleamfc/language_server/classes
 import gleamfc/language_server/components
+import gleamfc/language_server/corrections
 import gleamfc/language_server/definition
 import gleamfc/language_server/hover
 import gleamfc/language_server/imports
@@ -1052,7 +1053,22 @@ fn own_actions(
 ) -> List(JsonValue) {
   let actions = {
     use range <- result.try(range)
-    use document <- result.try(dict.get(state.documents, file))
+    use document <- result.map(dict.get(state.documents, file))
+    let corrections = correction_actions(state, file, document, range)
+    let others = module_actions(state, file, document, range)
+    list.append(corrections, others)
+  }
+  result.unwrap(actions, [])
+}
+
+/// The actions that need a generated module, so the file has no gleamfc error.
+fn module_actions(
+  state: State,
+  file: String,
+  document: Document,
+  range: Range,
+) -> List(JsonValue) {
+  let actions = {
     use positions <- result.map(option.to_result(document.positions, Nil))
     list.flatten([
       class_actions(file, document, range),
@@ -1061,6 +1077,53 @@ fn own_actions(
     ])
   }
   result.unwrap(actions, [])
+}
+
+/// The actions that change the syntax of another framework. There is an action
+/// only if the new text has fewer messages.
+fn correction_actions(
+  state: State,
+  file: String,
+  document: Document,
+  range: Range,
+) -> List(JsonValue) {
+  let source = document.source
+  let messages = fn(source) {
+    case compile(state, source, file) {
+      Ok(output) -> #(0, list.length(output.warnings))
+      Error(first) -> #(list.length(compiler.errors(source:, first:)), 0)
+    }
+  }
+  let old = #(list.length(document.errors), list.length(document.warnings))
+  use error <- list.filter_map(list.append(document.errors, document.warnings))
+  use found <- result.try(corrections.correction(source, error))
+  // For a component call, the message is at its start, and the mistake can be
+  // some lines after it.
+  let start = place_of(source, error)
+  let end = case positions.compare_positions(found.place.end, start.end) {
+    order.Gt -> found.place.end
+    _ -> start.end
+  }
+  let is_here = tokens.touches(Range(start.start, end), range)
+  use <- bool.guard(!is_here, Error(Nil))
+  let edits =
+    list.map(found.edits, fn(edit) {
+      Object([
+        #("range", positions.range_to_json(edit.range)),
+        #("newText", String(edit.text)),
+      ])
+    })
+  let new = messages(actions.applied(source, edits))
+  let is_better = new.0 < old.0 || new.0 == 0 && old.0 == 0 && new.1 < old.1
+  use <- bool.guard(!is_better, Error(Nil))
+  Ok(
+    Object([
+      #("title", String(found.title)),
+      #("kind", String("quickfix")),
+      #("isPreferred", Bool(True)),
+      #("edit", Object([#("changes", Object([#(file, Array(edits))]))])),
+    ]),
+  )
 }
 
 /// The actions that correct a misspelled class. If no element uses the class of

@@ -37,6 +37,8 @@ pub fn a_directive_of_vue_has_a_warning_test() {
   has_warning("<p :class=\"a\">b</p>", "1:4 gleamfc has no :class. Write class")
   has_warning("<my-card v-bind:id=\"a\" />", "1:10 gleamfc has no v-bind:id")
   has_error("<x.view v-if=\"a\" />", "Write {#if condition}")
+  has_error("<x.view className=\"a\" />", "Use class")
+  has_error("<x.view @click=\"a\" />", "not a Gleam argument name")
 }
 
 pub fn alpine_has_no_warning_test() {

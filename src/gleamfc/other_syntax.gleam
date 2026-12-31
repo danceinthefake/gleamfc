@@ -42,6 +42,22 @@ pub fn block(word: String) -> Result(String, Nil) {
 const raw_html =
   "{@render element.unsafe_raw_html(\"\", \"div\", [], html)}, and only for HTML that you trust"
 
+/// The correct start of a tag, without its `{`. The result is only for a word
+/// that has one clear correction.
+pub fn correct_block(word: String) -> Result(String, Nil) {
+  case word {
+    "if" | "each" | "case" | "key" | "slot" | "view" -> Ok("#" <> word)
+    "for" -> Ok("#each")
+    "match" | "switch" -> Ok("#case")
+    "snippet" -> Ok("#view")
+    "else" | "is" -> Ok(":" <> word)
+    "elseif" | "elif" -> Ok(":else if")
+    "render" | "let" -> Ok("@" <> word)
+    "const" -> Ok("@let")
+    _ -> Error(Nil)
+  }
+}
+
 /// The message for a comment of JSX.
 pub const comment = "Write a comment as <!-- text -->."
 
@@ -102,6 +118,89 @@ pub fn attribute_error(name: String, is_code: Bool) -> Result(Nil, String) {
     }
     _, _ -> Ok(Nil)
   }
+}
+
+/// The gleamfc name for an attribute of a different framework.
+pub fn correct_attribute(name: String) -> Result(String, Nil) {
+  case name {
+    "className" -> Ok("class")
+    "htmlFor" -> Ok("for")
+    "defaultValue" -> Ok("default_value")
+    "defaultChecked" -> Ok("default_checked")
+    // Only here, the event can also be one of a custom element.
+    "@" <> event | "v-on:" <> event -> correct_event(event, True)
+    "on:" <> event | "on" <> event -> correct_event(event, False)
+    ":" <> attribute | "v-bind:" <> attribute ->
+      case string.contains(attribute, ".") || attribute == "is" {
+        True -> Error(Nil)
+        False -> Ok(attribute)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn correct_event(event: String, can_be_custom: Bool) -> Result(String, Nil) {
+  let #(name, modifiers) = case string.split(event, ".") {
+    [name, ..modifiers] -> #(name, modifiers)
+    [] -> #("", [])
+  }
+  let is_known = list.contains(html_names.dom_events, string.lowercase(name))
+  let is_wrong = name == "" || !is_known && !can_be_custom
+  use <- bool.guard(is_wrong, Error(Nil))
+  let name = case is_known {
+    True -> string.lowercase(name)
+    False -> name
+  }
+  use modifiers <- result.map(
+    list.try_map(modifiers, fn(modifier) {
+      case modifier {
+        "stop" | "stop_propagation" -> Ok(".stop_propagation")
+        "prevent" | "prevent_default" -> Ok(".prevent_default")
+        _ -> Error(Nil)
+      }
+    }),
+  )
+  "on:" <> name <> string.concat(modifiers)
+}
+
+/// The message for an attribute of a component call that is not a Gleam name.
+pub fn argument(name: String) -> Result(String, Nil) {
+  // A component call has no events.
+  let is_event =
+    string.starts_with(name, "@") || string.starts_with(name, "v-on:")
+  use <- bool.guard(is_event, Error(Nil))
+  use <- result.lazy_or(directive(name))
+  case attribute_error(name, False) {
+    Error(message) -> Ok(message)
+    Ok(Nil) -> Error(Nil)
+  }
+}
+
+/// Reads the name of the attribute from a message of `argument`.
+pub fn wrong_argument(message: String) -> Result(String, Nil) {
+  let after = case message {
+    "gleamfc has no " <> name -> string.split_once(name, ". ")
+    "Use " <> rest ->
+      string.split_once(rest, ", not ")
+      |> result.try(fn(parts) { string.split_once(parts.1 <> " ", ". ") })
+    _ -> Error(Nil)
+  }
+  result.map(after, fn(parts) { parts.0 })
+}
+
+/// The message for `{name}` in a component call.
+pub fn no_name(name: String) -> String {
+  no_name_start <> name <> "={" <> name <> "}."
+}
+
+const no_name_start = "An argument needs its name. Write "
+
+/// Reads the name from a message of `no_name`.
+pub fn missing_name(message: String) -> Result(String, Nil) {
+  use <- bool.guard(!string.starts_with(message, no_name_start), Error(Nil))
+  text.drop_start(message, string.length(no_name_start))
+  |> string.split_once("=")
+  |> result.map(fn(parts) { parts.0 })
 }
 
 fn no_binding(name: String) -> String {
@@ -259,6 +358,19 @@ pub fn condition(code: String) -> Result(String, Nil) {
     _, True, _ -> Ok("Gleam has no or. Write || between two conditions.")
     _, _, True -> Ok("Gleam has no not. Write ! before the condition.")
     _, _, _ -> Error(Nil)
+  }
+}
+
+/// Writes the operators of Gleam for the words that `condition` finds.
+pub fn correct_condition(code: String) -> String {
+  let joined = fn(code, word, operator) {
+    text.split_top_level(code, " " <> word <> " ")
+    |> string.join(" " <> operator <> " ")
+  }
+  let code = joined(code, "and", "&&") |> joined("or", "||")
+  case code {
+    "not " <> rest -> "!" <> string.trim_start(rest)
+    _ -> code
   }
 }
 

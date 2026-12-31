@@ -196,6 +196,13 @@ for (const target of ["javascript", "erlang"]) {
       assert.equal(await act(typo, 'class="cou|tn"', "Change `coutn` to `count`"), source);
       const wrongRule = source.replace(/^\.count\b/gm, ".coutn");
       assert.equal(await act(wrongRule, 'class="cou|nt"', "Change the rule `.coutn` to `.count`"), source);
+      // Code from another framework, with a warning and then with an error.
+      const vue = source.replace("on:input={DraftChanged}", '@input="DraftChanged"');
+      assert.notEqual(vue, source);
+      assert.equal(await act(vue, "@|input", "Change `@input` to `on:input`"), source);
+      const loop = edit("{#for item in model.history}{int.to_string(item)}{/for}");
+      const each = await act(loop, "{#fo|r item", "Change `{#for` to `{#each`");
+      assert.equal(each, edit("{#each model.history as item}{int.to_string(item)}{/each}"));
       const noPattern = edit("{#case model.count == 1}{:is True}one{/case}");
       const complete = await act(noPattern, "{#case mod|el.count", "Add missing patterns");
       assert.equal(complete, noPattern.replace("one{/case}", "one{:is False}{/case}"));
