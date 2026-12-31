@@ -416,6 +416,17 @@ pub fn update(model: Nil, _msg: Nil) {
     },
   },
   "docs/spec.md": {
+    "spec-template-other-syntax": {
+      accepts: ({ cells }) => cells[0].codes.length > 0,
+      example({ cells }) {
+        const forms = cells.at(-1).codes;
+        const markup = forms
+          .filter((code) => isAttribute(code) && code.includes("="))
+          .map((code) => inTag(code.replace("{condition}", "{is_on}").replace("on:input={...}", "on:input={Changed(_)}").replace("on:click={...}", "on:click={Clicked}").replace("{...}", "{text}")));
+        const each = forms.filter((code) => /^\{#each .* as /.test(code)).map((code) => `${code}<p>A</p>{/each}`);
+        return { markup: [...markup, ...each, "<p>A</p>"].join("\n") };
+      },
+    },
     "spec-template-args": {
       accepts: ({ cells }) => /^`pub fn/.test(cells.at(-1).text),
       example: ({ cells }) => ({

@@ -202,13 +202,32 @@ A `<script>` or `<style>` element in an element or in a control block is a raw t
 | `{attribute.value(text)}` | Spread one `Attribute` expression | `attribute.value(text)` |
 | `{..attributes}` | Spread an expression of type `List(Attribute(msg))` | `..attributes` |
 
-Use double or single quotes around a static value. An unquoted value is an error. A control block in a tag is also an error.
+Use double or single quotes around a static value. An unquoted value is an error. `{#if}` is the only control block in a tag. See [Attributes with a condition](#spec-template-attribute-if).
 
 These attributes take a `Bool`: `autofocus`, `autoplay`, `checked`, `controls`, `disabled`, `formnovalidate`, `hidden`, `inert`, `ismap`, `itemscope`, `loop`, `multiple`, `muted`, `novalidate`, `open`, `playsinline`, `readonly`, `required`, and `selected`. In HTML, `disabled="false"` still disables an element. Thus, a `String` is not permitted there.
 
 ARIA attributes tell assistive technology, for example a screen reader, about an element. These ones take a `Bool`: `aria-atomic`, `aria-busy`, `aria-checked`, `aria-disabled`, `aria-expanded`, `aria-hidden`, `aria-invalid`, `aria-modal`, `aria-multiline`, `aria-multiselectable`, `aria-pressed`, `aria-readonly`, `aria-required`, and `aria-selected`. The value in the HTML is `true` or `false`. For another value, use quotes: `aria-checked="mixed"`, or `aria-checked="{state}"` with a `String`. All other ARIA attributes take a `String`, for example `aria-current`, because its usual value is `page`.
 
 These attributes of Svelte and React have no effect in HTML, so they are errors: `className`, `htmlFor`, `onclick={...}` and the other event names without a colon, and names that start with `bind:`, `use:`, `transition:`, `in:`, `out:`, or `animate:`. The message tells the gleamfc syntax.
+
+<a id="spec-template-other-syntax"></a>
+#### Attributes from other frameworks
+
+A browser accepts each attribute name, so a mistake such as `v-if` gives no error on the page. The compiler thus shows a warning for an attribute that probably does not do what its author expects:
+
+| Attribute | Why it has no effect | Form in gleamfc |
+| --- | --- | --- |
+| `v-if`, `v-for`, `v-model`, and the other names with `v-` | They are directives of Vue. | `{#if}`, `{#each}`, `value={...}` with `on:input={...}` |
+| `@click`, `:class` | They are short directives of Vue. | `on:click={...}`, `class={...}` |
+| `key={...}` on an HTML element | HTML has no keys. | `{#each items as item (item.id)}` |
+| `disabled="false"` and the other Boolean attributes | In HTML, each value switches the attribute on. | `disabled={condition}` |
+| `on:keyDown` | The event names of a browser are lowercase. | `on:keydown` |
+| The second one of two equal attributes | Only one of them has an effect. | One attribute |
+
+1. A custom element, for example `<my-list>`, decides what its attributes do. There, only the directives of Vue have a warning.
+2. Alpine.js also uses names such as `@click`. If the file has an attribute that starts with `x-`, there is no warning for a name with `@` or `:`.
+3. To keep one of these attributes on purpose, write it as an expression, for example `{attribute.attribute("@click", "open = true")}`.
+4. If an element has the name of an imported module, for example `<card />`, the compiler shows a warning. The correct call is `<card.view />`.
 
 <a id="spec-template-attribute-if"></a>
 #### Attributes with a condition

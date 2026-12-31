@@ -9,11 +9,18 @@ import gleam/result
 import gleam/string
 import gleamfc/cursor.{type Cursor}
 import gleamfc/diagnostic.{type Diagnostic}
+import gleamfc/other_syntax
 import gleamfc/template.{type Node}
 
-/// A component file, split into its blocks and its markup.
+/// A component file, split into its blocks and its markup. `warnings` is about
+/// the markup.
 pub type Component {
-  Component(script: Option(Block), style: Option(Block), markup: List(Node))
+  Component(
+    script: Option(Block),
+    style: Option(Block),
+    markup: List(Node),
+    warnings: List(Diagnostic),
+  )
 }
 
 /// The content of one block. `line` and `column` give the position of the
@@ -30,8 +37,13 @@ pub type Block {
 pub fn parse(source: String) -> Result(Component, Diagnostic) {
   let source = string.replace(source, "\r\n", "\n")
   let views = views(source) |> list.map(fn(view) { view.0 })
-  file(cursor.new(source, 1, 1), views, Component(None, None, []))
-  |> result.map(fn(found) { found.0 })
+  file(cursor.new(source, 1, 1), views, Component(None, None, [], []))
+  |> result.map(fn(found) {
+    let warnings =
+      list.reverse({ found.1 }.warnings)
+      |> other_syntax.without_alpine(source)
+    Component(..found.0, warnings:)
+  })
 }
 
 /// Finds all syntax errors of a file. `first` is the error of `parse`. The
@@ -42,7 +54,7 @@ pub fn errors(
 ) -> #(List(Diagnostic), Component) {
   let source = string.replace(source, "\r\n", "\n")
   let views = views(source) |> list.map(fn(view) { view.0 })
-  let empty = Component(None, None, [])
+  let empty = Component(None, None, [], [])
   let #(component, end) =
     file(cursor.tolerant(source), views, empty)
     |> result.unwrap(#(empty, cursor.tolerant("")))

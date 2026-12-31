@@ -11,7 +11,9 @@ import gleam/string
 import gleamfc/cursor.{type Cursor}
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/entities
+import gleamfc/html_names
 import gleamfc/nesting
+import gleamfc/other_syntax
 import gleamfc/text
 
 pub type Node {
@@ -343,6 +345,7 @@ fn nodes_loop(
     || cursor.starts_with(cur, "{/")
     // An expression can start with a Gleam comment.
     && !cursor.starts_with(cur, "{//")
+    && !cursor.starts_with(cur, "{/*")
     || top
     && is_block_start(cur)
   use <- bool.lazy_guard(at_closer, fn() {
@@ -722,6 +725,7 @@ fn element(
   let is_html = !is_call || string.ends_with(tag, ".element")
   use #(attributes, self_closing, rest) <- result.try(attributes(
     after_tag,
+    tag,
     is_html,
   ))
   use <- bool.lazy_guard(
@@ -1001,43 +1005,17 @@ fn check_tag(start: Cursor, tag: String) -> Result(Nil, Diagnostic) {
     "" ->
       Error(cursor.error(start, "Expected a tag name. To write <, use &lt;."))
     _ ->
-      case first != string.lowercase(first) {
-        True ->
+      case first != string.lowercase(first), other_syntax.element(tag) {
+        _, Ok(message) -> Error(cursor.error(start, message))
+        True, _ ->
           Error(cursor.error(
             start,
             "A tag name must not start with an uppercase letter. To call a component, write <module.view ... />.",
           ))
-        False -> Ok(Nil)
+        False, _ -> Ok(Nil)
       }
   }
 }
-
-/// The HTML elements that have the form of a Gleam name. A `{#view}` can have
-/// the same name, for example `label`.
-pub const html_names = [
-  "a", "abbr", "address", "area", "article", "aside", "audio", "b", "base",
-  "bdi", "bdo", "blockquote", "body", "br", "button", "canvas", "caption",
-  "cite", "code", "col", "colgroup", "data", "datalist", "dd", "del", "details",
-  "dfn", "dialog", "div", "dl", "dt", "em", "embed", "fieldset", "figcaption",
-  "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "head",
-  "header", "hgroup", "hr", "html", "i", "iframe", "img", "input", "ins", "kbd",
-  "label", "legend", "li", "link", "main", "map", "mark", "math", "menu", "meta",
-  "meter", "nav", "noscript", "object", "ol", "optgroup", "option", "output",
-  "p", "param", "picture", "pre", "progress", "q", "rp", "rt", "ruby", "s",
-  "samp", "script", "search", "section", "select", "slot", "small", "source",
-  "span", "strong", "style", "sub", "summary", "sup", "svg", "table", "tbody",
-  "td", "template", "textarea", "tfoot", "th", "thead", "time", "title", "tr",
-  "track", "u", "ul", "var", "video", "wbr",
-]
-
-/// The elements of SVG and MathML that have the form of a Gleam name.
-const foreign_names = [
-  "animate", "circle", "defs", "desc", "ellipse", "filter", "g", "image", "line",
-  "marker", "mask", "metadata", "mpath", "path", "pattern", "polygon",
-  "polyline", "rect", "set", "stop", "switch", "symbol", "text", "tspan", "use",
-  "view", "mfrac", "mi", "mn", "mo", "mover", "mrow", "msqrt", "msub", "msup",
-  "mtable", "mtd", "mtext", "mtr", "munder",
-]
 
 /// Finds a call of a `{#view}` with no dot. A browser accepts each tag name, so
 /// the page shows nothing useful and gives no error.
@@ -1046,9 +1024,7 @@ fn check_dot(
   tag: String,
   context: Context,
 ) -> Result(Nil, Diagnostic) {
-  let is_element =
-    list.contains(html_names, tag) || list.contains(foreign_names, tag)
-  case list.contains(context.views, tag) && !is_element {
+  case list.contains(context.views, tag) && !html_names.is_element(tag) {
     True ->
       Error(cursor.error(
         start,
@@ -1074,18 +1050,29 @@ fn check_call(
   let bad =
     list.find_map(attributes, fn(attribute) {
       case attribute {
-        Event(..) | Spread(..) | SpreadList(..) | ClassIf(..) | StyleOf(..) ->
-          Ok(
-            "Event, class, style, and spread attributes are not permitted on a component call. Pass the value as an argument.",
-          )
+        Spread(code) ->
+          case text.is_label(code) {
+            True ->
+              Ok(
+                "An argument needs its name. Write "
+                <> code
+                <> "={"
+                <> code
+                <> "}.",
+              )
+            False -> Ok(not_an_argument)
+          }
+        Event(..) | SpreadList(..) | ClassIf(..) | StyleOf(..) ->
+          Ok(not_an_argument)
         AttributeIf(..) ->
           Ok(
             "{#if} is not permitted in a component call. Write the condition in the value of the argument.",
           )
         Value(name:, ..) | Flag(name:) ->
-          case text.is_label(name) {
-            True -> Error(Nil)
-            False ->
+          case text.is_label(name), other_syntax.directive(name) {
+            True, _ -> Error(Nil)
+            False, Ok(message) -> Ok(message)
+            False, Error(Nil) ->
               Ok(
                 name
                 <> " is not a Gleam argument name. Use lowercase letters, digits, and _, and no reserved word.",
@@ -1105,19 +1092,23 @@ fn check_call(
   }
 }
 
+const not_an_argument =
+  "Event, class, style, and spread attributes are not permitted on a component call. Pass the value as an argument."
+
 // ATTRIBUTES ------------------------------------------------------------------
 
 /// The tag that has the attributes. `start` is the place after its name.
 type Tag {
-  Tag(is_html: Bool, start: #(Int, Int))
+  Tag(name: String, is_html: Bool, start: #(Int, Int))
 }
 
 /// Reads the attributes and the end of a tag. The `Bool` is True for `/>`.
 fn attributes(
   cur: Cursor,
+  name: String,
   is_html: Bool,
 ) -> Result(#(List(Attribute), Bool, Cursor), Diagnostic) {
-  let tag = Tag(is_html:, start: position(cur))
+  let tag = Tag(name:, is_html:, start: position(cur))
   use #(found, cur) <- result.try(attribute_list(cur, tag, []))
   case cursor.peek(cur) {
     Error(Nil) -> Error(cause(cur, tag, "This tag has no closing >."))
@@ -1147,6 +1138,7 @@ fn attribute_list(
     cursor.starts_with(cur, "{:")
     || cursor.starts_with(cur, "{/")
     && !cursor.starts_with(cur, "{//")
+    && !cursor.starts_with(cur, "{/*")
   case cursor.peek(cur) {
     Error(Nil) | Ok(">") | Ok("/") -> Ok(#(list.reverse(found), cur))
     Ok("{") if ends_branch -> Ok(#(list.reverse(found), cur))
@@ -1159,6 +1151,18 @@ fn attribute_list(
     }
     Ok(_) -> {
       use #(attribute, rest) <- result.try(attribute(cur, tag))
+      let rest = case option.then(attribute, attribute_name) {
+        Some(name) if tag.is_html -> {
+          let is_second =
+            !other_syntax.can_repeat(name)
+            && list.any(found, fn(other) { attribute_name(other) == Some(name) })
+          case is_second {
+            True -> cursor.warn(rest, cur, other_syntax.second_attribute(name))
+            False -> rest
+          }
+        }
+        _ -> rest
+      }
       attribute_list(
         rest,
         tag,
@@ -1168,11 +1172,25 @@ fn attribute_list(
   }
 }
 
+/// The name of an attribute as it is in the file. Two attributes with the same
+/// name have one value.
+fn attribute_name(attribute: Attribute) -> Option(String) {
+  case attribute {
+    Value(name:, ..) | Flag(name:) -> Some(name)
+    Event(name:, ..) -> Some("on:" <> name)
+    _ -> None
+  }
+}
+
 /// Reads `{expression}` in a tag.
 fn spread(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
+  use <- bool.guard(
+    cursor.starts_with(cur, "{/*"),
+    Error(cursor.error(cur, "A comment is not permitted in a tag.")),
+  )
   let word = tag_word(cur, "{#")
   let message = case word {
-    "else" | "elseif" | "elif" -> correct_tag(word)
+    "else" | "elseif" | "elif" -> other_syntax.block(word)
     _ -> Error(Nil)
   }
   let message =
@@ -1186,6 +1204,11 @@ fn spread(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
   use #(code, rest) <- result.try(attribute_expression(cur, message))
   case plain_tag(code), code {
     Ok(message), _ -> Error(cursor.error(cur, message))
+    _, "..." <> list ->
+      Error(cursor.error(
+        cur,
+        "Write two dots, not three: {.." <> string.trim(list) <> "}.",
+      ))
     _, ".." <> list ->
       case string.trim(list) {
         "" -> Error(cursor.error(cur, "Expected a list of attributes after .."))
@@ -1249,6 +1272,26 @@ fn attribute(
     name == "",
     Error(cause(cur, tag, "Expected an attribute name here.")),
   )
+  let has_comma = string.starts_with(name, ",") || string.ends_with(name, ",")
+  use <- bool.guard(
+    has_comma,
+    Error(cursor.error(
+      cur,
+      "Remove the comma. Between two attributes, write only a space.",
+    )),
+  )
+  let has_space = case cursor.peek(rest) {
+    Ok("=") ->
+      cursor.peek(cursor.advance(rest))
+      |> result.map(cursor.is_space)
+      |> result.unwrap(False)
+    Ok(_) -> cursor.peek(cursor.skip_space(rest)) == Ok("=")
+    Error(Nil) -> False
+  }
+  use <- bool.guard(
+    has_space,
+    Error(cursor.error(cur, "Write no space before and after =.")),
+  )
   let is_quoted =
     cursor.starts_with(rest, "=\"") || cursor.starts_with(rest, "='")
   use #(parts, rest) <- result.try(case cursor.peek(rest) {
@@ -1258,10 +1301,24 @@ fn attribute(
     }
     _ -> Ok(#(None, rest))
   })
+  let #(is_code, literal) = case parts {
+    Some([Code(_)]) -> #(True, None)
+    Some([Literal(text)]) -> #(False, Some(text))
+    _ -> #(False, None)
+  }
   let foreign = case tag.is_html {
     True ->
-      foreign_syntax(name, parts) |> result.map_error(cursor.error(cur, _))
+      other_syntax.attribute_error(name, is_code)
+      |> result.map_error(cursor.error(cur, _))
     False -> Ok(Nil)
+  }
+  let warning = case tag.is_html {
+    True -> other_syntax.attribute_warning(tag.name, name, literal)
+    False -> Error(Nil)
+  }
+  let rest = case warning {
+    Ok(message) -> cursor.warn(rest, cur, message)
+    Error(Nil) -> rest
   }
   case
     result.try(foreign, fn(_) { typed_attribute(cur, name, parts, is_quoted) })
@@ -1314,56 +1371,6 @@ fn no_handler(cur: Cursor) -> Diagnostic {
     cur,
     "An event handler needs a Gleam expression in braces, for example on:click={Clicked}.",
   )
-}
-
-/// The usual events of a browser. An attribute such as `onclick={...}` has a
-/// Gleam expression where HTML needs JavaScript code.
-pub const dom_events = [
-  "blur", "change", "click", "close", "contextmenu", "dblclick", "drag",
-  "dragend", "dragenter", "dragleave", "dragover", "dragstart", "drop", "error",
-  "focus", "focusin", "focusout", "input", "invalid", "keydown", "keypress",
-  "keyup", "load", "mousedown", "mouseenter", "mouseleave", "mousemove",
-  "mouseout", "mouseover", "mouseup", "paste", "pointercancel", "pointerdown",
-  "pointerenter", "pointerleave", "pointermove", "pointerup", "reset", "scroll",
-  "select", "submit", "toggle", "touchend", "touchmove", "touchstart", "wheel",
-]
-
-/// Finds an attribute of Svelte or React that has no effect in HTML. The
-/// error tells the gleamfc syntax.
-fn foreign_syntax(
-  name: String,
-  parts: Option(List(Part)),
-) -> Result(Nil, String) {
-  let prefix = case string.split_once(name, ":") {
-    Ok(#(prefix, _)) -> prefix
-    Error(Nil) -> ""
-  }
-  case name, prefix, parts {
-    "className", _, _ -> Error("Use class, not className.")
-    "htmlFor", _, _ -> Error("Use for, not htmlFor.")
-    "defaultValue", _, _ -> Error("Use default_value, not defaultValue.")
-    "defaultChecked", _, _ -> Error("Use default_checked, not defaultChecked.")
-    _, "bind", _ ->
-      Error(
-        "gleamfc has no "
-        <> name
-        <> ". Give the value and the event, for example value={model.name} on:input={NameChanged}.",
-      )
-    _, "use", _
-    | _, "transition", _
-    | _, "in", _
-    | _, "out", _
-    | _, "animate", _
-    -> Error("gleamfc has no " <> prefix <> ": attributes.")
-    "on" <> event, "", Some([Code(_)]) -> {
-      let event = string.lowercase(event)
-      case list.contains(dom_events, event) {
-        True -> Error("For an event handler, use on:" <> event <> "={...}.")
-        False -> Ok(Nil)
-      }
-    }
-    _, _, _ -> Ok(Nil)
-  }
 }
 
 /// Splits the modifiers from an event name, as in `input.debounce(300)`.
@@ -1770,7 +1777,7 @@ fn condition_error(code: String) -> Result(String, Nil) {
           )
       }
     }
-    _, _ -> Error(Nil)
+    _, _ -> other_syntax.condition(code)
   }
 }
 
@@ -1864,6 +1871,15 @@ fn end_in_line(cur: Cursor) -> Result(Cursor, Nil) {
 /// Reads a block, a render tag, or an expression at `{`. The code `{#(` is
 /// an expression that starts with a tuple.
 fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
+  use <- bool.lazy_guard(cursor.starts_with(cur, "{/*"), fn() {
+    let error = cursor.error(cur, other_syntax.comment)
+    let rest = case cursor.take_until(cur, "*/}") {
+      Ok(#(_, rest)) -> cursor.skip(rest, "*/}")
+      Error(Nil) -> cursor.advance(cur)
+    }
+    use rest <- result.map(cursor.report(rest, error))
+    #(Text(""), rest)
+  })
   let is_tag =
     cursor.starts_with(cur, "{@")
     || cursor.starts_with(cur, "{#")
@@ -1887,7 +1903,7 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     True, True, _ ->
       wrong_tag(
         cur,
-        correct_tag(word)
+        other_syntax.block(word)
           |> result.unwrap(
             "Unknown block. Use {#if}, {#each}, {#case}, {#key}, {#slot}, or {#view}.",
           ),
@@ -1899,7 +1915,7 @@ fn brace(cur: Cursor, context: Context) -> Result(#(Node, Cursor), Diagnostic) {
     True, False, _ ->
       wrong_tag(
         cur,
-        correct_tag(at_word)
+        other_syntax.block(at_word)
           |> result.unwrap(
             "Unknown tag. Use {@render element} or {@let name = value}.",
           ),
@@ -1940,7 +1956,7 @@ fn wrong_block(
   word: String,
   context: Context,
 ) -> Result(#(Node, Cursor), Diagnostic) {
-  let message = correct_tag(word) |> result.unwrap("")
+  let message = other_syntax.block(word) |> result.unwrap("")
   use cur <- result.try(cursor.report(cur, cursor.error(cur, message)))
   block(cursor.with_block_sign(cur), word, context)
 }
@@ -1958,27 +1974,6 @@ fn wrong_tag(
       #(Expression(code), rest)
     }
   }
-}
-
-/// The message for a tag that has a wrong sign or no sign, for example
-/// `{#else}`. `word` is the first word in the tag.
-fn correct_tag(word: String) -> Result(String, Nil) {
-  let tag = case word {
-    "if" -> Ok("{#if condition}")
-    "each" -> Ok("{#each items as item}")
-    "case" -> Ok("{#case value}")
-    "key" -> Ok("{#key value}")
-    "slot" -> Ok("{#slot name}")
-    "view" | "snippet" -> Ok("{#view name(argument: Type)}")
-    "else" -> Ok("{:else} or {:else if condition}")
-    "elseif" | "elif" -> Ok("{:else if condition}")
-    "is" -> Ok("{:is pattern}")
-    "render" -> Ok("{@render element}")
-    "let" -> Ok("{@let name = value}")
-    _ -> Error(Nil)
-  }
-  use tag <- result.map(tag)
-  "Write " <> tag <> "."
 }
 
 /// The word of a block with no sign, for example `if` in `{if a}`. If there is
@@ -2007,9 +2002,9 @@ fn plain_tag(code: String) -> Result(String, Nil) {
     })
     |> result.unwrap(False)
   case word {
-    "if" | "else" -> correct_tag(word)
+    "if" | "else" -> other_syntax.block(word)
     "case" | "let" -> Error(Nil)
-    _ if has_name -> correct_tag(word)
+    _ if has_name -> other_syntax.block(word)
     _ -> Error(Nil)
   }
 }
@@ -2387,8 +2382,13 @@ fn view_block(
     _ -> tagged_expression(start, "{#view")
   })
   let #(name, args) = view_header(header) |> result.unwrap(#("", ""))
+  let has_upper_name = has_upper_start(string.trim(header))
   use rest <- result.try(
     checked(rest, case name {
+      "" if has_upper_name ->
+        Error(error(
+          "The name of a {#view} must start with a lowercase letter, for example {#view row(item: Item)}.",
+        ))
       "" ->
         Error(error(
           "Expected {#view name(argument: Type)}. With no arguments, write {#view name()}.",

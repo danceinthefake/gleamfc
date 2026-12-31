@@ -131,6 +131,8 @@ sequenceDiagram
 | `src/gleamfc/compiler.gleam` | The pipeline for one file. It has no side effects. |
 | `src/gleamfc/sfc.gleam` | The file parser. It takes out the blocks. |
 | `src/gleamfc/template.gleam` | The markup parser and the node tree. |
+| `src/gleamfc/other_syntax.gleam` | The messages for the syntax of other frameworks. See [Attributes from other frameworks](spec.md#spec-template-other-syntax). |
+| `src/gleamfc/html_names.gleam` | The names of the elements, the events, and the Boolean attributes of HTML. |
 | `src/gleamfc/nesting.gleam` | The nesting rules of the HTML parser in a browser. See [Nesting rules](spec.md#spec-template-nesting). |
 | `src/gleamfc/codegen.gleam` | The code generator. |
 | `src/gleamfc/css.gleam` | The CSS scoper. |
@@ -202,7 +204,7 @@ You can also run each part from the repository root:
 
 | Command | What it shows |
 | --- | --- |
-| `gleam test` and `gleam test --target erlang` | 329 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
+| `gleam test` and `gleam test --target erlang` | 339 unit tests pass on both targets: the file parser, the markup parser, the code generator, the CSS scoper, the source map, the language server, the runtime helpers, and the command line. |
 | `node check/snippets.mjs` | The code examples in the documents compile, also those in the tables of the syntax. If the text shows the generated code, gleamfc generates the same code. A new example, or a new table with markup, needs an entry in `check/snippets_context.mjs`. |
 | `cd fuzz && node run.mjs` | Random components give the same page as plain HTML and CSS in Chromium, error positions are correct, files with errors do not crash the compiler, each known error gives one message, and the language server gives correct places during random edits. |
 | `cd quickstart && node run.mjs` | The steps for a new project work in an empty folder, and the browser shows each change and each error. |

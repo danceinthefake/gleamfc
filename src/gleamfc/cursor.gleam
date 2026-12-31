@@ -10,7 +10,14 @@ import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
 import gleamfc/text
 
 pub type Cursor {
-  Cursor(chars: List(String), line: Int, column: Int, mode: Mode)
+  /// `warnings` has the warnings before the cursor, the last one first.
+  Cursor(
+    chars: List(String),
+    line: Int,
+    column: Int,
+    mode: Mode,
+    warnings: List(Diagnostic),
+  )
 }
 
 /// What a parser does after an error.
@@ -27,7 +34,13 @@ pub type Mode {
 /// Makes a cursor at the start of `text`. `line` and `column` give the
 /// position of the first grapheme in the original file.
 pub fn new(text: String, line: Int, column: Int) -> Cursor {
-  Cursor(chars: text.graphemes(text), line:, column:, mode: Strict)
+  Cursor(
+    chars: text.graphemes(text),
+    line:,
+    column:,
+    mode: Strict,
+    warnings: [],
+  )
 }
 
 /// Makes a cursor at the start of `text` for a parser that finds all errors.
@@ -272,6 +285,11 @@ fn take_string(cursor: Cursor, taken: List(String)) -> #(List(String), Cursor) {
 
 pub fn error(cursor: Cursor, message: String) -> Diagnostic {
   Diagnostic(message:, line: cursor.line, column: cursor.column)
+}
+
+/// Adds a warning about the text at `at`. The parser goes on at the cursor.
+pub fn warn(cursor: Cursor, at: Cursor, message: String) -> Cursor {
+  Cursor(..cursor, warnings: [error(at, message), ..cursor.warnings])
 }
 
 // MORE THAN ONE ERROR ---------------------------------------------------------

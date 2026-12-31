@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleamfc/html_names
 import gleamfc/template.{
   type Attribute, type Modifier, type Node, type Part, AttributeIf, Call, Case,
   ClassIf, Code, Debounce, Decode, Define, Each, Element, Event, Expression,
@@ -1279,13 +1280,6 @@ fn branch(condition: String, body: String, otherwise: String) -> String {
   <> "\n}"
 }
 
-/// The Boolean attributes of HTML. Lustre has a function for each of them.
-pub const boolean_attributes = [
-  "autofocus", "autoplay", "checked", "controls", "disabled", "formnovalidate",
-  "hidden", "inert", "ismap", "itemscope", "loop", "multiple", "muted",
-  "novalidate", "open", "playsinline", "readonly", "required", "selected",
-]
-
 /// The ARIA attributes that are true or false. Lustre has a function for each
 /// of them, with a `Bool`. ARIA attributes tell assistive technology, for
 /// example a screen reader, about an element.
@@ -1302,7 +1296,7 @@ pub const mixed_aria = ["aria-checked", "aria-invalid", "aria-pressed"]
 fn generate_attribute(attribute: Attribute, aliases: Aliases) -> String {
   let #(is_boolean, is_mixed) = case attribute {
     Value(name:, parts: [Code(_)]) -> #(
-      list.contains(boolean_attributes, name)
+      list.contains(html_names.boolean_attributes, name)
         || list.contains(boolean_aria, name),
       list.contains(mixed_aria, name),
     )

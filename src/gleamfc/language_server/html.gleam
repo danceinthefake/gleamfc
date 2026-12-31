@@ -4,6 +4,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import gleamfc/codegen
+import gleamfc/html_names
 import gleamfc/template
 
 /// The value that an attribute takes.
@@ -19,7 +20,7 @@ pub fn value(attribute: String) -> Value {
     list.contains(codegen.boolean_aria, attribute)
     || list.contains(codegen.mixed_aria, attribute)
   let is_boolean =
-    list.contains(codegen.boolean_attributes, attribute)
+    list.contains(html_names.boolean_attributes, attribute)
     || attribute == "default_checked"
     || attribute == "default_selected"
   case is_boolean {
@@ -51,7 +52,7 @@ pub fn attributes(tag: String) -> List(String) {
 }
 
 pub fn events() -> List(String) {
-  list.append(template.dom_events, template.value_events)
+  list.append(html_names.dom_events, template.value_events)
   |> list.unique
   |> list.sort(string.compare)
 }
@@ -60,7 +61,7 @@ const reference = "https://developer.mozilla.org/docs/Web/"
 
 /// The address of the page about an element in the MDN reference.
 pub fn element_page(tag: String) -> Result(String, Nil) {
-  let is_html = list.contains(template.html_names, tag)
+  let is_html = list.contains(html_names.elements, tag)
   case tag {
     "h1" | "h2" | "h3" | "h4" | "h5" | "h6" ->
       Ok(reference <> "HTML/Reference/Elements/Heading_Elements")

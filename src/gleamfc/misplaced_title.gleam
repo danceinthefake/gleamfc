@@ -7,7 +7,6 @@
 
 import gleam/bool
 import gleam/list
-import gleam/string
 import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
 import gleamfc/sourcemap
 import gleamfc/template.{type Node, Call, Element}
@@ -20,7 +19,7 @@ const message =
 pub fn titles(source: String, markup: List(Node)) -> List(Diagnostic) {
   let titles = find(markup, Unknown)
   use <- bool.guard(!list.contains(titles, True), [])
-  let places = places(sourcemap.blank_blocks(source))
+  let places = text.tag_places(sourcemap.blank_blocks(source), "title")
   let wrong = case list.strict_zip(titles, places) {
     Ok(all) ->
       list.filter(all, fn(title) { title.0 })
@@ -78,30 +77,3 @@ const visible = [
   "h2", "h3", "h4", "h5", "h6", "header", "img", "input", "label", "li", "main",
   "nav", "ol", "p", "section", "span", "table", "ul",
 ]
-
-/// The line and the column of each `<title>`.
-fn places(markup: String) -> List(#(Int, Int)) {
-  let tag = "<title"
-  let #(_, _, found) =
-    string.split(markup, tag)
-    |> list.fold(#("", True, []), fn(state, part) {
-      let #(before, is_first, found) = state
-      let is_tag =
-        !is_first
-        && list.contains([">", " ", "\n", "\r", "\t", "/"], first(part))
-      let found = case is_tag {
-        True -> [text.position(before), ..found]
-        False -> found
-      }
-      let before = case is_first {
-        True -> part
-        False -> before <> tag <> part
-      }
-      #(before, False, found)
-    })
-  list.reverse(found)
-}
-
-fn first(part: String) -> String {
-  string.slice(part, 0, 1)
-}

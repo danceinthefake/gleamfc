@@ -14,7 +14,9 @@ import gleamfc/css
 import gleamfc/diagnostic.{type Diagnostic, Diagnostic}
 import gleamfc/misplaced_title
 import gleamfc/misspelled
+import gleamfc/other_syntax
 import gleamfc/sfc.{type Block}
+import gleamfc/sourcemap
 import gleamfc/template.{type Node}
 import gleamfc/text
 import gleamfc/unused
@@ -113,8 +115,20 @@ pub fn compile_in_project(
       )
     _, _ -> []
   }
+  let modules =
+    list.map(codegen.imports(script), fn(module) { module.1 })
+    |> list.filter(fn(name) { string.contains(source, "<" <> name) })
+  let calls = case modules {
+    [] -> []
+    _ -> other_syntax.components(sourcemap.blank_blocks(source), modules)
+  }
   let warnings =
-    list.append(warnings, misplaced_title.titles(source, component.markup))
+    list.flatten([
+      component.warnings,
+      calls,
+      warnings,
+      misplaced_title.titles(source, component.markup),
+    ])
   Ok(Output(module:, css: style_css, views:, script: script_position, warnings:))
 }
 

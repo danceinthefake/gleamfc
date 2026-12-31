@@ -202,3 +202,29 @@ pub fn position(before: String) -> #(Int, Int) {
   let last = list.last(lines) |> result.unwrap("")
   #(list.length(lines), string.length(last) + 1)
 }
+
+/// The line and the column of each opening tag of an element in the markup.
+pub fn tag_places(markup: String, tag: String) -> List(#(Int, Int)) {
+  let tag = "<" <> tag
+  let #(_, _, found) =
+    string.split(markup, tag)
+    |> list.fold(#("", True, []), fn(state, part) {
+      let #(before, is_first, found) = state
+      let is_tag =
+        !is_first
+        && list.contains(
+          [">", " ", "\n", "\r", "\t", "/"],
+          string.slice(part, 0, 1),
+        )
+      let found = case is_tag {
+        True -> [position(before), ..found]
+        False -> found
+      }
+      let before = case is_first {
+        True -> part
+        False -> before <> tag <> part
+      }
+      #(before, False, found)
+    })
+  list.reverse(found)
+}

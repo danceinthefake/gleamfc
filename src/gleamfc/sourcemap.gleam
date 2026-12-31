@@ -1261,6 +1261,14 @@ pub fn condition(
 ) -> Result(#(#(Int, Int), #(Int, Int)), Nil) {
   use line <- result.try(nth(map.generated_lines, at.0 - 1))
   let code = text.drop_start(line, at.1 - 1)
+  // Gleam reports the arrow if the condition before it is not complete.
+  let #(at, code) = case code {
+    "->" <> _ -> {
+      let start = string.length(line) - string.length(string.trim_start(line))
+      #(#(at.0, start + 1), string.trim_start(line))
+    }
+    _ -> #(at, code)
+  }
   let is_branch =
     list.any(["True ->", "False ->", "_ ->"], string.starts_with(code, _))
   use <- guard(!is_branch || lookup(map, at.0, at.1) != Error(Nil), Error(Nil))
@@ -1298,6 +1306,8 @@ fn before_open_brace(marks: List(Mark), depth: Int) -> List(Mark) {
 pub fn condition_message(message: String) -> String {
   let is_always_true = string.contains(message, "pattern cannot be reached")
   use <- bool.guard(is_always_true, always_true(message))
+  let is_incomplete = string.contains(message, "Found `->`")
+  use <- bool.guard(is_incomplete, incomplete_condition(message))
   string.split(message, "\n")
   |> list.map(fn(line) {
     case line {
@@ -1307,6 +1317,17 @@ pub fn condition_message(message: String) -> String {
     }
   })
   |> string.join("\n")
+}
+
+/// The text about the arrow is about code that the user did not write.
+fn incomplete_condition(message: String) -> String {
+  let before =
+    string.split(message, "\n")
+    |> list.take_while(fn(line) { !string.starts_with(line, "Found `->`") })
+  string.join(
+    list.append(before, ["This condition is not complete.", ""]),
+    "\n",
+  )
 }
 
 /// Keeps the title and the snippet, and changes the text after them.
@@ -1378,6 +1399,7 @@ pub fn hint(message: String) -> Result(String, Nil) {
       ["type `Option`", "constructor `Some`", "constructor `None`"],
       fn(name) { string.contains(message, name) },
     )
+  use <- result.lazy_or(value_hint(message))
   case private_type, is_function_message {
     _, _ if has_no_option ->
       Ok(
@@ -1406,6 +1428,70 @@ pub type "
 its arguments. If it gets the value of the event, write _ there, for
 example on:submit={Sent(_)}.",
       )
+  }
+}
+
+/// The hint for code that is correct in JavaScript, or for a value that needs
+/// a function before it is a text or a condition.
+fn value_hint(message: String) -> Result(String, Nil) {
+  let types = #(
+    short_type(message, "Expected type:"),
+    short_type(message, "Found type:"),
+  )
+  let has = string.contains(message, _)
+  let is_unknown = has("nknown variable")
+  let is_null = has("name `null`") || has("name `undefined`")
+  let is_bool = has("name `true`") || has("name `false`")
+  let has_no_field =
+    has("This field does not exist") || has("nknown record field")
+  let hint = case types {
+    #(Ok("String"), Ok("Int")) ->
+      "To make a text from an Int, write int.to_string(value) and import gleam/int.
+To join two texts, write <> and not +."
+    #(Ok("String"), Ok("Float")) ->
+      "To make a text from a Float, write float.to_string(value) and import
+gleam/float."
+    #(Ok("String"), Ok("Bool")) ->
+      "To show something only if a value is True, write {#if value}...{/if}."
+    #(Ok("String"), Ok("Option(String)")) ->
+      "To use the text only if it is there, write {#if value is Some(text)}{text}{/if}."
+    #(Ok("Bool"), Ok("String")) ->
+      "A condition must be a Bool. For a text that is not empty, write value != \"\"."
+    #(Ok("Bool"), Ok("List(" <> _)) ->
+      "A condition must be a Bool. For a list that is not empty, write value != []."
+    #(Ok("Bool"), Ok("Option(" <> _)) ->
+      "A condition must be a Bool. For a value that is there, write
+{#if value is Some(name)}."
+    _ if is_unknown && is_null ->
+      "Gleam has no null. A value that can be absent has the type Option, with
+Some(value) or None."
+    _ if is_unknown && is_bool -> "In Gleam, write True and False."
+    _ ->
+      case
+        has_no_field
+        && has("does not have any fields")
+        && !has("object oriented"),
+        has("I can't figure out what to do with this character"),
+        has("This operator has no value on its right side"),
+        has("Found `[`")
+      {
+        True, _, _, _ ->
+          "Gleam has functions, not methods, for example list.length(items) and
+string.length(name)."
+        _, True, _, _ ->
+          "Gleam has no `text ${value}` and no a ? b : c. Join texts with <>, and use
+{#if condition} or a case expression."
+        _, _, True, _ ->
+          "To show markup only if a condition is True, write
+{#if condition}...{/if}."
+        _, _, _, True ->
+          "Gleam has no items[0]. Use {#each items as item}, or list.first(items)."
+        _, _, _, _ -> ""
+      }
+  }
+  case hint {
+    "" -> Error(Nil)
+    _ -> Ok("Hint: " <> hint)
   }
 }
 

@@ -8,6 +8,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleamfc/codegen
+import gleamfc/html_names
 import gleamfc/language_server/actions
 import gleamfc/language_server/components.{type Project, type Source}
 import gleamfc/language_server/html
@@ -355,17 +356,17 @@ fn elements(open: List(Open)) -> List(String) {
     })
   let svg = ["a", "title", ..codegen.svg_elements]
   case parents {
-    [] -> list.append(template.html_names, codegen.svg_elements) |> list.unique
-    ["foreignObject", ..] -> template.html_names
+    [] -> list.append(html_names.elements, codegen.svg_elements) |> list.unique
+    ["foreignObject", ..] -> html_names.elements
     ["a", ..rest] | ["title", ..rest] ->
       case list.any(rest, html.is_svg) {
         True -> svg
-        False -> template.html_names
+        False -> html_names.elements
       }
     [tag, ..] ->
       case html.is_svg(tag) {
         True -> svg
-        False -> template.html_names
+        False -> html_names.elements
       }
   }
 }
