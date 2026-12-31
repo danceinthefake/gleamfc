@@ -7,7 +7,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleamfc/css
-import gleamfc/language_server/place.{Attribute, Class, ClassCode}
+import gleamfc/language_server/place.{Attribute, Class, OpenCode}
 import gleamfc/language_server/positions.{type Position, type Range, Range}
 import gleamfc/language_server/style
 import gleamfc/text
@@ -101,7 +101,7 @@ fn line_in_code(source: String, class: String) -> Option(Int) {
   |> list.find_map(fn(found) {
     let #(before, _) = found
     case place.at_exact_end(before) {
-      ClassCode(code) ->
+      OpenCode(code:, in_class: True, ..) ->
         case is_in_string(text.graphemes(code)) {
           True -> Ok(list.length(string.split(before, "\n")))
           False -> Error(Nil)

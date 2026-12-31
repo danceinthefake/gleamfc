@@ -90,6 +90,14 @@ pub fn skip(cursor: Cursor, prefix: String) -> Cursor {
   list.fold(text.graphemes(prefix), cursor, fn(cursor, _) { advance(cursor) })
 }
 
+/// Moves forward over a number of graphemes.
+pub fn drop(cursor: Cursor, count: Int) -> Cursor {
+  case count > 0 {
+    True -> drop(advance(cursor), count - 1)
+    False -> cursor
+  }
+}
+
 /// Changes `{if a}` or `{@if a}` at the cursor to `{#if a}`. Each position
 /// after the sign stays correct.
 pub fn with_block_sign(cursor: Cursor) -> Cursor {

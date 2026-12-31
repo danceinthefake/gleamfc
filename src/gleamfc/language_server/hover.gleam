@@ -11,7 +11,7 @@ import gleamfc/language_server/components.{type Project, GleamModule}
 import gleamfc/language_server/html
 import gleamfc/language_server/json_value.{type JsonValue, Null, Object, String}
 import gleamfc/language_server/place.{
-  Attribute, Block, Class, ClassCode, ClosingTag, Code, Other, Slot, Tag,
+  Attribute, Block, Class, ClosingTag, Code, OpenCode, Other, Slot, Tag,
   TagBlock,
 }
 import gleamfc/language_server/positions.{type Position, Position, Range}
@@ -52,7 +52,7 @@ pub fn hover(
       argument(call, prefix, source, script, project) |> with(prefix)
     Class(prefix:) -> class(prefix, source) |> with(prefix)
     Block(prefix:, ..) | TagBlock(prefix:, ..) -> block(prefix) |> with(prefix)
-    Code | ClassCode(_) | Other -> Error(Nil)
+    Code | OpenCode(..) | Other -> Error(Nil)
   }
   case found {
     Error(Nil) -> Ok(Null)

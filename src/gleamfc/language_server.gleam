@@ -28,6 +28,7 @@ import gleamfc/formatter
 import gleamfc/language_server/actions
 import gleamfc/language_server/case_to_if
 import gleamfc/language_server/classes
+import gleamfc/language_server/complete_text
 import gleamfc/language_server/components
 import gleamfc/language_server/corrections.{Checked, Messages}
 import gleamfc/language_server/definition
@@ -41,6 +42,7 @@ import gleamfc/language_server/messages
 import gleamfc/language_server/names
 import gleamfc/language_server/new_view
 import gleamfc/language_server/outline
+import gleamfc/language_server/place
 import gleamfc/language_server/positions.{
   type Position, type Positions, type Range, Position, Range,
 }
@@ -77,6 +79,13 @@ pub opaque type State {
     /// The actions of gleamfc that needed an answer of `gleam lsp`, for each
     /// request that has some.
     prepared_actions: Dict(String, List(JsonValue)),
+    /// The positions in the trial module of each request about code that is
+    /// not complete, and the end of the name at the cursor.
+    trials: Dict(String, #(Positions, Position)),
+    /// The modules for which `gleam lsp` had a trial module. After the correct
+    /// module, it gets a last question. Its diagnostics are correct only after
+    /// the answer, so the state keeps the newest ones until then.
+    held: Dict(String, #(JsonValue, Option(JsonValue))),
     /// The modules with a syntax error of Gleam. For these, `gleam lsp` answers
     /// with the places of an earlier text.
     syntax_errors: List(String),
@@ -129,6 +138,8 @@ type Document {
     /// The generated module that `gleam lsp` has. It is `None` if the text
     /// has an error that gleamfc reports.
     positions: Option(Positions),
+    /// The last module with no gleamfc error.
+    module: String,
     errors: List(Diagnostic),
     /// The names and the arguments of the views of the last text with no
     /// gleamfc error.
@@ -155,6 +166,8 @@ pub fn new(
     selections: dict.new(),
     unknown_messages: dict.new(),
     prepared_actions: dict.new(),
+    trials: dict.new(),
+    held: dict.new(),
     syntax_errors: [],
     read:,
     files:,
@@ -431,6 +444,7 @@ fn change(
       Document(
         source: "",
         positions: None,
+        module: "",
         errors: [],
         views: [],
         warnings: [],
@@ -453,6 +467,7 @@ fn change(
           ..previous,
           source:,
           positions: Some(positions),
+          module: output.module,
           errors: [],
           views: list.map(output.views, fn(view) { #(view.name, view.args) }),
           warnings: output.warnings,
@@ -538,12 +553,20 @@ fn compile(
   source: String,
   file: String,
 ) -> Result(compiler.Output, Diagnostic) {
+  compile_with(source, file, component_source(state, file, _))
+}
+
+fn compile_with(
+  source: String,
+  file: String,
+  components: fn(String) -> Result(String, Nil),
+) -> Result(compiler.Output, Diagnostic) {
   let path = split_path(file).1
   compiler.compile_in_project(
     source:,
     path: "src/" <> path,
     module_name: string.drop_end(path, string.length(".gleamfc")),
-    components: component_source(state, file, _),
+    components:,
   )
 }
 
@@ -827,6 +850,23 @@ fn ask(
   method: String,
   file: String,
 ) -> #(State, List(Action)) {
+  let is_typed =
+    method == "textDocument/completion"
+    || method == "textDocument/signatureHelp"
+  use <- bool.lazy_guard(!is_typed, fn() {
+    ask_directly(state, message, id, method, file)
+  })
+  ask_unfinished(state, message, id, method, file)
+  |> result.lazy_unwrap(fn() { ask_directly(state, message, id, method, file) })
+}
+
+fn ask_directly(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  method: String,
+  file: String,
+) -> #(State, List(Action)) {
   let request = {
     use at <- result.map(generated_position(state, message, file))
     let params =
@@ -852,6 +892,88 @@ fn ask(
     Ok(request), _ -> #(expect(state, id, method, file), [ToGleam(request)])
     Error(Nil), _ -> #(state, [ToEditor(answer(id, Null))])
   }
+}
+
+/// Asks about code that a person still types. If gleamfc finds an error in the
+/// file, there is no module for it, and if a call omits an argument, Gleam
+/// does not know the types of the others. Thus, `gleam lsp` gets a trial
+/// module, and then the last correct module again.
+fn ask_unfinished(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  method: String,
+  file: String,
+) -> Result(#(State, List(Action)), Nil) {
+  use document <- result.try(dict.get(state.documents, file))
+  use <- bool.guard(document.version == 0, Error(Nil))
+  let source = string.replace(document.source, "\r\n", "\n")
+  let is_complete = document.positions != None
+  use <- bool.guard(is_complete && !components.has_call(source), Error(Nil))
+  use at <- result.try(json_value.get(message, ["params", "position"]))
+  use at <- result.try(positions.from_json(at))
+  let name = place.rest_of_code_name(positions.split_at(source, at).1)
+  use source <- result.try(case is_complete {
+    True -> Ok(source)
+    False -> complete_text.at(source, at)
+  })
+  use output <- result.try(
+    compile_with(source, file, fn(module) {
+      source_of(state, file, module)
+      |> result.map(components.with_optional_arguments(module, _))
+    })
+    |> result.replace_error(Nil),
+  )
+  // The call omits no argument that it needs.
+  use <- bool.guard(output.module == document.module, Error(Nil))
+  let positions = positions.new(source:, generated: output.module, output:)
+  let trial = Document(..document, source:, positions: Some(positions))
+  let trial_state = with_document(state, file, trial)
+  use _ <- result.map(generated_position(trial_state, message, file))
+  let #(state, question) = ask_directly(trial_state, message, id, method, file)
+  let version = document.version + 2
+  let trials =
+    dict.insert(state.trials, json_value.to_string(id), #(
+      positions,
+      positions.after(at, name),
+    ))
+  let uri = module_uri(file)
+  let last_id = String("gleamfc-held-" <> json_value.to_string(id))
+  let newest =
+    dict.get(state.held, uri) |> result.map(pair.second) |> result.unwrap(None)
+  let held = dict.insert(state.held, uri, #(last_id, newest))
+  let state =
+    State(..state, trials:, held:)
+    |> with_document(file, Document(..document, version:))
+  let actions =
+    list.flatten([
+      [ToGleam(module_text(uri, version - 1, output.module))],
+      question,
+      [
+        ToGleam(module_text(uri, version, document.module)),
+        ToGleam(last_question(last_id, uri)),
+      ],
+    ])
+  #(state, actions)
+}
+
+/// A question with a short answer. `gleam lsp` answers after it read the module.
+fn last_question(id: JsonValue, uri: String) -> JsonValue {
+  let params =
+    Object([
+      #("textDocument", Object([#("uri", String(uri))])),
+      #("position", positions.to_json(Position(0, 0))),
+    ])
+  Object([
+    #("jsonrpc", String("2.0")),
+    #("id", id),
+    #("method", String("textDocument/hover")),
+    #("params", params),
+  ])
+}
+
+fn with_document(state: State, file: String, document: Document) -> State {
+  State(..state, documents: dict.insert(state.documents, file, document))
 }
 
 /// The position in the generated module for the position of a request.
@@ -1729,7 +1851,18 @@ fn stop_actions(state: State) -> #(State, List(Action)) {
 pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
   let id = json_value.get(message, ["id"])
   case json_value.get_string(message, ["method"]), id {
-    Ok("textDocument/publishDiagnostics"), _ -> diagnosed(state, message)
+    Ok("textDocument/publishDiagnostics"), _ -> {
+      let uri =
+        json_value.get_string(message, ["params", "uri"]) |> result.unwrap("")
+      case dict.get(state.held, uri) {
+        Ok(#(last_id, _)) -> {
+          let held = dict.insert(state.held, uri, #(last_id, Some(message)))
+          #(State(..state, held:), [])
+        }
+        Error(Nil) -> diagnosed(state, message)
+      }
+    }
+    Error(Nil), Ok(String("gleamfc-held-" <> _) as id) -> release(state, id)
     Error(Nil), Ok(String("gleamfc-view-" <> _) as id) -> {
       let key = json_value.to_string(id)
       case dict.get(state.selections, key) {
@@ -1801,14 +1934,45 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
           )
         }
         Ok(#(method, file)), Ok(result) -> {
-          let result = answered(state, method, file, result)
+          let result = case dict.get(state.trials, key), method {
+            Ok(#(positions, end)), "textDocument/completion" -> {
+              let at = string.split_once(file, "#") |> result.map(pair.second)
+              let at =
+                result.try(at, json_value.parse)
+                |> result.try(positions.from_json)
+              completion(positions, at, result) |> without_more(end)
+            }
+            _, _ -> answered(state, method, file, result)
+          }
+          let state = State(..state, trials: dict.delete(state.trials, key))
           #(state, [ToEditor(json_value.set(message, "result", result))])
         }
-        _, _ -> #(state, [ToEditor(message)])
+        _, _ -> {
+          let state = State(..state, trials: dict.delete(state.trials, key))
+          #(state, [ToEditor(message)])
+        }
       }
     }
     // Requests and other notifications, for example the progress.
     _, _ -> #(state, [ToEditor(message)])
+  }
+}
+
+/// Shows the diagnostics that came during a trial. If there was a later trial,
+/// they wait for its answer.
+fn release(state: State, id: JsonValue) -> #(State, List(Action)) {
+  let found =
+    dict.to_list(state.held)
+    |> list.find(fn(item) { item.1.0 == id })
+  case found {
+    Error(Nil) -> #(state, [])
+    Ok(#(uri, #(_, newest))) -> {
+      let state = State(..state, held: dict.delete(state.held, uri))
+      case newest {
+        Some(message) -> diagnosed(state, message)
+        None -> #(state, [])
+      }
+    }
   }
 }
 
@@ -2021,6 +2185,29 @@ fn completion(
         "items",
         Array(completion_items(positions, at, items)),
       )
+    _, _ -> result
+  }
+}
+
+/// A trial module can have a `todo` directly after the cursor. An item must not
+/// replace it, because the component file does not have it.
+fn without_more(result: JsonValue, end: Position) -> JsonValue {
+  let change = fn(item) {
+    let path = ["textEdit", "range"]
+    let range =
+      json_value.get(item, path) |> result.try(positions.range_from_json)
+    case range, json_value.get(item, ["textEdit"]) {
+      Ok(range), Ok(edit) if range.end.character > end.character -> {
+        let range = positions.range_to_json(Range(..range, end:))
+        json_value.set(item, "textEdit", json_value.set(edit, "range", range))
+      }
+      _, _ -> item
+    }
+  }
+  case result, json_value.get(result, ["items"]) {
+    Array(items), _ -> Array(list.map(items, change))
+    _, Ok(Array(items)) ->
+      json_value.set(result, "items", Array(list.map(items, change)))
     _, _ -> result
   }
 }

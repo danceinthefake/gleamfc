@@ -10,6 +10,7 @@ import gleam/result
 import gleam/string
 import gleamfc/cursor.{type Cursor}
 import gleamfc/template
+import gleamfc/text
 
 pub type Place {
   /// Gleam code. `gleam lsp` knows more about it.
@@ -22,9 +23,10 @@ pub type Place {
   Attribute(tag: String, prefix: String, used: List(String))
   /// A class name in `class="..."`.
   Class(prefix: String)
-  /// Gleam code in the value of `class`, from its `{` to the cursor. Only
-  /// `at_exact_end` has it.
-  ClassCode(code: String)
+  /// Gleam code in the markup, from its `{` to the cursor. Only `at_exact_end`
+  /// has it. `block` is the block that starts with this code, for example `if`
+  /// or `@let`. `closing` is the text that closes all other open items.
+  OpenCode(code: String, block: String, closing: String, in_class: Bool)
   /// The name after `{#`, `{:`, `{/`, or `{@`. The prefix has these signs.
   Block(prefix: String, open: List(Open))
   /// The same in a tag, where only `{#if}` is permitted. `in_if` is True after
@@ -46,12 +48,12 @@ pub type Open {
 /// one.
 pub fn at_end(text: String) -> Place {
   case at_exact_end(text) {
-    ClassCode(_) -> Code
+    OpenCode(..) -> Code
     place -> place
   }
 }
 
-/// The same as `at_end`, but code in the value of `class` has its own place.
+/// The same as `at_end`, but code in the markup has more data.
 pub fn at_exact_end(text: String) -> Place {
   content(cursor.new(text, 1, 1), [])
 }
@@ -106,21 +108,46 @@ fn tag(cur: Cursor, open: List(Open)) -> Place {
     False -> name
   }
   case attributes(rest, block_name, [], []) {
-    Error(place) -> place
+    Error(place) -> {
+      let is_empty = is_void(name) || string.contains(name, ".")
+      let end = case is_empty {
+        True -> " />"
+        False -> "></" <> name <> ">"
+      }
+      place |> closed_by(end) |> closed_by(closing(open))
+    }
     Ok(#(is_closed, rest)) -> {
-      let is_void =
-        !string.contains(name, ".")
-        && list.contains(template.void_elements, name)
       let in_text = case is_block && name == "script" {
         True -> Code
         False -> Other
       }
+      let is_closed = is_closed || is_void(name)
       case name {
-        _ if is_closed || is_void -> content(rest, open)
+        _ if is_closed -> content(rest, open)
         "script" | "style" -> skip_to(rest, "</" <> name <> ">", open, in_text)
         _ -> content(rest, [OpenTag(name), ..open])
       }
     }
+  }
+}
+
+fn is_void(name: String) -> Bool {
+  !string.contains(name, ".") && list.contains(template.void_elements, name)
+}
+
+/// Adds the end of the item around the code.
+fn closed_by(place: Place, end: String) -> Place {
+  case place {
+    OpenCode(..) -> OpenCode(..place, closing: place.closing <> end)
+    _ -> place
+  }
+}
+
+fn closing(open: List(Open)) -> String {
+  use text, item <- list.fold(open, "")
+  case item {
+    OpenTag(name) -> text <> "</" <> name <> ">"
+    OpenBlock(name) -> text <> "{/" <> name <> "}"
   }
 }
 
@@ -149,7 +176,11 @@ fn attributes(
         sign != "" && cursor.is_end(after),
         Error(TagBlock("{" <> sign <> name, tag, ifs != [])),
       )
-      use rest <- result.try(expression(cur))
+      let ends = string.repeat("{/if}", list.length(ifs))
+      use rest <- result.try(
+        block_expression(cur, sign, name)
+        |> result.map_error(closed_by(_, ends)),
+      )
       case sign, ifs {
         "#", _ -> attributes(rest, tag, used, [used, ..ifs])
         ":", [used, ..] -> attributes(rest, tag, used, ifs)
@@ -164,7 +195,11 @@ fn attributes(
       case cursor.peek(rest) {
         Error(Nil) -> Error(Attribute(tag, name, list.drop(used, 1)))
         Ok("=") -> {
-          use rest <- result.try(value(cursor.advance(rest), tag, name))
+          let ends = string.repeat("{/if}", list.length(ifs))
+          use rest <- result.try(
+            value(cursor.advance(rest), tag, name)
+            |> result.map_error(closed_by(_, ends)),
+          )
           attributes(rest, tag, used, ifs)
         }
         Ok(_) -> attributes(rest, tag, used, ifs)
@@ -192,16 +227,43 @@ fn is_attribute_char(char: String) -> Bool {
 }
 
 fn expression(cur: Cursor) -> Result(Cursor, Place) {
-  cursor.take_expression(cursor.advance(cur))
-  |> result.map(fn(taken) { taken.1 })
-  |> result.replace_error(Code)
+  block_expression(cur, "", "")
+}
+
+/// Reads the code of a block or an expression to its `}`.
+fn block_expression(
+  cur: Cursor,
+  sign: String,
+  name: String,
+) -> Result(Cursor, Place) {
+  let start = cursor.advance(cur)
+  use _ <- result.try_recover(
+    cursor.take_expression(start) |> result.map(fn(taken) { taken.1 }),
+  )
+  let code = cursor.skip(start, sign <> name)
+  let code = case name == "else" && cursor.starts_with(code, " if") {
+    True -> cursor.skip(code, " if")
+    False -> code
+  }
+  let block = case sign {
+    "@" -> "@" <> name
+    "#" -> name
+    _ -> ""
+  }
+  Error(OpenCode(
+    string.concat(code.chars),
+    block:,
+    closing: "",
+    in_class: False,
+  ))
 }
 
 /// An expression in the value of an attribute.
 fn code_value(cur: Cursor, name: String) -> Result(Cursor, Place) {
-  case expression(cur) {
-    Error(Code) if name == "class" -> Error(ClassCode(string.concat(cur.chars)))
-    result -> result
+  use place <- result.map_error(expression(cur))
+  case place {
+    OpenCode(..) -> OpenCode(..place, in_class: name == "class")
+    _ -> place
   }
 }
 
@@ -238,7 +300,9 @@ fn quoted(
     Error(Nil) if name == "class" -> Error(Class(word))
     Error(Nil) -> Error(Other)
     Ok("{") -> {
-      use rest <- result.try(code_value(cur, name))
+      use rest <- result.try(
+        code_value(cur, name) |> result.map_error(closed_by(_, quote)),
+      )
       quoted(rest, quote, name, "")
     }
     Ok(char) if char == quote -> Ok(cursor.advance(cur))
@@ -263,7 +327,11 @@ fn braces(cur: Cursor, open: List(Open)) -> Place {
       use <- bool.guard(cursor.is_end(after), Block("{" <> sign <> name, open))
       case cursor.take_expression(rest) {
         Error(Nil) if sign == "#" && name == "slot" -> slot(after, open)
-        Error(Nil) -> Code
+        Error(Nil) ->
+          case block_expression(cur, sign, name) {
+            Error(place) -> closed_by(place, closing(open))
+            Ok(_) -> Code
+          }
         Ok(#(_, rest)) ->
           case sign {
             "#" -> content(rest, [OpenBlock(name), ..open])
@@ -275,7 +343,7 @@ fn braces(cur: Cursor, open: List(Open)) -> Place {
     _ ->
       case expression(cur) {
         Ok(rest) -> content(rest, open)
-        Error(place) -> place
+        Error(place) -> closed_by(place, closing(open))
       }
   }
 }
@@ -297,6 +365,13 @@ fn slot(cur: Cursor, open: List(Open)) -> Place {
 /// The part of a name after the cursor.
 pub fn rest_of_name(text: String) -> String {
   cursor.take_while(cursor.new(text, 1, 1), is_tag_char).0
+}
+
+/// The part of a Gleam name after the cursor.
+pub fn rest_of_code_name(after: String) -> String {
+  cursor.take_while(cursor.new(after, 1, 1), fn(char) {
+    text.is_name_char(string.lowercase(char))
+  }).0
 }
 
 /// The names of the attributes from the cursor to the end of the tag.

@@ -242,6 +242,34 @@ pub fn parameters(
   |> result.unwrap([])
 }
 
+/// True if the markup calls a component, for example `<button.view />`.
+pub fn has_call(source: String) -> Bool {
+  use part <- list.any(string.split(source, "<") |> list.drop(1))
+  case string.split_once(part, ".") {
+    Ok(#(name, view)) -> {
+      let starts_name =
+        string.first(view) |> result.map(text.is_name) |> result.unwrap(False)
+      starts_name && { name == "" || text.is_name(name) }
+    }
+    Error(Nil) -> False
+  }
+}
+
+/// A component file with the same views, in which each argument is optional. In
+/// a call that is not complete, an omitted argument then does not hide the
+/// types of the others. The defaults are not real, so use it only for a trial.
+pub fn with_optional_arguments(module: String, source: Source) -> String {
+  let views = {
+    use view <- list.map(module_views(module, source))
+    let args =
+      list.filter_map(codegen.parse_parameters(view.args), fn(parameter) {
+        result.map(parameter.label, string.append(_, " = todo"))
+      })
+    "{#view " <> view.name <> "(" <> string.join(args, ", ") <> ")}{/view}"
+  }
+  string.concat(views)
+}
+
 /// The type and the default of a parameter.
 pub fn signature(parameter: codegen.Parameter) -> String {
   let default = case parameter.default {

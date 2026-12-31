@@ -1165,6 +1165,111 @@ pub fn a_completion_after_a_space_keeps_the_word_before_it_test() {
   assert complete("last||") == #(6, 10)
 }
 
+/// The answers of the server after a request at `|` in `text`.
+fn typed(
+  state: language_server.State,
+  method: String,
+  text: String,
+) -> #(language_server.State, List(Action)) {
+  let assert Ok(#(before, after)) = string.split_once(text, "|")
+  let document = json_value.Object([#("uri", json_value.String(file))])
+  let #(state, _) = change(state, "didChange", file, before <> after)
+  language_server.from_editor(
+    state,
+    json("{\"id\":8,\"method\":\"textDocument/" <> method <> "\"}")
+      |> with_params([
+        #("textDocument", document),
+        #("position", json(position(0, string.length(before)))),
+      ]),
+  )
+}
+
+fn sent_text(action: Action) -> String {
+  let assert ToGleam(message) = action
+  let assert Ok(json_value.Array([change])) =
+    json_value.get(message, ["params", "contentChanges"])
+  let assert Ok(text) = json_value.get_string(change, ["text"])
+  text
+}
+
+fn found_error(text: String) -> JsonValue {
+  json(
+    "{\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\""
+    <> module
+    <> "\",\"diagnostics\":[{\"message\":\""
+    <> text
+    <> "\",\"severity\":1,\"range\":{\"start\":"
+    <> position(0, 0)
+    <> ",\"end\":"
+    <> position(0, 1)
+    <> "}}]}}",
+  )
+}
+
+pub fn a_completion_in_text_that_is_not_complete_test() {
+  let #(state, actions) = open("<p>{a.b}</p>")
+  let correct = module_text(actions)
+  let #(state, actions) = typed(state, "completion", "<p>{f(a.|")
+  let assert [trial, ToGleam(question), last, ToGleam(last_question)] = actions
+  assert string.contains(sent_text(trial), "f(a.)")
+  assert sent_text(last) == correct
+  let assert Ok(id) = json_value.get(question, ["id"])
+  assert id == json_value.Int(8)
+
+  // The errors of the trial do not go to the editor.
+  let #(state, actions) =
+    language_server.from_gleam(state, found_error("of the trial"))
+  assert actions == []
+  let answer = json("{\"id\":8,\"result\":[{\"label\":\"b\"}]}")
+  let assert #(state, [ToEditor(answer)]) =
+    language_server.from_gleam(state, answer)
+  assert json_value.get(answer, ["result"]) == Ok(json("[{\"label\":\"b\"}]"))
+  let #(state, actions) =
+    language_server.from_gleam(state, found_error("of the module"))
+  assert actions == []
+  let assert Ok(id) = json_value.get(last_question, ["id"])
+  let answer = json("{\"result\":null}") |> json_value.set("id", id)
+  let assert #(_, [ToEditor(_)]) = language_server.from_gleam(state, answer)
+}
+
+pub fn a_completion_does_not_replace_the_text_of_the_trial_test() {
+  let #(state, _) = open("<p>{a}</p>")
+  let #(state, actions) = typed(state, "completion", "<p>{|}</p>")
+  let assert [trial, ToGleam(_), _, _] = actions
+  let #(start, end) = range(sent_text(trial), "|todo|")
+  let answer =
+    json(
+      "{\"id\":8,\"result\":[{\"label\":\"a\",\"textEdit\":{\"newText\":\"a\",\"range\":{\"start\":"
+      <> start
+      <> ",\"end\":"
+      <> end
+      <> "}}}]}",
+    )
+  let assert #(_, [ToEditor(answer)]) =
+    language_server.from_gleam(state, answer)
+  let assert Ok(json_value.Array([item])) = json_value.get(answer, ["result"])
+  let assert Ok(range) = json_value.get(item, ["textEdit", "range"])
+  assert positions.range_from_json(range)
+    == Ok(Range(Position(0, 4), Position(0, 4)))
+}
+
+pub fn a_call_with_an_omitted_argument_gets_a_trial_test() {
+  let component = "file:///p/src/ui/b.gleamfc"
+  let args = "<script args='c: Int, d: Int'></script>"
+  let text = fn(call) { "<script>import ui/b</script>" <> call }
+  let #(state, _) = open_file(component, args)
+  let #(state, _) = change(state, "didOpen", file, text("<p>a</p>"))
+  // Without a call, or with all arguments, the module is already complete.
+  let assert #(state, [ToGleam(_)]) =
+    typed(state, "completion", text("<p>{a.|}</p>"))
+  let assert #(state, [ToGleam(_)]) =
+    typed(state, "completion", text("<b.view c={a.|} d={1} />"))
+  let assert #(_, [trial, ToGleam(_), last, ToGleam(_)]) =
+    typed(state, "completion", text("<b.view c={a.|} />"))
+  assert string.contains(sent_text(trial), "b.view(c: a., d: b.default_d())")
+  assert string.contains(sent_text(last), "b.view(c: a.)")
+}
+
 pub fn no_import_of_a_hidden_name_or_of_a_cycle_test() {
   let titles = fn(name, error) {
     import_actions("<p>{a(" <> name <> ")}</p>", name, error)

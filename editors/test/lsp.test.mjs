@@ -254,6 +254,9 @@ for (const target of ["javascript", "erlang"]) {
         (fields.items ?? fields).map((item) => item.label).sort(),
         ["count", "draft", "history", "note"],
       );
+
+      await completesUnfinishedText(client, edit);
+
       const name = edit("{se}");
       client.change(file, name);
       const names = await client.at("completion", file, name, "{se|}");
@@ -288,6 +291,29 @@ async function runNeovim(name) {
   const result = JSON.parse(output);
   assert.equal(result.failed, undefined);
   return result;
+}
+
+// Asks for the names after a dot in text that a person still types: an end
+// tag, a bracket, or an argument of a call is missing.
+async function completesUnfinishedText(client, edit) {
+  const file = "src/components/counter.gleamfc";
+  const cases = [
+    "<b>{model.|", "<b title={model.|", "{#if model.|", "{#each model.|", "{#case model.|",
+    "{@let count = model.|", "{int.to_string(model.|", "<panel.view items={model.|",
+    "<panel.view items={model.|} />",
+  ];
+  for (const typed of cases) {
+    const text = edit(`${typed.replace("|", "")}CUT`).replace(typed.endsWith("/>") ? "CUT" : /CUT[^]*/, "");
+    client.change(file, text);
+    // blessing-perf: allow each case changes the same open file
+    const list = await client.at("completion", file, text, typed);
+    const names = (list?.items ?? list ?? []).map((item) => item.label).sort();
+    assert.deepEqual(names, ["count", "draft", "history", "note"], typed);
+  }
+  const call = edit("Now: {int.to_string(CUT").replace(/CUT[^]*/, "");
+  client.change(file, call);
+  const help = await client.at("signatureHelp", file, call, "Now: {int.to_string(|");
+  assert.match(help.signatures[0].label, /^int\.to_string\(Int\)/);
 }
 
 // The script gets the messages that the markup uses.

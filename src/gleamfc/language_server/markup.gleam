@@ -17,8 +17,8 @@ import gleamfc/language_server/json_value.{
 }
 import gleamfc/language_server/outline
 import gleamfc/language_server/place.{
-  type Open, type Place, Attribute, Block, Class, ClassCode, ClosingTag, Code,
-  OpenBlock, OpenTag, Other, Slot, Tag, TagBlock,
+  type Open, type Place, Attribute, Block, Class, ClosingTag, Code, OpenBlock,
+  OpenCode, OpenTag, Other, Slot, Tag, TagBlock,
 }
 import gleamfc/language_server/positions.{type Position, Position, Range}
 import gleamfc/language_server/style
@@ -154,7 +154,7 @@ fn items(
     Block(prefix:, open:) -> #(prefix, blocks(prefix, open))
     TagBlock(prefix:, tag:, in_if:) -> #(prefix, tag_blocks(prefix, tag, in_if))
     Slot(prefix:, call:) -> #(prefix, slots(call, source, script, project))
-    Code | ClassCode(_) | Other -> #("", [])
+    Code | OpenCode(..) | Other -> #("", [])
   }
 }
 

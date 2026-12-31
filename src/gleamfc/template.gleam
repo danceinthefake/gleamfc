@@ -15,6 +15,7 @@ import gleamfc/html_names
 import gleamfc/nesting
 import gleamfc/other_syntax
 import gleamfc/text
+import gleamfc/unfinished
 
 pub type Node {
   /// An HTML element, for example `<div class="a">...</div>`.
@@ -1731,7 +1732,25 @@ fn tagged_expression(
       use rest <- result.map(cursor.report(rest, cursor.error(cur, message)))
       #("", rest)
     }
-    _, Ok(found) -> Ok(found)
+    _, Ok(#(code, rest)) -> {
+      use rest <- result.map(check_complete(start, code, rest))
+      #(code, rest)
+    }
+  }
+}
+
+/// Reports code that is not complete. `start` is the cursor before the code.
+fn check_complete(
+  start: Cursor,
+  code: String,
+  rest: Cursor,
+) -> Result(Cursor, Diagnostic) {
+  case unfinished.problem(code) {
+    Error(Nil) -> Ok(rest)
+    Ok(#(message, count)) -> {
+      let place = cursor.drop(cursor.skip_space(start), count)
+      cursor.report(rest, cursor.error(place, message))
+    }
   }
 }
 
@@ -1762,6 +1781,10 @@ fn check_condition(
 fn condition_error(code: String) -> Result(String, Nil) {
   // The text of a comment is not code.
   use <- bool.guard(string.contains(code, "//"), Error(Nil))
+  use <- bool.guard(
+    string.ends_with(code, " is") && ends_value(string.drop_end(code, 3)),
+    Ok("There is no pattern after is. Write {#if value is Some(name)}."),
+  )
   case condition(code), text.split_top_level(code, " = ") {
     Matches(subject, pattern), _ -> pattern_error(subject, pattern)
     _, [before, value] -> {
@@ -2191,7 +2214,8 @@ fn each_block(
             start,
             "Expected {#each items as item} or {#each items as item, index}.",
           )
-        use rest <- result.map(cursor.report(rest, error))
+        let place = #(start.line, start.column)
+        use rest <- result.map(cursor.report_result(rest, place, error))
         #(header, "_", rest)
       }
     },

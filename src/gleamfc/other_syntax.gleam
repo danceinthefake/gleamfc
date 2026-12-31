@@ -578,14 +578,33 @@ pub fn script(code: String) -> Result(#(String, Int), Nil) {
 // CONDITIONS ------------------------------------------------------------------
 
 /// Finds `and`, `or`, and `not` in a condition. They are names in Gleam, and no
-/// Gleam expression has two values with only a name between them.
+/// Gleam expression has two names with only a space between them. A single `&`
+/// or `|` is also not possible there.
 pub fn condition(code: String) -> Result(String, Nil) {
   let has_word = fn(word) {
     case text.split_top_level(code, " " <> word <> " ") {
       [before, after, ..] -> ends_value(before) && starts_value(after)
-      _ -> False
+      _ -> {
+        // The condition can stop after the word, or start with it.
+        let #(first, last) = #(word <> " ", " " <> word)
+        string.ends_with(code, last)
+        && ends_value(string.drop_end(code, string.length(last)))
+        || string.starts_with(code, first)
+        && starts_value(text.drop_start(code, string.length(first)))
+      }
     }
   }
+  let has_sign = fn(sign) {
+    list.length(text.split_top_level(code, " " <> sign <> " ")) > 1
+  }
+  use <- bool.guard(
+    has_sign("&"),
+    Ok("Gleam has no &. Write && between two conditions."),
+  )
+  use <- bool.guard(
+    has_sign("|"),
+    Ok("Gleam has no |. Write || between two conditions."),
+  )
   let is_not = case code {
     "not " <> rest -> starts_value(rest)
     _ -> False
@@ -604,7 +623,11 @@ pub fn correct_condition(code: String) -> String {
     text.split_top_level(code, " " <> word <> " ")
     |> string.join(" " <> operator <> " ")
   }
-  let code = joined(code, "and", "&&") |> joined("or", "||")
+  let code =
+    joined(code, "and", "&&")
+    |> joined("or", "||")
+    |> joined("&", "&&")
+    |> joined("|", "||")
   case code {
     "not " <> rest -> "!" <> string.trim_start(rest)
     _ -> code

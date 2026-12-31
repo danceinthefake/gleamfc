@@ -150,7 +150,13 @@ The list also has the functions of `.gleam` modules that a tag can call, from th
 
 The list does not have a component or a function whose module imports your file, because Gleam does not permit an import cycle.
 
-The list also works if the text is not complete or has an error. In Gleam code, for example in `{model.}`, the list comes from `gleam lsp`.
+In Gleam code, for example in `{model.}`, the list comes from `gleam lsp`.
+
+You do not have to write the end of a tag or a block first. After `<p class={string.append(model.`, the list has the fields of the model, although a `)`, a `}`, and the end tag are missing. For the question to `gleam lsp`, the server closes all that is open at the cursor. If a component call does not have all its arguments yet, the server also adds them. It does this only for the question and does not change your file.
+
+An error after the cursor does not stop the list. In Gleam code, an error before the cursor can stop it. The help for the arguments of a function works in the same way.
+
+In a pattern, for example after `{:is`, `gleam lsp` gives no list.
 
 The list does not have names that only your project knows, for example a `data-` attribute or a custom element from a different library. You can write them, because the compiler accepts each name.
 
