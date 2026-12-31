@@ -24,13 +24,15 @@ pub type Component {
 }
 
 /// The content of one block. `line` and `column` give the position of the
-/// first grapheme of the content in the component file.
+/// first grapheme of the content in the component file. `tag` gives the position
+/// of its start tag.
 pub type Block {
   Block(
     content: String,
     attributes: List(#(String, String)),
     line: Int,
     column: Int,
+    tag: #(Int, Int),
   )
 }
 
@@ -224,7 +226,8 @@ fn block(
   let close = "</" <> name <> ">"
   case cursor.take_until(body, close) {
     Ok(#(text, rest)) -> {
-      let block = Block(text, attributes, body.line, body.column)
+      let tag = #(start.line, start.column)
+      let block = Block(text, attributes, body.line, body.column, tag)
       Ok(#(block, cursor.skip(rest, close)))
     }
     Error(Nil) ->

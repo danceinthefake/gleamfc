@@ -65,7 +65,7 @@ Rules:
 4. A `<script>` or `<style>` tag in an element or in a control block is an ordinary element. See [Raw text elements](#spec-template-raw).
 5. If a file has two blocks of the same kind, the compiler stops with an error.
 6. All other top-level content is markup. If the markup has parts before, between, and after the blocks, the compiler joins the parts in order.
-7. `<template>` is an ordinary HTML element. It has no special meaning.
+7. `<template>` is an ordinary HTML element. It has no special meaning, and a browser does not show its content.
 
 <a id="spec-script"></a>
 ## The script block
@@ -219,7 +219,8 @@ A browser accepts each attribute name, so a mistake such as `v-if` gives no erro
 | --- | --- | --- |
 | `v-if`, `v-for`, `v-model`, and the other names with `v-` | They are directives of Vue. | `{#if}`, `{#each}`, `value={...}` with `on:input={...}` |
 | `@click`, `:class` | They are short directives of Vue. | `on:click={...}`, `class={...}` |
-| `key={...}` on an HTML element | HTML has no keys. | `{#each items as item (item.id)}` |
+| `key={...}` on an HTML element | HTML has no keys. | `{#each items as item (item.id)}`, or `{#key value}` with no list |
+| `#title` on a `<template>` | It is a short directive of Vue. | `{#slot title}` |
 | `disabled="false"` and the other Boolean attributes | In HTML, each value switches the attribute on. | `disabled={condition}` |
 | `on:keyDown` | The event names of a browser are lowercase. | `on:keydown` |
 | The second one of two equal attributes | Only one of them has an effect. | One attribute |
@@ -228,6 +229,8 @@ A browser accepts each attribute name, so a mistake such as `v-if` gives no erro
 2. Alpine.js also uses names such as `@click`. If the file has an attribute that starts with `x-`, there is no warning for a name with `@` or `:`.
 3. To keep one of these attributes on purpose, write it as an expression, for example `{attribute.attribute("@click", "open = true")}`.
 4. If an element has the name of an imported module, for example `<card />`, the compiler shows a warning. The correct call is `<card.view />`.
+5. A browser does not show the content of a `<template>`. If a `<template>` with no attribute is around the markup of the file, there is a warning. A gleamfc file has its markup directly in the file.
+6. Some elements do nothing without Vue, for example `<router-link>` and `<transition>`. The warning tells what to write.
 
 <a id="spec-template-attribute-if"></a>
 #### Attributes with a condition

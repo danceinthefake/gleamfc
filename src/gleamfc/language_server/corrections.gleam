@@ -9,6 +9,7 @@ import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/order
 import gleam/pair
 import gleam/result
 import gleam/string
@@ -16,6 +17,9 @@ import gleamfc/cursor.{type Cursor}
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/html_names
 import gleamfc/language_server/actions.{type Edit, Edit}
+import gleamfc/language_server/element_text.{
+  type AttributeText, type ElementText, type Value, Braces, Quoted,
+}
 import gleamfc/language_server/positions.{type Range, Position, Range}
 import gleamfc/language_server/tokens
 import gleamfc/other_syntax
@@ -54,7 +58,7 @@ pub fn corrected(
   let is_later = fn(other: Diagnostic) {
     other.line > error.line
     || other.line == error.line
-    && other.column > error.column
+    && other.column >= error.column
   }
   let extra = new_messages(old, new)
   let has_no_more_errors =
@@ -190,6 +194,9 @@ pub fn correction(
 ) -> Result(Correction, Nil) {
   let source = string.replace(source, "\r\n", "\n")
   use #(before, rest) <- result.try(split_at(source, error.line, error.column))
+  // The other warnings are about the rules of the style, and `.a, .b` or
+  // `:hover` is correct there.
+  use <- bool.guard(is_in_block(before), Error(Nil))
   let at = cursor.new(rest, error.line, error.column)
   use #(title, changes) <- result.try(case rest {
     "{/*" <> comment -> html_comment(before, comment)
@@ -199,10 +206,30 @@ pub fn correction(
     "<" <> _ -> call(before, rest, error.message)
     _ -> attribute(before, at)
   })
+  // A change with no effect corrects nothing.
+  let changes = list.filter(changes, fn(change) { change.old != change.new })
   use first <- result.map(list.first(changes))
   let edits =
     list.map(changes, fn(change) { Edit(range_of(change), change.new) })
-  Correction(title:, place: range_of(first), edits:)
+  // A block starts before the element, but the message is at its attribute.
+  let start = positions.after(Position(0, 0), before)
+  let name = element_text.take_name(at).0
+  let end = positions.after(start, name)
+  let first = range_of(first)
+  let end = case positions.compare_positions(first.end, end) {
+    order.Gt -> first.end
+    _ -> end
+  }
+  Correction(title:, place: Range(start, end), edits:)
+}
+
+/// True if a `<script>` or a `<style>` is open at the end of a text.
+fn is_in_block(before: String) -> Bool {
+  use name <- list.any(["script", "style"])
+  case list.reverse(string.split(before, "<" <> name)) {
+    [inside, _, ..] -> !string.contains(inside, "</" <> name <> ">")
+    _ -> False
+  }
 }
 
 /// The text before a place and the text after it. A file can have many messages,
@@ -351,6 +378,16 @@ fn call(
   rest: String,
   message: String,
 ) -> Result(#(String, List(Change)), Nil) {
+  use <- bool.lazy_guard(message == other_syntax.root_template, fn() {
+    root_template(before, rest)
+  })
+  use <- bool.lazy_guard(message == other_syntax.style_scoped, fn() {
+    use #(_, element, _) <- result.try(
+      element_text.around(before <> "<", { text.drop_start(rest, 1) }),
+    )
+    use found <- result.try(find_attribute(element, ["scoped"]))
+    remove(before <> found.before, found.name <> found.text)
+  })
   let after = text.drop_start(rest, 1)
   let tag =
     cursor.new(after, 1, 1)
@@ -369,26 +406,43 @@ fn call(
       #(change_title(old, new), [Change(before, old, new)])
     }
     Error(Nil) -> {
+      let component = other_syntax.correct_component(tag)
+      let names = [tag <> ".view", "." <> tag, ..result.values([component])]
       use new <- result.map(
-        list.find([tag <> ".view", "." <> tag], fn(new) {
+        list.find(names, fn(new) {
           string.ends_with(message, "write <" <> new <> " />.")
           || string.ends_with(message, ": <" <> new <> " />.")
         }),
       )
-      let before = before <> "<"
-      let end = case string.split_once(after, "</" <> tag <> ">") {
-        // The next element with this name has the end tag.
-        Ok(#(inside, _)) ->
-          case string.contains(inside, "<" <> tag) {
-            True -> []
-            False -> [Change(before <> tag <> inside <> "</", tag, new)]
-          }
-        Error(Nil) -> []
+      let end = case element_text.take(rest) {
+        Ok(#(element, _)) if element.close != "" -> {
+          let before = before <> element.open <> element.inside <> "</"
+          [Change(before, tag, new)]
+        }
+        _ -> []
       }
       let title = change_title("<" <> tag <> ">", "<" <> new <> ">")
-      #(title, [Change(before, tag, new), ..end])
+      #(title, [Change(before <> "<", tag, new), ..end])
     }
   }
+}
+
+/// Removes the tags of a `<template>` around the markup. Each tag usually has
+/// its own line.
+fn root_template(
+  before: String,
+  rest: String,
+) -> Result(#(String, List(Change)), Nil) {
+  use #(element, _) <- result.map(element_text.take(rest))
+  let open = case element.inside {
+    "\n" <> _ -> element.open <> "\n"
+    _ -> element.open
+  }
+  let inside = before <> element.open <> element.inside
+  #("Remove the <template>", [
+    Change(before, open, ""),
+    Change(inside, element.close, ""),
+  ])
 }
 
 /// A wrong name of an argument. The message is about the start of the call.
@@ -397,7 +451,11 @@ fn argument(
   after: String,
   message: String,
 ) -> Result(#(String, List(Change)), Nil) {
-  use name <- result.try(other_syntax.wrong_argument(message))
+  let label = other_syntax.argument_name(message)
+  use name <- result.try(
+    result.map(label, pair.first)
+    |> result.lazy_or(fn() { other_syntax.wrong_argument(message) }),
+  )
   use #(space, inside) <- result.try(
     [" ", "\n"]
     |> list.filter_map(fn(space) {
@@ -411,34 +469,55 @@ fn argument(
   )
   let inside = inside <> space
   let rest = text.drop_start(after, string.length(inside))
-  attribute(before <> inside, cursor.new(rest, 1, 1))
+  case label {
+    Ok(#(_, new)) ->
+      Ok(#(change_title(name, new), [Change(before <> inside, name, new)]))
+    Error(Nil) -> attribute(before <> inside, cursor.new(rest, 1, 1))
+  }
 }
 
 // ATTRIBUTES ------------------------------------------------------------------
-
-/// The value of an attribute in the text.
-type Value {
-  /// `"text"`, with the text.
-  Quoted(String)
-  /// `{code}`, with the code.
-  Braces(String)
-}
 
 fn attribute(
   before: String,
   at: Cursor,
 ) -> Result(#(String, List(Change)), Nil) {
-  let #(name, rest) =
-    cursor.take_while(at, fn(char) {
-      !cursor.is_space(char)
-      && !list.contains(["=", ">", "/", "{", "}", "\"", "'", "<"], char)
-    })
+  let #(name, rest) = element_text.take_name(at)
   use <- bool.guard(name == "", Error(Nil))
-  let value = value(rest)
+  use <- result.lazy_or(vue_block(before, name, string.concat(at.chars)))
+  let value =
+    element_text.take_value(rest)
+    |> option.map(fn(found) { #(found.0, found.1) })
   let is_key = list.contains(["key", ":key", "v-bind:key"], name)
   let is_boolean = list.contains(html_names.boolean_attributes, name)
   case name, value {
-    _, _ if is_key -> key(before, name, value)
+    _, _ if is_key -> {
+      use <- result.lazy_or(key(before, name, value))
+      key_block(before, name, string.concat(at.chars))
+    }
+    "v-show", Some(#(Quoted(code), text)) -> {
+      use code <- result.map(gleam_code(code))
+      let is_path = fn(code) { list.all(string.split(code, "."), text.is_name) }
+      let hidden = case code {
+        "!" <> shown ->
+          case is_path(shown) {
+            True -> shown
+            False -> "!{ " <> code <> " }"
+          }
+        _ ->
+          case string.contains(code, " ") {
+            True -> "!{ " <> code <> " }"
+            False -> "!" <> code
+          }
+      }
+      let new = "hidden={" <> hidden <> "}"
+      #("Change `v-show` to `hidden`", [Change(before, name <> text, new)])
+    }
+    "class:" <> class, None -> {
+      use <- bool.guard(!text.is_label(class), Error(Nil))
+      let new = name <> "={" <> class <> "}"
+      Ok(#(change_title(name, new), [Change(before, name, new)]))
+    }
     _, Some(#(Quoted("false"), text)) if is_boolean ->
       remove(before, name <> text)
     _, _ ->
@@ -467,31 +546,46 @@ fn attribute(
   }
 }
 
-/// The value after the name of an attribute, and its text with the `=`.
-fn value(rest: Cursor) -> Option(#(Value, String)) {
-  let start = cursor.advance(rest)
-  let found = case cursor.peek(rest), cursor.peek(start) {
-    Ok("="), Ok("{") ->
-      cursor.take_expression(cursor.advance(start))
-      |> result.map(fn(found) { #(Braces(found.0), found.1) })
-    Ok("="), Ok("\"" as quote) | Ok("="), Ok("'" as quote) ->
-      cursor.take_until(cursor.advance(start), quote)
-      |> result.map(fn(found) { #(Quoted(found.0), cursor.advance(found.1)) })
-    _, _ -> Error(Nil)
-  }
-  case found {
-    Ok(#(value, end)) -> Some(#(value, cursor.text_between(rest, end)))
-    Error(Nil) -> None
-  }
-}
-
 /// The value of a directive is JavaScript. Only code that can also be Gleam has
 /// a correction.
 fn expression(code: String) -> Result(String, Nil) {
+  use code <- result.map(gleam_code(code))
+  "{" <> code <> "}"
+}
+
+/// Writes the operators and the strings of JavaScript in the form of Gleam.
+fn gleam_code(code: String) -> Result(String, Nil) {
+  let code =
+    string.trim(code)
+    |> string.replace("!==", "!=")
+    |> string.replace("===", "==")
+  let parts = string.split(code, "'")
+  let is_string = fn(index) { index % 2 == 1 }
+  let has_strings =
+    is_string(list.length(parts))
+    && list.index_map(parts, fn(part, index) { #(part, is_string(index)) })
+    |> list.all(fn(part) {
+      !part.1 || !list.any(["\"", "\\", "\n"], string.contains(part.0, _))
+    })
+  use <- bool.guard(!has_strings, Error(Nil))
+  let outside =
+    list.index_map(parts, fn(part, index) {
+      case is_string(index) {
+        True -> ""
+        False -> part
+      }
+    })
+    |> string.concat
+  let comparisons = ["==", "!=", "<=", ">="]
+  let without_comparisons =
+    list.fold(comparisons, outside, fn(code, sign) {
+      string.replace(code, sign, "")
+    })
   let is_other =
-    list.any(["'", "{", "=", "?", "`", ";", "["], string.contains(code, _))
-  use <- bool.guard(is_other || string.trim(code) == "", Error(Nil))
-  Ok("{" <> string.trim(code) <> "}")
+    list.any(["{", "?", "`", ";", "["], string.contains(outside, _))
+    || string.contains(without_comparisons, "=")
+  use <- bool.guard(is_other || code == "", Error(Nil))
+  Ok(string.join(parts, "\""))
 }
 
 /// `disabled="false"` is on, so the author wants no attribute.
@@ -523,8 +617,8 @@ fn key(
   use #(code, text) <- result.try(case value {
     Some(#(Braces(code), text)) -> Ok(#(code, text))
     Some(#(Quoted(code), text)) if name != "key" ->
-      expression(code)
-      |> result.map(fn(_) { #(string.trim(code), text) })
+      gleam_code(code)
+      |> result.map(fn(code) { #(code, text) })
     _ -> Error(Nil)
   })
   let parts = string.split(before, "{#each")
@@ -549,4 +643,240 @@ fn key(
     "Move the key to the {#each}",
     list.append(changes, [Change(header_end, "", " (" <> code <> ")")]),
   )
+}
+
+/// A key with no list makes the element new when the value changes.
+fn key_block(
+  before: String,
+  name: String,
+  rest: String,
+) -> Result(#(String, List(Change)), Nil) {
+  let is_in_list =
+    list.any(
+      ["{#each", "{each", "{#for", "{for", "v-for", ".map("],
+      string.contains(before, _),
+    )
+    || string.contains(rest, "v-for")
+  use <- bool.guard(is_in_list, Error(Nil))
+  use #(before, element, _) <- result.try(element_text.around(before, rest))
+  use found <- result.try(find_attribute(element, [name]))
+  use code <- result.try(case found.value {
+    Some(Braces(code)) -> Ok(code)
+    _ -> code_of(found)
+  })
+  let open = "{#key " <> code <> "}"
+  use changes <- result.map(block_around(
+    before,
+    element,
+    [name],
+    open,
+    "{/key}",
+  ))
+  #("Change the key to a {#key} block", changes)
+}
+
+// BLOCKS OF VUE ---------------------------------------------------------------
+
+/// Writes a block around an element that has a directive of Vue.
+fn vue_block(
+  before: String,
+  name: String,
+  rest: String,
+) -> Result(#(String, List(Change)), Nil) {
+  let is_slot =
+    string.starts_with(name, "#") || string.starts_with(name, "v-slot:")
+  use <- bool.guard(name != "v-if" && name != "v-for" && !is_slot, Error(Nil))
+  use #(before, element, after) <- result.try(element_text.around(before, rest))
+  case name {
+    "v-if" -> {
+      // Vue 2 and Vue 3 do not agree which one of the two is outside.
+      let has_loop = has_attribute(element, ["v-for"])
+      use <- bool.guard(has_loop, Error(Nil))
+      use changes <- result.map(if_chain(before, element, after, name))
+      #("Change `v-if` to `{#if}`", changes)
+    }
+    "v-for" -> {
+      let has_condition =
+        has_attribute(element, ["v-if", "v-else-if", "v-else"])
+      use <- bool.guard(has_condition, Error(Nil))
+      use changes <- result.map(loop(before, element))
+      #("Change `v-for` to `{#each}`", changes)
+    }
+    _ -> {
+      let slot = string.replace(name, "v-slot:", "") |> string.replace("#", "")
+      let is_correct =
+        element.tag == "template" && text.is_label(slot) && slot != "default"
+      use <- bool.guard(!is_correct, Error(Nil))
+      use found <- result.try(find_attribute(element, [name]))
+      // The value has names that the component gives to the slot.
+      use <- bool.guard(found.value != None, Error(Nil))
+      let open = "{#slot " <> slot <> "}"
+      use changes <- result.map(block_around(
+        before,
+        element,
+        [name],
+        open,
+        "{/slot}",
+      ))
+      #("Change `" <> name <> "` to `" <> open <> "`", changes)
+    }
+  }
+}
+
+/// The changes for an element with a condition and for its other branches.
+fn if_chain(
+  before: String,
+  element: ElementText,
+  after: String,
+  name: String,
+) -> Result(List(Change), Nil) {
+  use open <- result.try(case name {
+    "v-else" -> Ok("{:else}")
+    _ -> {
+      use found <- result.try(find_attribute(element, [name]))
+      use code <- result.map(code_of(found))
+      case name {
+        "v-if" -> "{#if " <> code <> "}"
+        _ -> "{:else if " <> code <> "}"
+      }
+    }
+  })
+  let #(space, rest) = space_between(after)
+  let next = case name, element_text.take(rest) {
+    "v-else", _ | _, Error(Nil) -> None
+    _, Ok(#(next, after)) ->
+      list.find(["v-else-if", "v-else"], fn(name) {
+        has_attribute(next, [name])
+      })
+      |> option.from_result
+      |> option.map(fn(name) { #(name, next, after) })
+  }
+  let end = case next {
+    None -> "{/if}"
+    Some(_) -> ""
+  }
+  use changes <- result.try(block_around(before, element, [name], open, end))
+  case next {
+    None -> Ok(changes)
+    Some(#(name, next, after)) -> {
+      let before = before <> element_text.text(element) <> space
+      use others <- result.map(if_chain(before, next, after, name))
+      list.append(changes, others)
+    }
+  }
+}
+
+/// The white space and the comments at the start of a text.
+fn space_between(text: String) -> #(String, String) {
+  let rest = string.trim_start(text)
+  let space = string.drop_end(text, string.length(rest))
+  case string.starts_with(rest, "<!--"), string.split_once(rest, "-->") {
+    True, Ok(#(comment, rest)) -> {
+      let #(more, rest) = space_between(rest)
+      #(space <> comment <> "-->" <> more, rest)
+    }
+    _, _ -> #(space, rest)
+  }
+}
+
+fn loop(before: String, element: ElementText) -> Result(List(Change), Nil) {
+  use found <- result.try(find_attribute(element, ["v-for"]))
+  use code <- result.try(case found.value {
+    Some(Quoted(code)) -> Ok(string.trim(code))
+    _ -> Error(Nil)
+  })
+  use #(item, items) <- result.try(
+    result.lazy_or(string.split_once(code, " in "), fn() {
+      string.split_once(code, " of ")
+    }),
+  )
+  use items <- result.try(gleam_code(items))
+  let item = string.trim(item)
+  let names = case string.starts_with(item, "("), string.ends_with(item, ")") {
+    True, True -> text.drop_start(item, 1) |> string.drop_end(1)
+    _, _ -> item
+  }
+  let names = string.split(names, ",") |> list.map(string.trim)
+  // In Vue, the items can also be a number or the fields of an object.
+  let is_number = result.is_ok(int.parse(items))
+  let is_list = !is_number && list.length(names) <= 2
+  let are_names =
+    list.all(names, fn(name) {
+      cursor.take_while(cursor.new(name, 1, 1), fn(char) {
+        is_name_char(char) || string.contains("0123456789", char)
+      }).0
+      == name
+      && name != ""
+    })
+  use <- bool.guard(!is_list || !are_names, Error(Nil))
+  let open = "{#each " <> items <> " as " <> string.join(names, ", ")
+  // The key of a normal element has its own message and correction.
+  let keys = [":key", "v-bind:key"]
+  use #(key, used) <- result.try(
+    case element.tag, find_attribute(element, keys) {
+      "template", Ok(key) -> {
+        use code <- result.map(code_of(key))
+        #(" (" <> code <> ")", ["v-for", ..keys])
+      }
+      _, _ -> Ok(#("", ["v-for"]))
+    },
+  )
+  block_around(before, element, used, open <> key <> "}", "{/each}")
+}
+
+/// Writes `open` before an element and `end` after it, and removes the
+/// attributes `used`. A block needs no `<template>`, so it replaces that tag.
+fn block_around(
+  before: String,
+  element: ElementText,
+  used: List(String),
+  open: String,
+  end: String,
+) -> Result(List(Change), Nil) {
+  let attributes = element_text.attributes(element)
+  let #(used, others) =
+    list.partition(attributes, fn(found) { list.contains(used, found.name) })
+  case element.tag, others {
+    "template", [] -> {
+      let inside = before <> element.open <> element.inside
+      Ok([
+        Change(before, element.open, open),
+        Change(inside, element.close, end),
+      ])
+    }
+    "template", _ -> Error(Nil)
+    _, _ -> {
+      let after = before <> element_text.text(element)
+      let removed =
+        list.map(used, fn(found) {
+          remove(before <> found.before, found.name <> found.text)
+        })
+        |> result.values
+        |> list.flat_map(pair.second)
+      let changes = [Change(before, "", open), ..removed]
+      case end {
+        "" -> Ok(changes)
+        _ -> Ok(list.append(changes, [Change(after, "", end)]))
+      }
+    }
+  }
+}
+
+fn code_of(found: AttributeText) -> Result(String, Nil) {
+  case found.value {
+    Some(Quoted(code)) -> gleam_code(code)
+    _ -> Error(Nil)
+  }
+}
+
+fn find_attribute(
+  element: ElementText,
+  names: List(String),
+) -> Result(AttributeText, Nil) {
+  element_text.attributes(element)
+  |> list.find(fn(found) { list.contains(names, found.name) })
+}
+
+fn has_attribute(element: ElementText, names: List(String)) -> Bool {
+  find_attribute(element, names) != Error(Nil)
 }

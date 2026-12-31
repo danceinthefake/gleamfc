@@ -118,7 +118,7 @@ pub fn a_directive_of_vue_test() {
   // There is no clear correction.
   assert corrections("<p @cl|ick.once=\"a\">b</p>") == []
   assert corrections("<p :cl|ass=\"{ a: b }\">b</p>") == []
-  assert corrections("<p v-|if=\"a\">b</p>") == []
+  assert corrections("<p v-|model=\"a\">b</p>") == []
 }
 
 pub fn an_attribute_with_no_effect_test() {
@@ -142,7 +142,11 @@ pub fn a_key_test() {
     title,
     "{#each a as b, i (b)}<li>d</li>{/each}",
   )
-  assert corrections("<li k|ey={a}>b</li>") == []
+  corrects(
+    "<li k|ey={a}>b</li>",
+    "Change the key to a {#key} block",
+    "{#key a}<li>b</li>{/key}",
+  )
   assert corrections("{#each a as b (b)}<li k|ey={b}>c</li>{/each}") == []
   assert corrections("{#each a as b}<ul><li k|ey={b}>c</li></ul>{/each}") == []
 }
@@ -285,12 +289,12 @@ pub fn all_mistakes_of_a_file_test() {
   {/for}
 </ul>"
   let assert [_, #(title, text)] = corrections(source)
-  assert title == "Correct all 10" <> title_of_all
+  assert title == "Correct all 11" <> title_of_all
   assert text == "<ul class=\"list\" on:click.stop_propagation={open}>
   {#each items as item (item.id)}
     <li title={item.name} on:click={select}>
       {#if item.a && item.b}{item.name}{:else}<!-- nothing -->{/if}
-      <button v-if=\"a\">b</button>
+      {#if a}<button>b</button>{/if}
     </li>
   {/each}
 </ul>"
@@ -307,7 +311,8 @@ pub fn all_mistakes_next_to_an_error_with_no_correction_test() {
 }
 
 pub fn one_mistake_has_one_action_test() {
-  assert list.length(corrections("<p class|Name=\"a\" v-if=\"b\">c</p>")) == 1
+  assert list.length(corrections("<p class|Name=\"a\" v-if=\"b?.c\">c</p>"))
+    == 1
 }
 
 pub fn a_mistake_that_hides_another_one_test() {
@@ -326,4 +331,137 @@ pub fn a_mistake_that_hides_another_one_test() {
     "Change `...` to `..`",
     "<p {..a} id=b>c</p>",
   )
+}
+
+// BLOCKS OF VUE ---------------------------------------------------------------
+
+pub fn a_condition_of_vue_test() {
+  corrects(
+    "<p>a</p>\n<p class=\"b\" v|-if=\"a.b === 'c'\">d</p>",
+    "Change `v-if` to `{#if}`",
+    "<p>a</p>\n{#if a.b == \"c\"}<p class=\"b\">d</p>{/if}",
+  )
+  corrects(
+    "<p v|-if=\"a\">1</p>
+<!-- b -->
+<p v-else-if=\"!b\">2</p>
+<br v-else>
+<p>4</p>",
+    "Change `v-if` to `{#if}`",
+    "{#if a}<p>1</p>
+<!-- b -->
+{:else if !b}<p>2</p>
+{:else}<br>{/if}
+<p>4</p>",
+  )
+  // The element has an element with the same name.
+  corrects(
+    "<div v|-if=\"a\"><div>b</div><div /></div><div>c</div>",
+    "Change `v-if` to `{#if}`",
+    "{#if a}<div><div>b</div><div /></div>{/if}<div>c</div>",
+  )
+  corrects(
+    "<template v|-if=\"a\"><b>c</b></template><template v-else>d</template>",
+    "Change `v-if` to `{#if}`",
+    "{#if a}<b>c</b>{:else}d{/if}",
+  )
+}
+
+pub fn a_condition_that_is_not_gleam_test() {
+  let has_none = fn(source) {
+    assert corrections(source) == []
+  }
+  has_none("<p v|-if=\"a?.b\">c</p>")
+  has_none("<p v|-if=\"a[0]\">c</p>")
+  has_none("<p v|-if=\"a = 1\">c</p>")
+  // A part of the chain is not Gleam.
+  has_none("<p v|-if=\"a\">b</p><p v-else-if=\"c ? d : e\">f</p>")
+  // Vue 2 and Vue 3 give two different results.
+  has_none("<p v|-if=\"a\" v-for=\"b in c\">d</p>")
+  has_none("<p v|-for=\"b in 10\">d</p>")
+  has_none("<p v|-for=\"{ a } in b\">d</p>")
+}
+
+pub fn a_loop_of_vue_test() {
+  corrects(
+    "<li v|-for=\"(a, i) in b.c\" class=\"d\">{a}</li>",
+    "Change `v-for` to `{#each}`",
+    "{#each b.c as a, i}<li class=\"d\">{a}</li>{/each}",
+  )
+  corrects(
+    "<template v|-for=\"a of b\" :key=\"a.id\"><i>{a.c}</i></template>",
+    "Change `v-for` to `{#each}`",
+    "{#each b as a (a.id)}<i>{a.c}</i>{/each}",
+  )
+  let assert [_, #(_, text)] =
+    corrections("<li v|-for=\"a in b\" :key=\"a.id\">{a.c}</li>")
+  assert text == "{#each b as a (a.id)}<li>{a.c}</li>{/each}"
+}
+
+pub fn other_directives_of_vue_test() {
+  corrects(
+    "<p v|-show=\"!a.b\">c</p>",
+    "Change `v-show` to `hidden`",
+    "<p hidden={a.b}>c</p>",
+  )
+  corrects(
+    "<p v|-show=\"a && b\">c</p>",
+    "Change `v-show` to `hidden`",
+    "<p hidden={!{ a && b }}>c</p>",
+  )
+  corrects(
+    "<p :k|ey=\"a\">c</p>",
+    "Change the key to a {#key} block",
+    "{#key a}<p>c</p>{/key}",
+  )
+  corrects(
+    "|<template>\n  <p>a</p>\n</template>\n",
+    "Remove the <template>",
+    "  <p>a</p>\n\n",
+  )
+}
+
+pub fn a_component_name_test() {
+  corrects(
+    "<|DropdownMenu><DropdownMenu a={1} /></DropdownMenu>",
+    "Change `<DropdownMenu>` to `<dropdown_menu.view>`",
+    "<dropdown_menu.view><DropdownMenu a={1} /></dropdown_menu.view>",
+  )
+  corrects(
+    "<|Card.Title a={1} />",
+    "Change `<Card.Title>` to `<card.title>`",
+    "<card.title a={1} />",
+  )
+  corrects(
+    "<|icon.view iconName={a} />",
+    "Change `iconName` to `icon_name`",
+    "<icon.view icon_name={a} />",
+  )
+  corrects(
+    "<card.view>{#slot a}b{/slot}<template |#title>c</template></card.view>",
+    "Change `#title` to `{#slot title}`",
+    "<card.view>{#slot a}b{/slot}{#slot title}c{/slot}</card.view>",
+  )
+}
+
+pub fn a_shorthand_of_svelte_test() {
+  corrects(
+    "<p class|:tip>a</p>",
+    "Change `class:tip` to `class:tip={tip}`",
+    "<p class:tip={tip}>a</p>",
+  )
+  corrects(
+    "<p>a</p>\n|<style scoped>\np { color: red }\n</style>",
+    "Remove `scoped`",
+    "<p>a</p>\n<style>\np { color: red }\n</style>",
+  )
+  // A correction must change the text.
+  assert corrections("<input on:cha|nge />") == []
+}
+
+pub fn a_rule_of_a_style_is_correct_test() {
+  assert corrections("<p>a</p>\n<style>\n.|a,\n.b { color: red }\n</style>")
+    == []
+  assert corrections("<p>a</p>\n<style>\nb, |:hover i { color: red }\n</style>")
+    == []
 }

@@ -33,6 +33,10 @@ pub fn block(word: String) -> Result(String, Nil) {
     "render" -> Ok("{@render element}")
     "let" | "const" -> Ok("{@let name = value}")
     "html" -> Ok(raw_html)
+    "await" ->
+      Ok(
+        "{#case value} with a branch for each state of the request, for example Loading, Failed, and Loaded",
+      )
     _ -> Error(Nil)
   }
   use tag <- result.map(tag)
@@ -70,10 +74,102 @@ pub fn element(tag: String) -> Result(String, Nil) {
       Ok(
         "gleamfc has no <svelte:head>. To change the title of the page, use the effect set_title of gleamfc/document.",
       )
+    "svelte:component" ->
+      Ok(
+        "gleamfc has no <svelte:component>. To select one of some components, write {#case value}.",
+      )
+    "svelte:window" | "svelte:document" | "svelte:body" ->
+      Ok(
+        "gleamfc has no <"
+        <> tag
+        <> ">. For an event outside the component, use an effect of your app.",
+      )
     "svelte:" <> _ -> Ok("gleamfc has no <" <> tag <> ">.")
     _ -> Error(Nil)
   }
 }
+
+/// The message for a tag name with an uppercase letter.
+pub fn component_name(tag: String) -> String {
+  "A tag name must not start with an uppercase letter. To call a component, write <"
+  <> result.unwrap(correct_component(tag), "module.view")
+  <> " />."
+}
+
+/// The call of a component with a name such as `DropdownMenu`. Its module is
+/// usually `dropdown_menu`. A name with a dot is a part of a component, and a
+/// `{#view}` has the same task.
+pub fn correct_component(tag: String) -> Result(String, Nil) {
+  let names = string.split(tag, ".") |> list.map(module_name)
+  use <- bool.guard(!list.all(names, text.is_module_segment), Error(Nil))
+  case names {
+    [module] -> Ok(module <> ".view")
+    [module, view] -> Ok(module <> "." <> view)
+    _ -> Error(Nil)
+  }
+}
+
+/// `DropdownMenu` is `dropdown_menu`, and `HTMLView` is `html_view`.
+fn module_name(name: String) -> String {
+  module_name_loop(text.graphemes(name), "", "")
+}
+
+fn module_name_loop(
+  chars: List(String),
+  before: String,
+  done: String,
+) -> String {
+  case chars {
+    [] -> done
+    [char, ..rest] -> {
+      let starts_word =
+        is_upper(char)
+        && before != ""
+        && before != "_"
+        && {
+          !is_upper(before) || result.unwrap(list.first(rest), "A") |> is_lower
+        }
+      let space = case starts_word {
+        True -> "_"
+        False -> ""
+      }
+      module_name_loop(rest, char, done <> space <> string.lowercase(char))
+    }
+  }
+}
+
+fn is_upper(char: String) -> Bool {
+  char != string.lowercase(char)
+}
+
+fn is_lower(char: String) -> Bool {
+  char != string.uppercase(char)
+}
+
+/// Finds an element that a browser accepts, but that does nothing without a
+/// different framework.
+pub fn element_warning(tag: String) -> Result(String, Nil) {
+  let form = case tag {
+    "router-link" -> Ok("Write <a href=\"/path\">.")
+    "router-view" -> Ok("Write {#case model.page} with a branch for each page.")
+    "transition" | "transition-group" -> Ok(css_animation)
+    "keep-alive" ->
+      Ok("The state of an app is in its model, so remove the tags.")
+    "teleport" ->
+      Ok("For content above the page, use the HTML element <dialog>.")
+    "suspense" ->
+      Ok("Write {#case value} with a branch for each state of the request.")
+    _ -> Error(Nil)
+  }
+  use form <- result.map(form)
+  "gleamfc has no <" <> tag <> ">. " <> form
+}
+
+const css_animation = "Write a transition or an animation in the <style>."
+
+/// The message for a `<template>` around the markup of a file.
+pub const root_template =
+  "A browser does not show the content of a <template>. A gleamfc file needs no <template> around its markup, so remove the two tags."
 
 /// Returns a warning for each element that has the name of an imported module,
 /// for example `<card />` in place of `<card.view />`. A browser accepts each
@@ -81,7 +177,7 @@ pub fn element(tag: String) -> Result(String, Nil) {
 /// `modules` has the names of the modules in the code.
 pub fn components(markup: String, modules: List(String)) -> List(Diagnostic) {
   use module <- list.flat_map(list.unique(modules))
-  use <- bool.guard(html_names.is_element(module), [])
+  use <- bool.guard(module == "" || html_names.is_element(module), [])
   use #(line, column) <- list.map(text.tag_places(markup, module))
   let message =
     "HTML has no <"
@@ -106,9 +202,21 @@ pub fn attribute_error(name: String, is_code: Bool) -> Result(Nil, String) {
     "htmlFor", _ -> Error("Use for, not htmlFor.")
     "defaultValue", _ -> Error("Use default_value, not defaultValue.")
     "defaultChecked", _ -> Error("Use default_checked, not defaultChecked.")
+    "bind:this", _ ->
+      Error(
+        "gleamfc has no bind:this. Give the element an id, and use an effect with this id, for example document.focus(\"name\") of gleamfc/document.",
+      )
+    "bind:checked", _ ->
+      Error(
+        "gleamfc has no bind:checked. Give the value and the event, for example checked={model.done} on:check={DoneChanged}.",
+      )
     _, "bind" -> Error(no_binding(name))
-    _, "use" | _, "transition" | _, "in" | _, "out" | _, "animate" ->
-      Error("gleamfc has no " <> prefix <> ": attributes.")
+    _, "use" ->
+      Error(
+        "gleamfc has no use: attributes. To run code for an element, return an effect from update.",
+      )
+    _, "transition" | _, "in" | _, "out" | _, "animate" ->
+      Error("gleamfc has no " <> prefix <> ": attributes. " <> css_animation)
     "on" <> event, "" if is_code -> {
       let event = string.lowercase(event)
       case list.contains(html_names.dom_events, event) {
@@ -163,22 +271,56 @@ fn correct_event(event: String, can_be_custom: Bool) -> Result(String, Nil) {
   "on:" <> name <> string.concat(modifiers)
 }
 
+/// The message for `{...props}` in a component call.
+pub const no_argument_list =
+  "A component call cannot have a list of attributes. Write each argument with its name."
+
 /// The message for an attribute of a component call that is not a Gleam name.
 pub fn argument(name: String) -> Result(String, Nil) {
   // A component call has no events.
   let is_event =
     string.starts_with(name, "@") || string.starts_with(name, "v-on:")
   use <- bool.guard(is_event, Error(Nil))
-  use <- result.lazy_or(directive(name))
-  case attribute_error(name, False) {
-    Error(message) -> Ok(message)
-    Ok(Nil) -> Error(Nil)
+  use <- bool.guard(name == "v-bind", Ok(no_argument_list))
+  let is_binding =
+    string.starts_with(name, "bind:")
+    && name != "bind:this"
+    || name == "v-model"
+    || string.starts_with(name, "v-model:")
+  use <- bool.guard(
+    is_binding,
+    Ok(
+      "gleamfc has no "
+      <> name
+      <> ". Give the component the value and the message as two arguments, for example value={model.name} on_input={NameChanged}.",
+    ),
+  )
+  case directive(name), attribute_error(name, False), module_name(name) {
+    // An argument is not an attribute, so a script cannot read it.
+    Ok(message), _, _ ->
+      Ok(string.split(message, for_script) |> list.first |> result.unwrap(""))
+    _, Error(message), _ -> Ok(message)
+    _, _, correct -> {
+      let correct = string.replace(correct, "-", "_")
+      use <- bool.guard(!text.is_label(correct), Error(Nil))
+      Ok(name <> no_label <> correct <> ".")
+    }
   }
+}
+
+const no_label = " is not a Gleam argument name. Write "
+
+/// Reads the wrong and the correct name of an argument from a message of
+/// `argument`.
+pub fn argument_name(message: String) -> Result(#(String, String), Nil) {
+  use #(name, correct) <- result.map(string.split_once(message, no_label))
+  #(name, string.drop_end(correct, 1))
 }
 
 /// Reads the name of the attribute from a message of `argument`.
 pub fn wrong_argument(message: String) -> Result(String, Nil) {
   let after = case message {
+    _ if message == no_key -> Ok(#(":key", ""))
     "gleamfc has no " <> name -> string.split_once(name, ". ")
     "Use " <> rest ->
       string.split_once(rest, ", not ")
@@ -239,7 +381,7 @@ pub fn attribute_warning(
 }
 
 const no_key =
-  "HTML has no key attribute. Write the key in the block, for example {#each items as item (item.id)}."
+  "HTML has no key attribute. Write the key in the block, for example {#each items as item (item.id)}. With no list, write {#key value} and {/key} around the element."
 
 /// Finds an uppercase letter in the name of a usual event.
 fn event_name(event: String) -> Result(String, Nil) {
@@ -279,6 +421,12 @@ pub fn directive(name: String) -> Result(String, Nil) {
         <> ". Write {#slot name} and {/slot} in the component call.",
       )
     "v-" <> _ -> Ok("gleamfc has no " <> name <> " attribute.")
+    "#" <> _ ->
+      Ok(
+        "gleamfc has no "
+        <> name
+        <> ". Write {#slot name} and {/slot} in the component call.",
+      )
     "@" <> event if event != "" -> Ok(handler(name, event) <> escape(name))
     ":" <> attribute if attribute != "" ->
       Ok(binding(name, attribute) <> escape(name))
@@ -336,6 +484,73 @@ pub fn second_attribute(name: String) -> String {
 /// the values of `class` and `style`.
 pub fn can_repeat(name: String) -> Bool {
   name == "class" || name == "style"
+}
+
+// BLOCKS OF A FILE ------------------------------------------------------------
+
+/// The message for an attribute of a `<script>` or a `<style>` that gleamfc
+/// does not know.
+pub fn block_attribute(block: String, name: String, value: String) -> String {
+  let text = case value {
+    "" -> name
+    _ -> name <> "=\"" <> value <> "\""
+  }
+  case block, name {
+    "script", "lang"
+    | "script", "setup"
+    | "script", "context"
+    | "script", "module"
+    | "script", "generic"
+    | "script", "generics"
+    ->
+      "A gleamfc script has Gleam code. Remove "
+      <> text
+      <> ", and write the code in Gleam."
+    "style", "scoped" -> style_scoped
+    "style", "lang" ->
+      "A gleamfc style has CSS, which can also have rules in rules. Remove "
+      <> text
+      <> "."
+    _, _ ->
+      "The <" <> block <> "> block has an unknown attribute: " <> name <> "."
+  }
+}
+
+pub const style_scoped =
+  "The rules of a gleamfc style are always only for this component. Remove scoped."
+
+/// Finds a script that is not Gleam. It reads only the first line of code,
+/// because a later line can be in a string. The result has the message and the
+/// number of lines before that line.
+pub fn script(code: String) -> Result(#(String, Int), Nil) {
+  let #(before, after) =
+    string.split(code, "\n")
+    |> list.split_while(fn(line) {
+      let line = string.trim(line)
+      line == "" || string.starts_with(line, "//")
+    })
+  use line <- result.try(list.first(after))
+  let code = string.split(line, "//") |> list.first |> result.unwrap("")
+  let line = string.trim(code)
+  let is_other =
+    list.any(
+      [
+        "let ", "var ", "export ", "function ", "async ", "class ", "interface ",
+        "import {", "import * ", "import \"", "import '", "$: ", "/*", "enum ",
+      ],
+      string.starts_with(line, _),
+    )
+    || string.starts_with(line, "import ")
+    && { string.contains(line, " from \"") || string.contains(line, " from '") }
+    // Gleam has no semicolon, but a string can have one.
+    || string.starts_with(line, "const ")
+    && string.ends_with(line, ";")
+    && !string.contains(line, "\"")
+  use <- bool.guard(!is_other, Error(Nil))
+  Ok(#(
+    "This is not Gleam code. A gleamfc script has Gleam imports, types, and functions.",
+    list.length(before),
+  ))
 }
 
 // CONDITIONS ------------------------------------------------------------------

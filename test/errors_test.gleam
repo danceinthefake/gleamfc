@@ -114,9 +114,9 @@ pub fn errors_in_all_blocks_test() {
 {#view a(b: Int = )}<b></b>{/view}",
     )
     == [
-      "1:19 The script language ",
+      "1:1 A gleamfc script has",
       "2:4 Use class, not class",
-      "3:15 The <style> block ha",
+      "3:1 The rules of a gleam",
       "4:1 This file has more t",
       "5:1 The argument b has n",
     ]
@@ -231,4 +231,22 @@ pub fn a_file_with_an_error_also_has_warnings_test() {
   assert list.length(errors) == 2
   assert list.map(warnings, fn(warning) { #(warning.line, warning.column) })
     == [#(1, 4), #(2, 12)]
+}
+
+pub fn a_script_of_another_language_test() {
+  let first = fn(script) {
+    errors("<script>\n" <> script <> "\n</script>\n<p>a</p>")
+    |> list.map(string.slice(_, 0, 24))
+  }
+  assert first("\n// a\nimport a from \"b\"") == ["4:1 This is not Gleam co"]
+  assert first("let a = 1") == ["2:1 This is not Gleam co"]
+  assert first("const a = b;") == ["2:1 This is not Gleam co"]
+  // These lines are correct in Gleam.
+  let is_gleam = fn(script) {
+    let source = "<script>\n" <> script <> "\n</script>\n<p>a</p>"
+    let assert Ok(_) = compiler.compile(source:, path: "a", module_name: "a")
+  }
+  let _ = is_gleam("const a = \"b;\nlet c\"")
+  let _ = is_gleam("import a/b.{c} // from \"d\"\n")
+  is_gleam("import a\nconst b = \"\nimport c from 'd'\"")
 }

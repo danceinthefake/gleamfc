@@ -300,6 +300,7 @@ fn script(block: Option(Block)) -> Result(String, Diagnostic) {
     None -> Ok("")
     Some(block) -> {
       use Nil <- result.try(check_lang(block))
+      use Nil <- result.try(check_code(block))
       let reserved = case list.key_find(block.attributes, "component") {
         Ok(_) -> ["view", ..component_names]
         Error(Nil) -> ["view"]
@@ -315,10 +316,18 @@ fn check_lang(block: Block) -> Result(Nil, Diagnostic) {
     Error(Nil) | Ok("gleam") -> Ok(Nil)
     Ok(other) ->
       Error(Diagnostic(
-        "The script language must be gleam, not " <> other <> ".",
-        block.line,
-        block.column,
+        other_syntax.block_attribute("script", "lang", other),
+        block.tag.0,
+        block.tag.1,
       ))
+  }
+}
+
+fn check_code(block: Block) -> Result(Nil, Diagnostic) {
+  case other_syntax.script(block.content) {
+    Error(Nil) -> Ok(Nil)
+    Ok(#(message, 0)) -> Error(Diagnostic(message, block.line, block.column))
+    Ok(#(message, lines)) -> Error(Diagnostic(message, block.line + lines, 1))
   }
 }
 
@@ -470,15 +479,11 @@ fn check_attributes(
         list.find(block.attributes, fn(pair) { !list.contains(allowed, pair.0) })
       {
         Error(Nil) -> Ok(Some(block))
-        Ok(#(unknown, _)) ->
+        Ok(#(unknown, value)) ->
           Error(Diagnostic(
-            "The <"
-              <> name
-              <> "> block has an unknown attribute: "
-              <> unknown
-              <> ".",
-            block.line,
-            block.column,
+            other_syntax.block_attribute(name, unknown, value),
+            block.tag.0,
+            block.tag.1,
           ))
       }
   }

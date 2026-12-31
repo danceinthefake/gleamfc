@@ -728,6 +728,14 @@ fn element(
     tag,
     is_html,
   ))
+  // A `<template>` with no attribute has no use for a script or a parent.
+  let is_root_template =
+    tag == "template" && attributes == [] && context.open == []
+  let rest = case is_root_template, other_syntax.element_warning(tag) {
+    True, _ -> cursor.warn(rest, start, other_syntax.root_template)
+    False, Ok(message) -> cursor.warn(rest, start, message)
+    False, Error(Nil) -> rest
+  }
   use <- bool.lazy_guard(
     { tag == "script" || tag == "style" } && !self_closing,
     fn() { raw_text(start, tag, attributes, rest) },
@@ -1007,11 +1015,7 @@ fn check_tag(start: Cursor, tag: String) -> Result(Nil, Diagnostic) {
     _ ->
       case first != string.lowercase(first), other_syntax.element(tag) {
         _, Ok(message) -> Error(cursor.error(start, message))
-        True, _ ->
-          Error(cursor.error(
-            start,
-            "A tag name must not start with an uppercase letter. To call a component, write <module.view ... />.",
-          ))
+        True, _ -> Error(cursor.error(start, other_syntax.component_name(tag)))
         False, _ -> Ok(Nil)
       }
   }
@@ -1138,7 +1142,7 @@ fn attribute_list(
     Ok("{") -> {
       use #(attribute, rest) <- result.try(case tag_word(cur, "{#") {
         "if" -> attribute_if(cur, tag)
-        _ -> spread(cur)
+        _ -> spread(cur, tag)
       })
       attribute_list(rest, tag, [attribute, ..found])
     }
@@ -1176,7 +1180,7 @@ fn attribute_name(attribute: Attribute) -> Option(String) {
 }
 
 /// Reads `{expression}` in a tag.
-fn spread(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
+fn spread(cur: Cursor, tag: Tag) -> Result(#(Attribute, Cursor), Diagnostic) {
   use <- bool.guard(
     cursor.starts_with(cur, "{/*"),
     Error(cursor.error(cur, "A comment is not permitted in a tag.")),
@@ -1197,6 +1201,8 @@ fn spread(cur: Cursor) -> Result(#(Attribute, Cursor), Diagnostic) {
   use #(code, rest) <- result.try(attribute_expression(cur, message))
   case plain_tag(code), code {
     Ok(message), _ -> Error(cursor.error(cur, message))
+    _, "..." <> _ if !tag.is_html ->
+      Error(cursor.error(cur, other_syntax.no_argument_list))
     _, "..." <> list ->
       Error(cursor.error(
         cur,
@@ -1335,7 +1341,7 @@ fn typed_attribute(
     "on:" <> event, Some([Code(handler)]) if event != "" ->
       event_attribute(cur, event, Some(handler))
     "on:" <> event, None if event != "" -> event_attribute(cur, event, None)
-    "on:" <> _, _ -> Error(no_handler(cur))
+    "on:" <> _, _ -> Error(no_handler(cur, parts))
     "style:" <> property, Some(parts) if property != "" ->
       Ok(StyleOf(property, parts))
     "style:" <> _, _ ->
@@ -1359,10 +1365,16 @@ fn typed_attribute(
   }
 }
 
-fn no_handler(cur: Cursor) -> Diagnostic {
+fn no_handler(cur: Cursor, value: Option(a)) -> Diagnostic {
+  let hint = case value {
+    Some(_) -> ""
+    None ->
+      " gleamfc does not pass the event to the parent, so give this component an argument for the message."
+  }
   cursor.error(
     cur,
-    "An event handler needs a Gleam expression in braces, for example on:click={Clicked}.",
+    "An event handler needs a Gleam expression in braces, for example on:click={Clicked}."
+      <> hint,
   )
 }
 
@@ -1399,7 +1411,7 @@ fn event_attribute(
     option.map(handler, handler_problem(name, modifiers, _))
     |> option.unwrap(Ok(Nil))
   case handler, is_complete, problem {
-    None, False, _ -> Error(no_handler(cur))
+    None, False, _ -> Error(no_handler(cur, None))
     _, _, Error(message) -> Error(cursor.error(cur, message))
     _, _, Ok(Nil) -> Ok(Event(name, modifiers, handler))
   }

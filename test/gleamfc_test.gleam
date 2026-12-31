@@ -340,7 +340,7 @@ pub fn unclosed_element_reports_the_open_line_test() {
 
 pub fn uppercase_tag_is_an_error_test() {
   let assert Error(Diagnostic(message:, ..)) = parse("<Button />")
-  assert string.contains(message, "module.view")
+  assert string.contains(message, "<button.view />")
 }
 
 pub fn event_on_component_call_is_an_error_test() {
