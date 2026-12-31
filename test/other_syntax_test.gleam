@@ -39,6 +39,7 @@ pub fn a_directive_of_vue_has_a_warning_test() {
     assert list.any(warnings(source), string.contains(_, part))
   }
   has_part("<p :class=\"{ a: b }\">c</p>", "class:done={condition}")
+  has_part("<select v-model=\"a\"></select>", "on each <option>")
   has_part("<input type=\"checkbox\" v-model=\"a\">", "on:check={DoneChanged}")
   has_warning("<my-card v-bind:id=\"a\" />", "1:10 gleamfc has no v-bind:id")
   has_error("<x.view v-if=\"a\" />", "Write {#if condition}")

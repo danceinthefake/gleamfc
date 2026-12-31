@@ -283,17 +283,18 @@ These parts are different from Svelte and Vue:
 2. Paste the component into a new file with a lowercase name. For `TaskRow.svelte`, the name is `task_row.gleamfc`.
 3. Put the cursor on a message in the markup, and select "Correct all ... mistakes from other frameworks in this file". This changes most of the markup. See [Correct code with an action](editors.md#editors-actions).
 4. List the state of the old script. Each `$state` or `ref` becomes a field of `Model`.
-5. List the events of the markup. Each one becomes a value of `Msg`.
+5. List the messages in the markup. Each one becomes a value of `Msg`. For a field, the action already wrote the name, for example `DraftChanged`.
 6. Write `init` with the first values. Then write `update` with one branch for each message.
 7. Write a function for each `$derived` or `computed`.
-8. Delete the old script, and correct the messages that stay.
+8. Write `model.` before the other names of the state in the markup.
+9. Delete the old script, and correct the messages that stay.
 
-If the component has no state of its own, omit steps 4, 6, and 7. Write its props and its callbacks in `args`.
+If the component has no state of its own, omit steps 4, 6, 7, and 8. Write its props and its callbacks in `args`.
 
-The action changes only the markup. It does not translate the script, and it cannot select names for you. Thus, you must change these parts:
+The action changes only the markup. It does not translate the script. Thus, you must change these parts:
 
 - The script, because it is JavaScript.
-- `bind:value` and `v-model`, because they need the name of a message.
+- `bind:value` and `v-model` on a number field, a radio button, a `<select>`, an item of a list, or a prop. There, the message needs more than a new text.
 - A handler that is a function, for example `() => save()`, because it must be a message.
 - `:class` with an object, for example `{ done: task.done }`. Write `class:done={task.done}`.
 

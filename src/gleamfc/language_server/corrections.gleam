@@ -17,6 +17,7 @@ import gleamfc/cursor.{type Cursor}
 import gleamfc/diagnostic.{type Diagnostic}
 import gleamfc/html_names
 import gleamfc/language_server/actions.{type Edit, Edit}
+import gleamfc/language_server/binding
 import gleamfc/language_server/element_text.{
   type AttributeText, type ElementText, type Value, Braces, Quoted,
 }
@@ -490,6 +491,24 @@ fn attribute(
     |> option.map(fn(found) { #(found.0, found.1) })
   let is_key = list.contains(["key", ":key", "v-bind:key"], name)
   let is_boolean = list.contains(html_names.boolean_attributes, name)
+  let is_binding =
+    string.starts_with(name, "bind:") || string.starts_with(name, "v-model")
+  use <- bool.lazy_guard(is_binding, fn() {
+    let rest = string.concat(at.chars)
+    use #(start, element, after) <- result.try(element_text.around(before, rest))
+    use found <- result.try(find_attribute(element, [name]))
+    use #(title, new) <- result.try(binding.change(start, element, after, found))
+    let changes = [Change(before, name <> found.text, new)]
+    // A text area cannot have a value and a content.
+    case element.tag, string.trim(element.inside) {
+      "textarea", "" -> {
+        let space = Change(start <> element.open, element.inside, "")
+        Ok(#(title, list.append(changes, [space])))
+      }
+      "textarea", _ -> Error(Nil)
+      _, _ -> Ok(#(title, changes))
+    }
+  })
   case name, value {
     _, _ if is_key -> {
       use <- result.lazy_or(key(before, name, value))

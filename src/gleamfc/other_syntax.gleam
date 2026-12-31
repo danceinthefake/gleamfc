@@ -100,7 +100,7 @@ pub fn component_name(tag: String) -> String {
 /// usually `dropdown_menu`. A name with a dot is a part of a component, and a
 /// `{#view}` has the same task.
 pub fn correct_component(tag: String) -> Result(String, Nil) {
-  let names = string.split(tag, ".") |> list.map(module_name)
+  let names = string.split(tag, ".") |> list.map(gleam_name)
   use <- bool.guard(!list.all(names, text.is_module_segment), Error(Nil))
   case names {
     [module] -> Ok(module <> ".view")
@@ -110,11 +110,11 @@ pub fn correct_component(tag: String) -> Result(String, Nil) {
 }
 
 /// `DropdownMenu` is `dropdown_menu`, and `HTMLView` is `html_view`.
-fn module_name(name: String) -> String {
-  module_name_loop(text.graphemes(name), "", "")
+pub fn gleam_name(name: String) -> String {
+  gleam_name_loop(text.graphemes(name), "", "")
 }
 
-fn module_name_loop(
+fn gleam_name_loop(
   chars: List(String),
   before: String,
   done: String,
@@ -133,7 +133,7 @@ fn module_name_loop(
         True -> "_"
         False -> ""
       }
-      module_name_loop(rest, char, done <> space <> string.lowercase(char))
+      gleam_name_loop(rest, char, done <> space <> string.lowercase(char))
     }
   }
 }
@@ -192,7 +192,11 @@ pub fn components(markup: String, modules: List(String)) -> List(Diagnostic) {
 
 /// Finds an attribute of Svelte or React that has no effect in HTML. The
 /// error tells the gleamfc syntax. `is_code` is True for `name={code}`.
-pub fn attribute_error(name: String, is_code: Bool) -> Result(Nil, String) {
+pub fn attribute_error(
+  tag: String,
+  name: String,
+  is_code: Bool,
+) -> Result(Nil, String) {
   let prefix = case string.split_once(name, ":") {
     Ok(#(prefix, _)) -> prefix
     Error(Nil) -> ""
@@ -210,6 +214,7 @@ pub fn attribute_error(name: String, is_code: Bool) -> Result(Nil, String) {
       Error(
         "gleamfc has no bind:checked. Give the value and the event, for example checked={model.done} on:check={DoneChanged}.",
       )
+    "bind:value", _ if tag == "select" -> Error(no_select_binding(name))
     _, "bind" -> Error(no_binding(name))
     _, "use" ->
       Error(
@@ -295,7 +300,7 @@ pub fn argument(name: String) -> Result(String, Nil) {
       <> ". Give the component the value and the message as two arguments, for example value={model.name} on_input={NameChanged}.",
     ),
   )
-  case directive(name), attribute_error(name, False), module_name(name) {
+  case directive(name), attribute_error("", name, False), gleam_name(name) {
     // An argument is not an attribute, so a script cannot read it.
     Ok(message), _, _ ->
       Ok(string.split(message, for_script) |> list.first |> result.unwrap(""))
@@ -351,6 +356,13 @@ fn no_binding(name: String) -> String {
   <> ". Give the value and the event, for example value={model.name} on:input={NameChanged}."
 }
 
+/// HTML has no value for a `<select>`.
+fn no_select_binding(name: String) -> String {
+  "gleamfc has no "
+  <> name
+  <> ". Write on:change={NameChanged} on the <select>, and selected={name == model.name} on each <option>."
+}
+
 /// Finds an attribute that a browser accepts, but that does not do what its
 /// author expects. `value` is the text of a value with no expression.
 pub fn attribute_warning(
@@ -360,6 +372,8 @@ pub fn attribute_warning(
 ) -> Result(String, Nil) {
   // The author of a custom element decides what its attributes do.
   let is_custom = string.contains(tag, "-") || string.contains(tag, ".")
+  let is_select_binding = tag == "select" && string.starts_with(name, "v-model")
+  use <- bool.guard(is_select_binding, Ok(no_select_binding(name)))
   use <- result.lazy_or(directive(name))
   use <- bool.guard(is_custom, Error(Nil))
   let is_boolean = list.contains(html_names.boolean_attributes, name)

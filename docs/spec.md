@@ -216,8 +216,9 @@ A browser accepts each attribute name, so a mistake such as `v-if` gives no erro
 2. Alpine.js also uses names such as `@click`. If the file has an attribute that starts with `x-`, there is no warning for a name with `@` or `:`.
 3. To keep one of these attributes on purpose, write it as an expression, for example `{attribute.attribute("@click", "open = true")}`.
 4. If an element has the name of an imported module, for example `<card />`, the compiler shows a warning. The correct call is `<card.view />`.
-5. A browser does not show the content of a `<template>`. If a `<template>` with no attribute is around the markup of the file, there is a warning. A gleamfc file has its markup directly in the file.
-6. Some elements do nothing without Vue, for example `<router-link>` and `<transition>`. The warning tells what to write.
+5. A `<select>` has no `value`. For `v-model` and `bind:value` there, the message tells to write `on:change={...}` and `selected={...}`.
+6. A browser does not show the content of a `<template>`. If a `<template>` with no attribute is around the markup of the file, there is a warning. A gleamfc file has its markup directly in the file.
+7. Some elements do nothing without Vue, for example `<router-link>` and `<transition>`. The warning tells what to write.
 
 For a full example, see [Come from Svelte or Vue](from-svelte-or-vue.md).
 

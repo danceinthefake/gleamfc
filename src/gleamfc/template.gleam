@@ -1307,7 +1307,7 @@ fn attribute(
   }
   let foreign = case tag.is_html {
     True ->
-      other_syntax.attribute_error(name, is_code)
+      other_syntax.attribute_error(tag.name, name, is_code)
       |> result.map_error(cursor.error(cur, _))
     False -> Ok(Nil)
   }

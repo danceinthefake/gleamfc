@@ -124,6 +124,95 @@ pub fn a_directive_of_vue_test() {
   assert corrections("<p v-|model=\"a\">b</p>") == []
 }
 
+pub fn a_binding_test() {
+  let binds = fn(marked, name, attribute, event, text) {
+    let title =
+      "Change `" <> name <> "` to `" <> attribute <> "` and `" <> event <> "`"
+    corrects(marked, title, text)
+  }
+  binds(
+    "<input id=\"a\" bind:|value={draft} />",
+    "bind:value",
+    "value",
+    "on:input",
+    "<input id=\"a\" value={model.draft} on:input={DraftChanged} />",
+  )
+  binds(
+    "<input type=\"email\" bind:|value />",
+    "bind:value",
+    "value",
+    "on:input",
+    "<input type=\"email\" value={model.value} on:input={ValueChanged} />",
+  )
+  binds(
+    "<textarea v-|model.lazy=\"form.zipCode\"></textarea>",
+    "v-model.lazy",
+    "value",
+    "on:change",
+    "<textarea value={model.form.zip_code} on:change={FormZipCodeChanged}></textarea>",
+  )
+  binds(
+    "<input v-|model=\"openOnly\" type=\"checkbox\">",
+    "v-model",
+    "checked",
+    "on:check",
+    "<input checked={model.open_only} on:check={OpenOnlyChanged} type=\"checkbox\">",
+  )
+  binds(
+    "{#if user}<input bind:|value=\"{user.name}\">{/if}",
+    "bind:value",
+    "value",
+    "on:input",
+    "{#if user}<input value={model.user.name} on:input={UserNameChanged}>{/if}",
+  )
+  binds(
+    "<textarea v-|model=\"text\">\n</textarea>",
+    "v-model",
+    "value",
+    "on:input",
+    "<textarea value={model.text} on:input={TextChanged}></textarea>",
+  )
+  binds(
+    "<input bind:|value={model.name}>",
+    "bind:value",
+    "value",
+    "on:input",
+    "<input value={model.name} on:input={NameChanged}>",
+  )
+}
+
+pub fn a_binding_that_needs_a_decision_test() {
+  use marked <- list.each([
+    "<input type=\"number\" bind:|value={count}>",
+    "<input type=\"radio\" v-|model=\"size\" value=\"s\">",
+    "<input type=\"checkbox\" v-|model=\"sizes\" value=\"s\">",
+    "<input :type=\"kind\" v-|model=\"name\">",
+    "<input v-|model.trim=\"name\">",
+    "<input v-|model=\"names[0]\">",
+    "<input v-|model=\"type\">",
+    "<input v-|model=\"model\">",
+    "<input v-|model=\"props.name\">",
+    "<input bind:|value={$name}>",
+    "<input bind:|value={name} on:input={Typed}>",
+    "<input bind:|group={name}>",
+    "<select bind:|value={name}><option>a</option></select>",
+    "{#each items as item}<input bind:|value={item.name}>{/each}",
+    "<p v-for=\"(item, i) in items\"><input v-|model=\"item.name\"></p>",
+    "<script args=\"name: String\">\n</script>\n<input bind:|value={name}>",
+    "<script>\nlet { name = $bindable() } = $props();\n</script>\n<input bind:|value={name}>",
+    "<script>\nexport let name = '';\n</script>\n<input bind:|value={name}>",
+    "<textarea v-|model=\"text\">a</textarea>",
+    "<input v-|model=\"size.name\">\n<script>\nexport default { props: { size: Object } }\n</script>",
+    "<input v-|model=\"size.name\">\n<script setup>\ndefineProps(['size'])\n</script>",
+    "{#if user is Some(name)}<input bind:|value={name}>{/if}",
+    "<script>\nconst name = defineModel()\n</script>\n<input v-|model=\"name\">",
+  ])
+  let is_binding = fn(action: #(String, String)) {
+    string.contains(action.0, "` and `on:")
+  }
+  assert !list.any(corrections(marked), is_binding)
+}
+
 pub fn an_attribute_with_no_effect_test() {
   corrects(
     "<button id=\"a\" dis|abled=\"false\">b</button>",
@@ -510,10 +599,15 @@ fn has_result(
 
 pub fn the_svelte_app_of_the_guide_test() {
   let assert [app, row] = corrected_blocks("svelte")
-  has_result(app, ["<form on:submit={add}>", "<task_row.view task={task} "], [
-    "This is not Gleam code.", "gleamfc has no bind:value.",
-    "gleamfc has no bind:checked.",
-  ])
+  has_result(
+    app,
+    [
+      "<form on:submit={add}>", "<task_row.view task={task} ",
+      "<input value={model.draft} on:input={DraftChanged} />",
+      "checked={model.open_only} on:check={OpenOnlyChanged} />",
+    ],
+    ["This is not Gleam code."],
+  )
   has_result(row, ["<li class:done={task.done}>", "on:change={ontoggle}"], [
     "This is not Gleam code.",
   ])
@@ -528,10 +622,12 @@ pub fn the_vue_app_of_the_guide_test() {
       "{#if shown.length > 0}<ul>",
       "{#each shown as task (task.id)}<task_row.view",
       "{:else}<p class=\"empty\">",
+      "<input value={model.draft} on:input={DraftChanged} />",
+      "checked={model.open_only} on:check={OpenOnlyChanged} />",
     ],
     [
-      "A gleamfc script has Gleam code.", "gleamfc has no v-model.",
-      "gleamfc has no v-model.", "@toggle is not a Gleam argument name.",
+      "A gleamfc script has Gleam code.",
+      "@toggle is not a Gleam argument name.",
     ],
   )
   has_result(row, ["checked={task.done}"], [
