@@ -42,6 +42,7 @@ import gleamfc/language_server/messages
 import gleamfc/language_server/names
 import gleamfc/language_server/new_view
 import gleamfc/language_server/outline
+import gleamfc/language_server/patterns
 import gleamfc/language_server/place
 import gleamfc/language_server/positions.{
   type Position, type Positions, type Range, Position, Range,
@@ -113,6 +114,8 @@ type Trial {
     file: String,
     positions: Positions,
     end: Position,
+    /// The question if the cursor is in a pattern.
+    pattern: Option(patterns.Question),
     /// True if `gleam lsp` got the correct module again.
     is_restored: Bool,
   )
@@ -131,6 +134,8 @@ type Typed {
     /// True if `gleam lsp` takes the name before the cursor only as a module,
     /// but it is a value too.
     hides_value: Bool,
+    /// The question if the cursor is in a pattern.
+    pattern: Option(patterns.Question),
   )
 }
 
@@ -734,12 +739,45 @@ fn complete(
   // In Gleam code, only a dot opens a list. The other signs are for markup.
   let sign =
     json_value.get_string(message, ["params", "context", "triggerCharacter"])
-  case list, sign {
-    Ok(list), _ -> #(state, [ToEditor(answer(id, list))])
-    Error(Nil), Ok(sign) if sign != "." -> #(state, [
-      ToEditor(answer(id, Null)),
-    ])
-    Error(Nil), _ -> ask(state, message, id, method, file)
+  use <- result.lazy_unwrap({
+    use list <- result.map(list)
+    #(state, [ToEditor(answer(id, list))])
+  })
+  use <- result.lazy_unwrap(ask_pattern(state, message, id, method, file))
+  case sign {
+    Ok(sign) if sign != "." -> #(state, [ToEditor(answer(id, Null))])
+    _ -> ask(state, message, id, method, file)
+  }
+}
+
+/// Asks for the patterns that fit at the cursor. The result is an error if the
+/// cursor is not in a pattern of the markup.
+fn ask_pattern(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  method: String,
+  file: String,
+) -> Result(#(State, List(Action)), Nil) {
+  use document <- result.try(dict.get(state.documents, file))
+  use at <- result.try(json_value.get(message, ["params", "position"]))
+  use at <- result.try(positions.from_json(at))
+  let source = string.replace(document.source, "\r\n", "\n")
+  use question <- result.map(patterns.question(source, at))
+  case question.trial {
+    None -> #(state, [ToEditor(answer(id, Array([])))])
+    Some(_) ->
+      Typed(
+        message:,
+        id:,
+        method:,
+        file:,
+        source: document.source,
+        is_complete: False,
+        hides_value: False,
+        pattern: Some(question),
+      )
+      |> ask_typed(state, _)
   }
 }
 
@@ -956,7 +994,16 @@ fn ask(
         method == "textDocument/completion"
         && option.map(positions, hides_value(source, message, _)) == Some(True)
       let is_complete = positions != None
-      Typed(message:, id:, method:, file:, source:, is_complete:, hides_value:)
+      Typed(
+        message:,
+        id:,
+        method:,
+        file:,
+        source:,
+        is_complete:,
+        hides_value:,
+        pattern: None,
+      )
       |> ask_typed(state, _)
     }
     _ -> ask_correct(state, message, id, method, file)
@@ -1085,6 +1132,8 @@ fn omits_argument(state: State, typed: Typed) -> Bool {
 fn ask_complete(state: State, typed: Typed) -> #(State, List(Action)) {
   let Typed(message:, id:, method:, file:, source:, ..) = typed
   case dict.get(state.documents, file) {
+    // `gleam lsp` lists names that are not correct in a pattern.
+    _ if typed.pattern != None -> #(state, [ToEditor(answer(id, Array([])))])
     Ok(document) if document.source == source ->
       ask_correct(state, message, id, method, file)
     _ -> #(state, [ToEditor(answer(id, Null))])
@@ -1107,7 +1156,10 @@ fn ask_unfinished(
   use at <- result.try(positions.from_json(at))
   let #(before, after) = positions.split_at(source, at)
   let name = place.rest_of_code_name(after)
+  let pattern = option.then(typed.pattern, fn(question) { question.trial })
   use source <- result.try(case typed.hides_value, is_complete {
+    _, _ if pattern != None ->
+      option.map(pattern, fn(trial) { trial.source }) |> option.to_result(Nil)
     // With one more sign, the name is usually not in the module. Then
     // `gleam lsp` looks at the value too.
     True, _ ->
@@ -1136,10 +1188,24 @@ fn ask_unfinished(
       file,
       Document(..document, source:, positions: Some(positions)),
     )
-  use _ <- result.map(generated_position(trial_state, message, file))
-  let #(state, question) = ask_directly(trial_state, message, id, method, file)
-  let version = document.version + 1
   let uri = module_uri(file)
+  let pattern =
+    option.map(
+      pattern,
+      patterns.in_module(_, positions.generated(positions, _)),
+    )
+  use #(state, question) <- result.map(case pattern {
+    Some(trial) -> {
+      use patterns.Trial(at:, ..) <- result.map(trial)
+      let question = action_question(id, uri, Range(at, at))
+      #(expect(trial_state, id, method, file), [ToGleam(question)])
+    }
+    None -> {
+      use _ <- result.map(generated_position(trial_state, message, file))
+      ask_directly(trial_state, message, id, method, file)
+    }
+  })
+  let version = document.version + 1
   let newest =
     dict.get(state.held, uri) |> result.map(pair.second) |> result.unwrap(None)
   let trial =
@@ -1148,6 +1214,10 @@ fn ask_unfinished(
       file:,
       positions:,
       end: positions.after(at, name),
+      pattern: option.map(typed.pattern, fn(question) {
+        let trial = option.then(pattern, option.from_result)
+        patterns.Question(..question, trial:)
+      }),
       is_restored: False,
     )
   let held = dict.insert(state.held, uri, #(Null, newest))
@@ -2220,6 +2290,14 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
         Ok(#(method, file)), Ok(result) -> {
           let trial = trial_of(state, key)
           let result = case trial, method {
+            Ok(Trial(pattern: Some(question), ..)), _ -> {
+              use module, name <- patterns.items(
+                question,
+                result,
+                state.has_snippets,
+              )
+              constructor_imports(state, file, module, name)
+            }
             Ok(Trial(positions:, end:, ..)), "textDocument/completion" -> {
               let at = string.split_once(file, "#") |> result.map(pair.second)
               let at =
@@ -2238,6 +2316,37 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
     // Requests and other notifications, for example the progress.
     _, _ -> #(state, [ToEditor(message)])
   }
+}
+
+/// The edits that import the module of a constructor, if the script does not
+/// have it.
+fn constructor_imports(
+  state: State,
+  request_file: String,
+  module: String,
+  name: String,
+) -> List(JsonValue) {
+  let file =
+    string.split_once(request_file, "#")
+    |> result.map(pair.first)
+    |> result.unwrap(request_file)
+  let edits = {
+    use document <- result.try(dict.get(state.documents, file))
+    let imports =
+      sfc.only_block(document.source, "script")
+      |> result.map(fn(block) { codegen.imports(block.content) })
+      |> result.unwrap([])
+    let is_imported = list.any(imports, fn(item) { item.1 == module })
+    use <- bool.guard(is_imported, Error(Nil))
+    use module <- result.map(imports.module_of_constructor(
+      module,
+      name,
+      module_name(file),
+      importable(state, file),
+    ))
+    actions.importer(document.source)(module)
+  }
+  result.unwrap(edits, [])
 }
 
 /// The trial that an answer is for.

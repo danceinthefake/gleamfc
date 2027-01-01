@@ -110,6 +110,26 @@ pub fn modules_of_type(
   |> list.unique
 }
 
+/// The module of a constructor, for a name such as `issue.Todo`. The result is
+/// an error if there is none, or if more than one module fits.
+pub fn module_of_constructor(
+  last_part: String,
+  name: String,
+  own: String,
+  modules: List(Module),
+) -> Result(String, Nil) {
+  let found =
+    list.filter(modules, fn(module) {
+      string.split(module.name, "/") |> list.last == Ok(last_part)
+      && defines(module, Constructor(name))
+    })
+    |> without_cycles(modules, own)
+  case found {
+    [module] -> Ok(module.name)
+    _ -> Error(Nil)
+  }
+}
+
 /// The edits that import some constructors that the script does not have.
 pub fn constructor_edits(
   source: String,

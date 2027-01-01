@@ -1269,6 +1269,51 @@ pub fn a_name_of_a_module_and_of_a_value_gets_both_lists_test() {
   }
 }
 
+pub fn a_pattern_gets_its_list_from_an_action_of_gleam_test() {
+  let #(state, actions) = open("<p>{a}</p>")
+  let correct = module_text(actions)
+  let text = "<p>{#case a}{:is |}b{/case}</p>"
+  let assert #(state, [trial, ToGleam(asked)]) =
+    typed_as(state, 1, "completion", text)
+  assert json_value.get_string(asked, ["method"])
+    == Ok("textDocument/codeAction")
+  let assert Ok(#(before, _)) = string.split_once(sent_text(trial), "case a {")
+  let line = list.length(string.split(before, "\n")) - 1
+  let assert Ok(at) = json_value.get(asked, ["params", "range", "start"])
+  assert json_value.get(at, ["line"]) == Ok(json_value.Int(line))
+  let edit = fn(text) {
+    "{\"newText\":\""
+    <> text
+    <> "\",\"range\":{\"start\":"
+    <> json_value.to_string(at)
+    <> ",\"end\":"
+    <> json_value.to_string(at)
+    <> "}}"
+  }
+  let reply =
+    json(
+      "{\"id\":1,\"result\":[{\"title\":\"Add missing patterns\",\"edit\":{\"changes\":{\"a\":["
+      <> edit("A -> todo")
+      <> ","
+      <> edit("B -> todo")
+      <> "]}}}]}",
+    )
+  // After the answer, `gleam lsp` gets the correct module again.
+  let assert #(_, [ToEditor(answer), last, ToGleam(_)]) =
+    language_server.from_gleam(state, reply)
+  let assert Ok(json_value.Array(items)) = json_value.get(answer, ["result"])
+  assert list.map(items, json_value.get_string(_, ["label"]))
+    == [Ok("A"), Ok("B")]
+  assert sent_text(last) == correct
+}
+
+pub fn a_string_in_a_pattern_gets_an_empty_list_test() {
+  let #(state, _) = open("<p>{a}</p>")
+  let assert #(_, [ToEditor(answer)]) =
+    typed(state, "completion", "{#case a}{:is \"|\"}b{/case}")
+  assert json_value.get(answer, ["result"]) == Ok(json_value.Array([]))
+}
+
 pub fn only_the_newest_question_waits_for_a_trial_test() {
   let #(state, actions) = open("<p>{a.b}</p>")
   let correct = module_text(actions)

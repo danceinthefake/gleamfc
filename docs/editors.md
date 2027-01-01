@@ -166,7 +166,7 @@ The help for the arguments of a function works in the same way.
 
 If you type faster than the server can answer, it skips the older questions and texts, and it answers the newest question. Thus, the list does not stay behind your text.
 
-In a pattern, for example after `{:is`, `gleam lsp` gives no list.
+In a pattern, for example after `{:is ` or after `{#if status is `, the list has the patterns that fit the value, such as `Todo` and `Done`. It does not have the patterns of the other branches, unless these branches have all of them. It also works for a part of a pattern, for example in `{:is Ok(`. `gleam lsp` has no list for a pattern, so gleamfc asks for its action "Add missing patterns". If the script does not import the module of the type yet, the item adds the import. A type such as `String` has no list of patterns, so the list is empty. In the patterns of an `{#each}` and of a `{@let}`, and in a pattern in Gleam code, there is no list.
 
 The list does not have names that only your project knows, for example a `data-` attribute or a custom element from a different library. You can write them, because the compiler accepts each name.
 

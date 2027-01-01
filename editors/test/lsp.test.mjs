@@ -330,6 +330,7 @@ async function completesUnfinishedText(client, edit) {
   const names = await client.at("completion", file, both, "{int.|to_string(1)");
   const labels = (names.items ?? names).map((item) => item.label);
   assert.ok(labels.includes("draft") && labels.includes("int.to_string"), labels.join(" "));
+  await completesPatterns(client, file, edit);
   const call = edit("Now: {int.to_string(CUT").replace(/CUT[^]*/, "");
   client.change(file, call);
   const help = await client.at("signatureHelp", file, call, "Now: {int.to_string(|");
@@ -521,3 +522,22 @@ test("Neovim uses the language server", { skip: !has_neovim }, async () => {
   assert.equal(result.moved, true);
   assert.deepEqual(result.renamed, { "counter.gleamfc": true, "panel.gleamfc": true });
 });
+
+async function completesPatterns(client, file, edit) {
+  const cases = [
+    ["{#case model.history}{:is |", "[] [_, ..]"],
+    ["{#case model.history}{:is []}a{:is |}b{/case}", "[_, ..]"],
+    ["{#if int.parse(model.draft) is |", "Ok(_) Error(_)"],
+    ["<b {#if int.compare(1, 2) is |}id=\"a\"{/if}>b</b>", "order.Lt order.Eq order.Gt"],
+    ["{#case Ok(model.count > 1)}{:is Ok(|", "True False"],
+    ["{#case model.draft}{:is |}a{/case}", ""],
+  ];
+  for (const [typed, expected] of cases) {
+    const whole = edit(`${typed.replace("|", "")}CUT`);
+    const text = /\/(case|if)/.test(typed) ? whole.replace("CUT", "") : whole.replace(/CUT[^]*/, "");
+    client.change(file, text);
+    // blessing-perf: allow each case changes the same open file
+    const list = await client.at("completion", file, text, typed);
+    assert.equal(list.map((item) => item.label).join(" "), expected, typed);
+  }
+}
