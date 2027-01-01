@@ -79,12 +79,16 @@ pub opaque type State {
     /// The actions of gleamfc that needed an answer of `gleam lsp`, for each
     /// request that has some.
     prepared_actions: Dict(String, List(JsonValue)),
-    /// The positions in the trial module of each request about code that is
-    /// not complete, and the end of the name at the cursor.
-    trials: Dict(String, #(Positions, Position)),
-    /// The modules for which `gleam lsp` had a trial module. After the correct
-    /// module, it gets a last question. Its diagnostics are correct only after
-    /// the answer, so the state keeps the newest ones until then.
+    /// The question about code that is not complete that has no answer yet.
+    /// There is only one at a time, because a person types faster than
+    /// `gleam lsp` reads trial modules.
+    trial: Option(Trial),
+    /// The newest question of each method that waits for the answer of `trial`.
+    waiting: List(Typed),
+    /// The modules for which `gleam lsp` has or had a trial module. After the
+    /// correct module, it gets a last question. Its diagnostics are correct
+    /// only after the answer, so the state keeps the newest ones until then.
+    /// Before the last question, its ID is `Null`.
     held: Dict(String, #(JsonValue, Option(JsonValue))),
     /// The modules with a syntax error of Gleam. For these, `gleam lsp` answers
     /// with the places of an earlier text.
@@ -97,6 +101,32 @@ pub opaque type State {
     format: fn(String) -> Result(String, String),
     /// True if the editor can put the cursor in an inserted text.
     has_snippets: Bool,
+  )
+}
+
+/// A question about code that is not complete. `positions` is for the trial
+/// module, and `end` is the end of the name at the cursor.
+type Trial {
+  Trial(
+    key: String,
+    file: String,
+    positions: Positions,
+    end: Position,
+    /// True if `gleam lsp` got the correct module again.
+    is_restored: Bool,
+  )
+}
+
+/// A question that the editor asks while a person types, with the text of the
+/// file at that time.
+type Typed {
+  Typed(
+    message: JsonValue,
+    id: JsonValue,
+    method: String,
+    file: String,
+    source: String,
+    is_complete: Bool,
   )
 }
 
@@ -166,7 +196,8 @@ pub fn new(
     selections: dict.new(),
     unknown_messages: dict.new(),
     prepared_actions: dict.new(),
-    trials: dict.new(),
+    trial: None,
+    waiting: [],
     held: dict.new(),
     syntax_errors: [],
     read:,
@@ -182,25 +213,22 @@ pub fn serve() -> Nil {
   let read = fn(path) { simplifile.read(path) |> result.replace_error(Nil) }
   let files = fn(path) { simplifile.get_files(path) |> result.unwrap([]) }
   let format = formatter.gleam(_, "build/gleamfc/format_editor.gleam", "")
-  let step = fn(handle) {
-    fn(gleam, state, text) {
-      case json_value.parse(text) {
-        Error(Nil) -> state
-        Ok(message) -> {
-          let #(state, actions) = handle(state, message)
-          list.each(actions, fn(action) {
-            case action {
-              WriteModule(path:, text:) -> {
-                let _ = simplifile.write(path, text)
-                Nil
-              }
-              ToEditor(message) -> send_editor(json_value.to_string(message))
-              ToGleam(message) ->
-                send_gleam(gleam, json_value.to_string(message))
+  let step = fn(gleam, state, text, handle) {
+    case json_value.parse(text) {
+      Error(Nil) -> state
+      Ok(message) -> {
+        let #(state, actions) = handle(state, message)
+        list.each(actions, fn(action) {
+          case action {
+            WriteModule(path:, text:) -> {
+              let _ = simplifile.write(path, text)
+              Nil
             }
-          })
-          state
-        }
+            ToEditor(message) -> send_editor(json_value.to_string(message))
+            ToGleam(message) -> send_gleam(gleam, json_value.to_string(message))
+          }
+        })
+        state
       }
     }
   }
@@ -208,8 +236,11 @@ pub fn serve() -> Nil {
     "gleam",
     ["lsp"],
     new(read:, files:, format:),
-    step(from_editor),
-    step(from_gleam),
+    fn(gleam, state, text, has_later) {
+      use state, message <- step(gleam, state, text)
+      from_busy_editor(state, message, has_later)
+    },
+    fn(gleam, state, text) { step(gleam, state, text, from_gleam) },
   )
 }
 
@@ -222,7 +253,7 @@ fn run_server(
   executable: String,
   arguments: List(String),
   state: State,
-  from_editor: fn(Gleam, State, String) -> State,
+  from_editor: fn(Gleam, State, String, fn(fn(String) -> Bool) -> Bool) -> State,
   from_gleam: fn(Gleam, State, String) -> State,
 ) -> Nil
 
@@ -254,6 +285,63 @@ const search_requests = [
 
 const code_action = "textDocument/codeAction"
 
+/// Handles one message from the editor while newer messages can wait.
+/// `has_later` tells if one of them satisfies a test. A large file needs more
+/// time than a person between two keys. Thus, if a newer text of a file waits,
+/// this does not compile the older one, and an older question about what the
+/// person types gets an empty answer.
+pub fn from_busy_editor(
+  state: State,
+  message: JsonValue,
+  has_later: fn(fn(String) -> Bool) -> Bool,
+) -> #(State, List(Action)) {
+  let method = json_value.get_string(message, ["method"]) |> result.unwrap("")
+  let uri = ["params", "textDocument", "uri"]
+  let file = json_value.get_string(message, uri)
+  let is_outdated = fn() {
+    use text <- has_later
+    // This check is fast, and most texts do not pass it.
+    use <- bool.guard(!string.contains(text, method), False)
+    let later = json_value.parse(text)
+    let get = fn(path) { result.try(later, json_value.get_string(_, path)) }
+    get(["method"]) == Ok(method) && get(uri) == file
+  }
+  case method, json_value.get(message, ["id"]), file {
+    "textDocument/didChange", _, Ok(file) ->
+      case dict.get(state.documents, file), new_text(message) {
+        Ok(document), Ok(source) -> {
+          use <- bool.lazy_guard(!is_outdated(), fn() {
+            from_editor(state, message)
+          })
+          let #(state, stopped) = stop_requests(state)
+          let document = Document(..document, source:, positions: None)
+          #(with_document(state, file, document), stopped)
+        }
+        _, _ -> from_editor(state, message)
+      }
+    "textDocument/completion", Ok(id), _
+    | "textDocument/signatureHelp", Ok(id), _
+    -> {
+      use <- bool.lazy_guard(!is_outdated(), fn() {
+        from_editor(state, message)
+      })
+      #(state, [ToEditor(answer(id, Null))])
+    }
+    _, _, _ -> from_editor(state, message)
+  }
+}
+
+/// The complete text of a file after a change.
+fn new_text(message: JsonValue) -> Result(String, Nil) {
+  case json_value.get(message, ["params", "contentChanges"]) {
+    Ok(Array(changes)) -> {
+      use change <- result.try(list.last(changes))
+      json_value.get_string(change, ["text"])
+    }
+    _ -> Error(Nil)
+  }
+}
+
 /// Handles one message from the editor.
 pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
   let id = json_value.get(message, ["id"])
@@ -280,20 +368,10 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
       change(state, file, result.unwrap(text, ""))
     }
     Ok("textDocument/didChange"), _ -> {
-      let #(state, stopped) = stop_searches(state)
-      let #(state, stopped_actions) = stop_actions(state)
-      let stopped = list.append(stopped, stopped_actions)
-      let #(state, actions) = case
-        json_value.get(message, ["params", "contentChanges"])
-      {
-        Ok(Array(changes)) ->
-          case
-            list.last(changes) |> result.try(json_value.get_string(_, ["text"]))
-          {
-            Ok(text) -> change(state, file, text)
-            Error(Nil) -> #(state, [])
-          }
-        _ -> #(state, [])
+      let #(state, stopped) = stop_requests(state)
+      let #(state, actions) = case new_text(message) {
+        Ok(text) -> change(state, file, text)
+        Error(Nil) -> #(state, [])
       }
       #(state, list.append(stopped, actions))
     }
@@ -318,19 +396,33 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
         Ok(_), _ | _, Ok(_) ->
           case about_class(state, message, id, method, file), search_request {
             Ok(message), _ -> #(state, [ToEditor(message)])
-            _, Ok(_) -> start_search(state, message, id, file)
+            _, Ok(_) -> {
+              use state <- with_correct_module(state)
+              start_search(state, message, id, file)
+            }
             _, _ -> ask(state, message, id, method, file)
           }
-        _, _ if method == code_action ->
+        _, _ if method == code_action -> {
+          use state <- with_correct_module(state)
           ask_arguments(state, message, id, file)
           |> result.lazy_unwrap(fn() { ask_actions(state, message, id, file) })
+        }
         _, _ -> #(state, [ToEditor(not_supported(id, method))])
       }
     }
     Ok("textDocument/" <> _), _ -> #(state, [])
+    Ok("$/cancelRequest"), _ -> cancel(state, message)
     // Other notifications, for example `initialized` and `exit`.
     Ok(_), _ -> #(state, [ToGleam(message)])
   }
+}
+
+/// Stops the requests that need more than one answer of `gleam lsp`, because a
+/// text changed.
+fn stop_requests(state: State) -> #(State, List(Action)) {
+  let #(state, searches) = stop_searches(state)
+  let #(state, actions) = stop_actions(state)
+  #(state, list.append(searches, actions))
 }
 
 fn outline(state: State, file: String) -> JsonValue {
@@ -484,7 +576,8 @@ fn change(
   // `gleam lsp` sends its diagnostics again only if they change. Thus, after
   // a change of the gleamfc diagnostics, show the previous ones.
   let show =
-    document.errors != []
+    is_skipped(previous)
+    || document.errors != []
     || previous.errors != []
     || document.warnings != previous.warnings
   let actions = case show {
@@ -853,11 +946,32 @@ fn ask(
   let is_typed =
     method == "textDocument/completion"
     || method == "textDocument/signatureHelp"
-  use <- bool.lazy_guard(!is_typed, fn() {
-    ask_directly(state, message, id, method, file)
-  })
-  ask_unfinished(state, message, id, method, file)
-  |> result.lazy_unwrap(fn() { ask_directly(state, message, id, method, file) })
+  case dict.get(state.documents, file) {
+    Ok(Document(source:, positions:, ..)) if is_typed -> {
+      let is_complete = positions != None
+      Typed(message:, id:, method:, file:, source:, is_complete:)
+      |> ask_typed(state, _)
+    }
+    _ -> ask_correct(state, message, id, method, file)
+  }
+}
+
+/// Asks with the correct module of each file.
+fn ask_correct(
+  state: State,
+  message: JsonValue,
+  id: JsonValue,
+  method: String,
+  file: String,
+) -> #(State, List(Action)) {
+  let #(state, actions) = ask_directly(state, message, id, method, file)
+  case actions {
+    [ToGleam(_), ..] -> {
+      use state <- with_correct_module(state)
+      #(state, actions)
+    }
+    _ -> #(state, actions)
+  }
 }
 
 fn ask_directly(
@@ -894,22 +1008,53 @@ fn ask_directly(
   }
 }
 
-/// Asks about code that a person still types. If gleamfc finds an error in the
-/// file, there is no module for it, and if a call omits an argument, Gleam
-/// does not know the types of the others. Thus, `gleam lsp` gets a trial
-/// module, and then the last correct module again.
+// WHILE A PERSON TYPES --------------------------------------------------------
+
+/// Asks a question about the text that a person types. An older question of the
+/// same method that still waits gets an empty answer, because the editor no
+/// longer needs it.
+fn ask_typed(state: State, typed: Typed) -> #(State, List(Action)) {
+  let #(old, waiting) =
+    list.partition(state.waiting, fn(other) { other.method == typed.method })
+  let old = list.map(old, fn(other) { ToEditor(answer(other.id, Null)) })
+  let state = State(..state, waiting:)
+  let needs_trial = !typed.is_complete || components.has_call(typed.source)
+  let #(state, actions) = case needs_trial, state.trial {
+    True, Some(_) -> #(
+      State(..state, waiting: list.append(waiting, [typed])),
+      [],
+    )
+    True, None ->
+      ask_unfinished(state, typed)
+      |> result.lazy_unwrap(fn() { ask_complete(state, typed) })
+    False, _ -> ask_complete(state, typed)
+  }
+  #(state, list.append(old, actions))
+}
+
+/// Asks with no trial. If the text changed after the question, no module has
+/// its positions, so the answer is empty.
+fn ask_complete(state: State, typed: Typed) -> #(State, List(Action)) {
+  let Typed(message:, id:, method:, file:, source:, ..) = typed
+  case dict.get(state.documents, file) {
+    Ok(document) if document.source == source ->
+      ask_correct(state, message, id, method, file)
+    _ -> #(state, [ToEditor(answer(id, Null))])
+  }
+}
+
+/// Asks about code that is not complete. If gleamfc finds an error in the file,
+/// there is no module for it, and if a call omits an argument, Gleam does not
+/// know the types of the others. Thus, `gleam lsp` gets a trial module. After
+/// the answer, it gets the correct module again or the next trial module.
 fn ask_unfinished(
   state: State,
-  message: JsonValue,
-  id: JsonValue,
-  method: String,
-  file: String,
+  typed: Typed,
 ) -> Result(#(State, List(Action)), Nil) {
+  let Typed(message:, id:, method:, file:, is_complete:, ..) = typed
   use document <- result.try(dict.get(state.documents, file))
   use #(document, new_files) <- result.try(with_module(state, document, file))
-  let source = string.replace(document.source, "\r\n", "\n")
-  let is_complete = document.positions != None
-  use <- bool.guard(is_complete && !components.has_call(source), Error(Nil))
+  let source = string.replace(typed.source, "\r\n", "\n")
   use at <- result.try(json_value.get(message, ["params", "position"]))
   use at <- result.try(positions.from_json(at))
   let name = place.rest_of_code_name(positions.split_at(source, at).1)
@@ -925,37 +1070,87 @@ fn ask_unfinished(
     |> result.replace_error(Nil),
   )
   // The call omits no argument that it needs.
-  use <- bool.guard(output.module == document.module, Error(Nil))
+  let is_correct =
+    output.module == document.module && typed.source == document.source
+  use <- bool.guard(is_correct, Error(Nil))
   let positions = positions.new(source:, generated: output.module, output:)
-  let trial = Document(..document, source:, positions: Some(positions))
-  let trial_state = with_document(state, file, trial)
+  let trial_state =
+    with_document(
+      state,
+      file,
+      Document(..document, source:, positions: Some(positions)),
+    )
   use _ <- result.map(generated_position(trial_state, message, file))
   let #(state, question) = ask_directly(trial_state, message, id, method, file)
-  let version = document.version + 2
-  let trials =
-    dict.insert(state.trials, json_value.to_string(id), #(
-      positions,
-      positions.after(at, name),
-    ))
+  let version = document.version + 1
   let uri = module_uri(file)
-  let last_id = String("gleamfc-held-" <> json_value.to_string(id))
   let newest =
     dict.get(state.held, uri) |> result.map(pair.second) |> result.unwrap(None)
-  let held = dict.insert(state.held, uri, #(last_id, newest))
+  let trial =
+    Trial(
+      key: json_value.to_string(id),
+      file:,
+      positions:,
+      end: positions.after(at, name),
+      is_restored: False,
+    )
+  let held = dict.insert(state.held, uri, #(Null, newest))
   let state =
-    State(..state, trials:, held:)
+    State(..state, trial: Some(trial), held:)
     |> with_document(file, Document(..document, version:))
+  let module = ToGleam(module_text(uri, version, output.module))
+  #(state, list.flatten([new_files, [module], question]))
+}
+
+/// Does something that needs the correct module of each file in `gleam lsp`.
+fn with_correct_module(
+  state: State,
+  next: fn(State) -> #(State, List(Action)),
+) -> #(State, List(Action)) {
+  let #(state, before) = restore(state)
+  let #(state, actions) = next(state)
+  #(state, list.append(before, actions))
+}
+
+/// Gives `gleam lsp` the correct module in place of the trial module.
+fn restore(state: State) -> #(State, List(Action)) {
+  case state.trial {
+    Some(Trial(is_restored: False, ..) as trial) -> {
+      let uri = module_uri(trial.file)
+      let #(state, actions) = case dict.get(state.documents, trial.file) {
+        Ok(document) if document.version > 0 -> {
+          let version = document.version + 1
+          #(with_document(state, trial.file, Document(..document, version:)), [
+            ToGleam(module_text(uri, version, document.module)),
+          ])
+        }
+        // The editor closed the file.
+        _ -> #(state, [])
+      }
+      let last_id = String("gleamfc-held-" <> trial.key)
+      let newest =
+        dict.get(state.held, uri)
+        |> result.map(pair.second)
+        |> result.unwrap(None)
+      let held = dict.insert(state.held, uri, #(last_id, newest))
+      let trial = Some(Trial(..trial, is_restored: True))
+      #(
+        State(..state, trial:, held:),
+        list.append(actions, [ToGleam(last_question(last_id, uri))]),
+      )
+    }
+    _ -> #(state, [])
+  }
+}
+
+/// Stops a question that still waits. `gleam lsp` answers all others.
+fn cancel(state: State, message: JsonValue) -> #(State, List(Action)) {
+  let id = json_value.get(message, ["params", "id"])
+  let #(stopped, waiting) =
+    list.partition(state.waiting, fn(typed) { Ok(typed.id) == id })
   let actions =
-    list.flatten([
-      new_files,
-      [ToGleam(module_text(uri, version - 1, output.module))],
-      question,
-      [
-        ToGleam(module_text(uri, version, document.module)),
-        ToGleam(last_question(last_id, uri)),
-      ],
-    ])
-  #(state, actions)
+    list.map(stopped, fn(typed) { ToEditor(answer(typed.id, Null)) })
+  #(State(..state, waiting:), actions)
 }
 
 /// Finds a correct module for a file that had an error from the start. It is the
@@ -1892,6 +2087,7 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
     }
     Error(Nil), Ok(String("gleamfc-held-" <> _) as id) -> release(state, id)
     Error(Nil), Ok(String("gleamfc-view-" <> _) as id) -> {
+      use state <- with_correct_module(state)
       let key = json_value.to_string(id)
       case dict.get(state.selections, key) {
         Ok(selected) -> {
@@ -1912,9 +2108,12 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
         Error(Nil) -> #(state, [])
       }
     }
-    Error(Nil), Ok(String("gleamfc-message-" <> _) as id) ->
+    Error(Nil), Ok(String("gleamfc-message-" <> _) as id) -> {
+      use state <- with_correct_module(state)
       message_answered(state, id, message)
+    }
     Error(Nil), Ok(String("gleamfc-" <> _) as id) -> {
+      use state <- with_correct_module(state)
       let key = json_value.to_string(id)
       let rest = State(..state, searches: dict.delete(state.searches, key))
       case dict.get(state.searches, key) {
@@ -1948,6 +2147,7 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
       let state = State(..state, pending:)
       case request, json_value.get(message, ["result"]) {
         Ok(#(method, file)), Ok(result) if method == code_action -> {
+          use state <- with_correct_module(state)
           let #(state, actions) =
             add_prepared(state, id, answered(state, method, file, result))
           let #(file, range) =
@@ -1962,8 +2162,9 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
           )
         }
         Ok(#(method, file)), Ok(result) -> {
-          let result = case dict.get(state.trials, key), method {
-            Ok(#(positions, end)), "textDocument/completion" -> {
+          let trial = trial_of(state, key)
+          let result = case trial, method {
+            Ok(Trial(positions:, end:, ..)), "textDocument/completion" -> {
               let at = string.split_once(file, "#") |> result.map(pair.second)
               let at =
                 result.try(at, json_value.parse)
@@ -1972,17 +2173,61 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
             }
             _, _ -> answered(state, method, file, result)
           }
-          let state = State(..state, trials: dict.delete(state.trials, key))
-          #(state, [ToEditor(json_value.set(message, "result", result))])
+          let message = json_value.set(message, "result", result)
+          trial_answered(state, trial, message)
         }
-        _, _ -> {
-          let state = State(..state, trials: dict.delete(state.trials, key))
-          #(state, [ToEditor(message)])
-        }
+        _, _ -> trial_answered(state, trial_of(state, key), message)
       }
     }
     // Requests and other notifications, for example the progress.
     _, _ -> #(state, [ToEditor(message)])
+  }
+}
+
+/// The trial that an answer is for.
+fn trial_of(state: State, key: String) -> Result(Trial, Nil) {
+  case state.trial {
+    Some(trial) if trial.key == key -> Ok(trial)
+    _ -> Error(Nil)
+  }
+}
+
+fn trial_answered(
+  state: State,
+  trial: Result(Trial, Nil),
+  message: JsonValue,
+) -> #(State, List(Action)) {
+  let #(state, actions) = case trial {
+    Ok(trial) -> after_trial(state, trial)
+    Error(Nil) -> #(state, [])
+  }
+  #(state, [ToEditor(message), ..actions])
+}
+
+/// Goes on after the answer to a trial. The next question can use its own trial
+/// module at once.
+fn after_trial(state: State, trial: Trial) -> #(State, List(Action)) {
+  case state.waiting {
+    [] -> {
+      let #(state, actions) = restore(state)
+      #(State(..state, trial: None), actions)
+    }
+    [typed, ..waiting] -> {
+      let state = State(..state, waiting:)
+      let #(state, before) = case typed.file == trial.file {
+        True -> #(state, [])
+        False -> restore(state)
+      }
+      let #(state, actions) = case ask_unfinished(state, typed) {
+        Ok(asked) -> asked
+        Error(Nil) -> {
+          let #(state, actions) = ask_complete(state, typed)
+          let #(state, more) = after_trial(state, trial)
+          #(state, list.append(actions, more))
+        }
+      }
+      #(state, list.append(before, actions))
+    }
   }
 }
 
@@ -2398,6 +2643,11 @@ fn keep_syntax_error(
   }
 }
 
+/// True if the server did not compile the text, because a newer one waits.
+fn is_skipped(document: Document) -> Bool {
+  document.positions == None && document.errors == [] && document.version > 0
+}
+
 /// Keeps the diagnostics of a generated module and shows them in its
 /// component file. The Gleam server of the editor shows the others.
 fn diagnosed(state: State, message: JsonValue) -> #(State, List(Action)) {
@@ -2417,8 +2667,11 @@ fn diagnosed(state: State, message: JsonValue) -> #(State, List(Action)) {
       case dict.get(state.documents, file) {
         Ok(document) -> {
           let document = Document(..document, gleam_diagnostics: items)
-          let documents = dict.insert(state.documents, file, document)
-          #(State(..state, documents:), [ToEditor(report(file, document))])
+          let actions = case is_skipped(document) {
+            True -> []
+            False -> [ToEditor(report(file, document))]
+          }
+          #(with_document(state, file, document), actions)
         }
         Error(Nil) ->
           case component_of(state, module) {

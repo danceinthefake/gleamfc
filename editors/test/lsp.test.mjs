@@ -323,10 +323,25 @@ async function completesUnfinishedText(client, edit) {
     const names = (list?.items ?? list ?? []).map((item) => item.label).sort();
     assert.deepEqual(names, ["count", "draft", "history", "note"], typed);
   }
+  await answersTheNewestQuestion(client, file, edit);
   const call = edit("Now: {int.to_string(CUT").replace(/CUT[^]*/, "");
   client.change(file, call);
   const help = await client.at("signatureHelp", file, call, "Now: {int.to_string(|");
   assert.match(help.signatures[0].label, /^int\.to_string\(Int\)/);
+}
+
+// A person types faster than the server answers. Each question gets an answer,
+// and the last one has the list.
+async function answersTheNewestQuestion(client, file, edit) {
+  const typed = "Now: {int.to_string(model.";
+  const answers = [...typed].map((_, index) => {
+    const text = edit(`${typed.slice(0, index + 1)}CUT`).replace(/CUT[^]*/, "");
+    client.change(file, text);
+    return client.at("completion", file, text, `${typed.slice(0, index + 1)}|`);
+  });
+  const lists = await Promise.all(answers);
+  const last = lists.at(-1).items ?? lists.at(-1);
+  assert.deepEqual(last.map((item) => item.label).sort(), ["count", "draft", "history", "note"]);
 }
 
 // The script gets the messages that the markup uses.

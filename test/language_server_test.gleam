@@ -1171,12 +1171,23 @@ fn typed(
   method: String,
   text: String,
 ) -> #(language_server.State, List(Action)) {
+  typed_as(state, 8, method, text)
+}
+
+/// The same, with an ID for the request.
+fn typed_as(
+  state: language_server.State,
+  id: Int,
+  method: String,
+  text: String,
+) -> #(language_server.State, List(Action)) {
   let assert Ok(#(before, after)) = string.split_once(text, "|")
   let document = json_value.Object([#("uri", json_value.String(file))])
   let #(state, _) = change(state, "didChange", file, before <> after)
   language_server.from_editor(
     state,
-    json("{\"id\":8,\"method\":\"textDocument/" <> method <> "\"}")
+    json("{\"method\":\"textDocument/" <> method <> "\"}")
+      |> json_value.set("id", json_value.Int(id))
       |> with_params([
         #("textDocument", document),
         #("position", json(position(0, string.length(before)))),
@@ -1210,9 +1221,8 @@ pub fn a_completion_in_text_that_is_not_complete_test() {
   let #(state, actions) = open("<p>{a.b}</p>")
   let correct = module_text(actions)
   let #(state, actions) = typed(state, "completion", "<p>{f(a.|")
-  let assert [trial, ToGleam(question), last, ToGleam(last_question)] = actions
+  let assert [trial, ToGleam(question)] = actions
   assert string.contains(sent_text(trial), "f(a.)")
-  assert sent_text(last) == correct
   let assert Ok(id) = json_value.get(question, ["id"])
   assert id == json_value.Int(8)
 
@@ -1221,9 +1231,10 @@ pub fn a_completion_in_text_that_is_not_complete_test() {
     language_server.from_gleam(state, found_error("of the trial"))
   assert actions == []
   let answer = json("{\"id\":8,\"result\":[{\"label\":\"b\"}]}")
-  let assert #(state, [ToEditor(answer)]) =
+  let assert #(state, [ToEditor(answer), last, ToGleam(last_question)]) =
     language_server.from_gleam(state, answer)
   assert json_value.get(answer, ["result"]) == Ok(json("[{\"label\":\"b\"}]"))
+  assert sent_text(last) == correct
   let #(state, actions) =
     language_server.from_gleam(state, found_error("of the module"))
   assert actions == []
@@ -1232,10 +1243,120 @@ pub fn a_completion_in_text_that_is_not_complete_test() {
   let assert #(_, [ToEditor(_)]) = language_server.from_gleam(state, answer)
 }
 
+pub fn only_the_newest_question_waits_for_a_trial_test() {
+  let #(state, actions) = open("<p>{a.b}</p>")
+  let correct = module_text(actions)
+  let #(state, actions) = typed_as(state, 1, "completion", "<p>{c.|")
+  let assert [_, ToGleam(_)] = actions
+  let assert #(state, []) = typed_as(state, 2, "completion", "<p>{d.|")
+  let assert #(state, []) = typed_as(state, 3, "signatureHelp", "<p>{f(|")
+  // The editor no longer needs the second answer.
+  let assert #(state, [ToEditor(second)]) =
+    typed_as(state, 4, "completion", "<p>{e.|")
+  assert json_value.get(second, ["id"]) == Ok(json_value.Int(2))
+  assert json_value.get(second, ["result"]) == Ok(json_value.Null)
+  // A question that still waits keeps its text. The correct module comes only
+  // after the last trial.
+  let #(state, _) = change(state, "didChange", file, "<p>{g")
+  let assert #(state, [ToEditor(_), third, ToGleam(_)]) =
+    language_server.from_gleam(state, empty_answer(1))
+  assert string.contains(sent_text(third), "f( todo)")
+  let assert #(state, [ToEditor(_), fourth, ToGleam(_)]) =
+    language_server.from_gleam(state, empty_answer(3))
+  assert string.contains(sent_text(fourth), "e.")
+  let assert #(state, [ToEditor(_), last, ToGleam(_)]) =
+    language_server.from_gleam(state, empty_answer(4))
+  assert sent_text(last) == correct
+  let assert #(_, [_, ToGleam(_)]) = typed_as(state, 5, "completion", "<p>{h.|")
+}
+
+pub fn another_question_gets_the_correct_module_during_a_trial_test() {
+  let #(state, _) = open("<p>{a.b}</p>")
+  let assert #(state, [_, ToGleam(_)]) =
+    typed_as(state, 1, "completion", "<p>{c.|")
+  // The text is correct again before the answer.
+  let #(state, actions) = typed_as(state, 2, "hover", "<p>{d|}</p>")
+  let assert [correct, ToGleam(_), ToGleam(hover)] = actions
+  assert string.contains(sent_text(correct), "text(d)")
+  assert json_value.get(hover, ["id"]) == Ok(json_value.Int(2))
+  let assert #(_, [ToEditor(_)]) =
+    language_server.from_gleam(state, empty_answer(1))
+}
+
+pub fn the_editor_can_cancel_a_question_that_waits_test() {
+  let #(state, _) = open("<p>{a.b}</p>")
+  let #(state, _) = typed_as(state, 1, "completion", "<p>{c.|")
+  let #(state, _) = typed_as(state, 2, "completion", "<p>{d.|")
+  let cancel = fn(id) {
+    json("{\"method\":\"$/cancelRequest\"}")
+    |> with_params([#("id", json_value.Int(id))])
+  }
+  let assert #(state, []) = language_server.from_editor(state, cancel(1))
+  let assert #(state, [ToEditor(answer)]) =
+    language_server.from_editor(state, cancel(2))
+  assert json_value.get(answer, ["id"]) == Ok(json_value.Int(2))
+  let assert #(_, [ToEditor(_), _, ToGleam(_)]) =
+    language_server.from_gleam(state, empty_answer(1))
+}
+
+pub fn the_editor_can_close_a_file_during_a_trial_test() {
+  let #(state, _) = open("<p>{a.b}</p>")
+  let #(state, _) = typed_as(state, 1, "completion", "<p>{c.|")
+  let #(state, _) = typed_as(state, 2, "completion", "<p>{d.|")
+  let #(state, _) = change(state, "didClose", file, "")
+  let #(_, actions) = language_server.from_gleam(state, empty_answer(1))
+  let assert [ToEditor(_), ToEditor(second), ToGleam(last)] = actions
+  assert json_value.get(second, ["id"]) == Ok(json_value.Int(2))
+  assert json_value.get(last, ["method"])
+    == Ok(json_value.String("textDocument/hover"))
+}
+
+pub fn a_busy_server_skips_an_outdated_text_test() {
+  let new_text = fn(file, text) {
+    let document = json_value.Object([#("uri", json_value.String(file))])
+    let change = json_value.Object([#("text", json_value.String(text))])
+    json("{\"method\":\"textDocument/didChange\"}")
+    |> with_params([
+      #("textDocument", document),
+      #("contentChanges", json_value.Array([change])),
+    ])
+  }
+  let question = fn(id) {
+    let document = json_value.Object([#("uri", json_value.String(file))])
+    json("{\"method\":\"textDocument/completion\"}")
+    |> json_value.set("id", json_value.Int(id))
+    |> with_params([
+      #("textDocument", document),
+      #("position", json(position(0, 6))),
+    ])
+  }
+  let handle = fn(state, message, later) {
+    use test_ <- language_server.from_busy_editor(state, message)
+    list.any(later, fn(message) { test_(json_value.to_string(message)) })
+  }
+  let first = new_text(file, "<p>{a.}</p>")
+  let second = new_text(file, "<p>{b.}</p>")
+  let other = new_text("file:///p/src/ui/c.gleamfc", "textDocument/didChange")
+  let #(state, _) = open("<p>{x}</p>")
+  // A newer text of this file waits, and a newer question too.
+  let later = [question(1), second, question(2)]
+  let assert #(state, []) = handle(state, first, later)
+  let assert #(state, [ToEditor(answer)]) =
+    handle(state, question(1), [second, question(2)])
+  assert json_value.get(answer, ["result"]) == Ok(json_value.Null)
+  // The diagnostics of the old module wait for the newer text.
+  let assert #(state, []) =
+    language_server.from_gleam(state, found_error("of the old module"))
+  let assert #(state, [module, ToEditor(_)]) =
+    handle(state, second, [question(2), other])
+  assert string.contains(sent_text(module), "text(b.)")
+  let assert #(_, [ToGleam(_)]) = handle(state, question(2), [other])
+}
+
 pub fn a_completion_does_not_replace_the_text_of_the_trial_test() {
   let #(state, _) = open("<p>{a}</p>")
   let #(state, actions) = typed(state, "completion", "<p>{|}</p>")
-  let assert [trial, ToGleam(_), _, _] = actions
+  let assert [trial, ToGleam(_)] = actions
   let #(start, end) = range(sent_text(trial), "|todo|")
   let answer =
     json(
@@ -1245,7 +1366,7 @@ pub fn a_completion_does_not_replace_the_text_of_the_trial_test() {
       <> end
       <> "}}}]}",
     )
-  let assert #(_, [ToEditor(answer)]) =
+  let assert #(_, [ToEditor(answer), _, _]) =
     language_server.from_gleam(state, answer)
   let assert Ok(json_value.Array([item])) = json_value.get(answer, ["result"])
   let assert Ok(range) = json_value.get(item, ["textEdit", "range"])
@@ -1268,7 +1389,12 @@ fn typed_at_start(disk: Result(String, Nil)) -> List(Action) {
   let text = "<script args='a: B'></script><p>{a.|"
   let #(state, _) =
     change(state, "didOpen", file, string.replace(text, "|", ""))
-  typed(state, "completion", text).1
+  let #(state, actions) = typed(state, "completion", text)
+  list.append(actions, language_server.from_gleam(state, empty_answer(8)).1)
+}
+
+fn empty_answer(id: Int) -> JsonValue {
+  json("{\"id\":" <> int.to_string(id) <> ",\"result\":null}")
 }
 
 fn opened_text(action: Action) -> Result(String, Nil) {
@@ -1280,22 +1406,24 @@ pub fn a_completion_in_a_file_with_an_error_from_the_start_test() {
   // The base is the generated module on the disk.
   let assert Ok(output) =
     compiler.compile("<p>b</p>", "src/ui/a.gleamfc", "ui/a")
-  let assert [trial, ToGleam(_), last, ToGleam(_)] =
+  let assert [trial, ToGleam(_), ToEditor(_), last, ToGleam(_)] =
     typed_at_start(Ok(output.module))
   let assert Ok(text) = opened_text(trial)
   assert string.contains(text, "a.")
   assert sent_text(last) == output.module
 
   // Without a module, the script makes one.
-  let assert [WriteModule(path:, text:), trial, ToGleam(_), last, ToGleam(_)] =
+  let assert [WriteModule(path:, text:), trial, ToGleam(_), ToEditor(_), ..rest] =
     typed_at_start(Error(Nil))
+  let assert [last, ToGleam(_)] = rest
   assert path == "/p/src/ui/a.gleam"
   assert string.contains(text, "pub fn view(a a: B)")
   assert sent_text(last) == text
   assert opened_text(trial) != Ok(text)
 
   // A module that a person wrote does not change.
-  let assert [ToEditor(answer)] = typed_at_start(Ok("pub fn view() { 1 }"))
+  let assert [ToEditor(answer), ToEditor(_)] =
+    typed_at_start(Ok("pub fn view() { 1 }"))
   assert json_value.get(answer, ["result"]) == Ok(json_value.Null)
 }
 
@@ -1310,9 +1438,11 @@ pub fn a_call_with_an_omitted_argument_gets_a_trial_test() {
     typed(state, "completion", text("<p>{a.|}</p>"))
   let assert #(state, [ToGleam(_)]) =
     typed(state, "completion", text("<b.view c={a.|} d={1} />"))
-  let assert #(_, [trial, ToGleam(_), last, ToGleam(_)]) =
+  let assert #(state, [trial, ToGleam(_)]) =
     typed(state, "completion", text("<b.view c={a.|} />"))
   assert string.contains(sent_text(trial), "b.view(c: a., d: b.default_d())")
+  let assert #(_, [ToEditor(_), last, ToGleam(_)]) =
+    language_server.from_gleam(state, empty_answer(8))
   assert string.contains(sent_text(last), "b.view(c: a.)")
 }
 

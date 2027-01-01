@@ -90,9 +90,32 @@ export function run_server(executable, args, state, from_editor, from_program) {
   });
   program.on("exit", (code) => process.exit(code ?? 1));
   program.stdin.on("error", () => {});
-  read_messages(process.stdin, (text) => (state = from_editor(program, state, text)));
+  // The messages of the editor wait in a queue, so that the server can skip a
+  // text if a newer one is already there. Each step is its own task, because
+  // new messages can come between two steps.
+  const queue = [];
+  let is_running = false;
+  let is_stopped = false;
+  const has_later = (test) => queue.some(test);
+  const run = () => {
+    if (is_running) return;
+    is_running = true;
+    setImmediate(() => {
+      is_running = false;
+      if (queue.length > 0) state = from_editor(program, state, queue.shift(), has_later);
+      if (queue.length > 0) run();
+      else if (is_stopped) stop(0);
+    });
+  };
+  read_messages(process.stdin, (text) => {
+    queue.push(text);
+    run();
+  });
   read_messages(program.stdout, (text) => (state = from_program(program, state, text)));
-  process.stdin.on("end", () => stop(0));
+  process.stdin.on("end", () => {
+    is_stopped = true;
+    run();
+  });
 }
 
 export function send_editor(text) {

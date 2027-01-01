@@ -90,6 +90,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8iii. Text that is not complete | While a person types, the editor lists the names in Gleam code, although an end tag, a bracket, or an argument is missing. For code such as `name <>` or `f(a`, gleamfc gives its own message at the exact place. Before, Gleam reported the generated code. | Done |
 | 8jjj. File with an error from the start | The editor lists the names in Gleam code also if the file has an error when you open it. The base is the generated module on the disk, or a module with only the script. | Done |
 | 8kkk. Error above the cursor | The editor lists the names in Gleam code also if there is an error above the cursor. The question to Gleam has only the parts that can give names to the code at the cursor, so the answer is also faster in a large file. | Done |
+| 8lll. Fast typing | The language server asks Gleam only one question about unfinished code at a time, and only the newest one waits. It also skips a text if a newer one is already there. Before, each list waited for all older ones, up to 15 seconds in a large file. | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
 | 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |

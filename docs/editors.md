@@ -164,6 +164,8 @@ Thus, an error at a different place does not stop the list, also if it is above 
 
 The help for the arguments of a function works in the same way.
 
+If you type faster than the server can answer, it skips the older questions and texts, and it answers the newest question. Thus, the list does not stay behind your text.
+
 In a pattern, for example after `{:is`, `gleam lsp` gives no list.
 
 The list does not have names that only your project knows, for example a `data-` attribute or a custom element from a different library. You can write them, because the compiler accepts each name.

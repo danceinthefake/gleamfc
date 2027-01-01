@@ -111,16 +111,23 @@ run_server(Executable, Arguments, State, FromEditor, FromProgram) ->
             ok = io:setopts(standard_io, [binary, {encoding, latin1}]),
             Server = self(),
             spawn_link(fun() -> read_editor(Server, 0) end),
-            server_loop(Program, <<>>, State, FromEditor, FromProgram)
+            server_loop(Program, <<>>, [], State, FromEditor, FromProgram)
     end.
 
-server_loop(Program, Data, State, FromEditor, FromProgram) ->
+%% The messages of the editor wait in a queue, so that the server can skip a
+%% text if a newer one is already there. It reads all messages that are there
+%% before it handles the first one of the queue.
+server_loop(Program, Data, Queue, State, FromEditor, FromProgram) ->
+    Wait =
+        case Queue of
+            [] -> infinity;
+            _ -> 0
+        end,
     receive
         {editor, Text} ->
-            NewState = FromEditor(Program, State, Text),
-            server_loop(Program, Data, NewState, FromEditor, FromProgram);
+            server_loop(Program, Data, Queue ++ [Text], State, FromEditor, FromProgram);
         editor_stopped ->
-            erlang:halt(0);
+            server_loop(Program, Data, Queue ++ [stop], State, FromEditor, FromProgram);
         {Program, {data, Chunk}} ->
             {Texts, Rest} = messages(<<Data/binary, Chunk/binary>>, []),
             NewState = lists:foldl(
@@ -128,9 +135,20 @@ server_loop(Program, Data, State, FromEditor, FromProgram) ->
                 State,
                 Texts
             ),
-            server_loop(Program, Rest, NewState, FromEditor, FromProgram);
+            server_loop(Program, Rest, Queue, NewState, FromEditor, FromProgram);
         {Program, {exit_status, Status}} ->
             erlang:halt(Status)
+    after Wait ->
+        case Queue of
+            [stop | _] ->
+                erlang:halt(0);
+            [Text | Later] ->
+                HasLater = fun(Test) ->
+                    lists:any(fun(Other) -> Other =/= stop andalso Test(Other) end, Later)
+                end,
+                NewState = FromEditor(Program, State, Text, HasLater),
+                server_loop(Program, Data, Later, NewState, FromEditor, FromProgram)
+        end
     end.
 
 %% Reads the messages of the editor from the standard input.
