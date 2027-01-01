@@ -26,6 +26,7 @@ const together = {
   fuzz: (job) => job.browser(`run.mjs --seed=${Math.floor(Math.random() * 1_000_000)}`, "fuzz"),
   private: noPrivateText,
   async documents(job) {
+    fullLinks(job);
     if (spawnSync("docgraph", ["--version"]).error) return job.skip("docgraph is not installed");
     // In the repository, docgraph reads no ignored files.
     await job.run("docgraph check .", root);
@@ -119,6 +120,22 @@ async function noPrivateText(job) {
       const isPrivate = texts.some((text) => line.includes(text)) || /\/(home|users)\/\w/.test(line);
       if (isPrivate) job.fail(`${file}:${index + 1} has personal information`);
     });
+  }
+}
+
+/** The README is also on Hex, so it has full links to this repository. docgraph reads only their anchors. */
+function fullLinks(job) {
+  const [, user, repo] = readFileSync(join(root, "gleam.toml"), "utf8").match(/user = "(.+?)", repo = "(.+?)"/);
+  const link = new RegExp(`(?:github\\.com/${user}/${repo}/(?:blob|tree)|githubusercontent\\.com/${user}/${repo})/main/([^)#"\\s]+)(?:#([\\w-]+))?`, "g");
+  for (const file of files().filter((file) => file.endsWith(".md"))) {
+    const text = readFileSync(join(root, file), "utf8");
+    for (const [url, path, anchor] of text.matchAll(link)) {
+      const target = join(root, path);
+      // blessing-perf: allow there are only some links with an anchor
+      const isCorrect = existsSync(target) && (!anchor || readFileSync(target, "utf8").includes(`<a id="${anchor}"></a>`));
+      if (!isCorrect) job.fail(`${file} has a wrong link: ${url}`);
+    }
+    if (file === "README.md" && /\]\((?!https?:|#)/.test(text)) job.fail("README.md has a link that is not complete, so it does not work on Hex");
   }
 }
 

@@ -125,7 +125,8 @@ export async function edit(name, steps) {
       }
     }
     if (method === "codeAction") {
-      const moved = (result ?? []).filter(({ title }) => /^(Extract|Wrap in block)/.test(title));
+      // "Extract function" changes the code, because it gives a name to `fn(a) { ... }`.
+      const moved = (result ?? []).filter(({ title }) => /^(Extract variable|Extract constant|Wrap in block)$/.test(title));
       for (const { title, edit } of moved) {
         for (const [uri, edits] of Object.entries(edit?.changes ?? {})) {
           const old = edits.map(({ range }) => compact(partOf(textOf(uri), range))).join("");

@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" alt="gleamfc logo" width="240"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/danceinthefake/gleamfc/main/assets/logo.svg" alt="gleamfc logo" width="240"></p>
 
 # gleamfc
 
@@ -66,7 +66,7 @@ pub fn main() {
 <a id="readme-modes"></a>
 ## Rendering modes
 
-The generated views call only Lustre, so they compile for JavaScript and for Erlang. One component works for client-side rendering (CSR, a single-page app), server-side rendering (SSR), and static site generation (SSG). The browser takes over (hydrates) the server HTML. A component with local state can also run on the server as a Lustre server component. See [docs/rendering-modes.md](docs/rendering-modes.md) and [examples/fullstack](examples/fullstack).
+The generated views call only Lustre, so they compile for JavaScript and for Erlang. One component works for client-side rendering (CSR, a single-page app), server-side rendering (SSR), and static site generation (SSG). The browser takes over (hydrates) the server HTML. A component with local state can also run on the server as a Lustre server component. See [docs/rendering-modes.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/rendering-modes.md) and [examples/fullstack](https://github.com/danceinthefake/gleamfc/tree/main/examples/fullstack).
 
 <a id="readme-start"></a>
 ## Quick start
@@ -83,10 +83,10 @@ You need [Gleam](https://gleam.run/getting-started/installing/) 1.19 or later, N
    cd my_app
    ```
 
-2. Add gleamfc to `[dependencies]` in `gleam.toml`. gleamfc is not on Hex yet, so use the path of your copy of this repository. This path is for a copy next to `my_app`:
+2. Add gleamfc:
 
-   ```toml
-   gleamfc = { path = "../gleamfc" }
+   ```sh
+   gleam add gleamfc
    ```
 
 3. Prepare the project. This command adds Lustre, Lustre Dev Tools, the configuration, a first component, and a test for it:
@@ -95,7 +95,7 @@ You need [Gleam](https://gleam.run/getting-started/installing/) 1.19 or later, N
    gleam run -m gleamfc -- init
    ```
 
-   If your app needs pages with their own addresses, use `init --router`. The [tutorial for apps with pages](docs/pages.md) starts with it.
+   If your app needs pages with their own addresses, use `init --router`. The [tutorial for apps with pages](https://github.com/danceinthefake/gleamfc/blob/main/docs/pages.md) starts with it.
 
 4. Start the app:
 
@@ -111,7 +111,7 @@ You need [Gleam](https://gleam.run/getting-started/installing/) 1.19 or later, N
    gleam test
    ```
 
-The [tutorial](docs/tutorial.md) continues from here and makes a small app, step by step.
+The [tutorial](https://github.com/danceinthefake/gleamfc/blob/main/docs/tutorial.md) continues from here and makes a small app, step by step.
 
 To publish the app, make the `dist` folder. It has the page, the JavaScript, and the styles:
 
@@ -141,7 +141,7 @@ You can use the same steps. `init` does not change your code, but it adds packag
    css = "assets/gleamfc.css"
    ```
 
-If you know Svelte or Vue, read [Come from Svelte or Vue](docs/from-svelte-or-vue.md). If you have Lustre views already, see [Move a Lustre app to gleamfc](docs/migrate.md).
+If you know Svelte or Vue, read [Come from Svelte or Vue](https://github.com/danceinthefake/gleamfc/blob/main/docs/from-svelte-or-vue.md). If you have Lustre views already, see [Move a Lustre app to gleamfc](https://github.com/danceinthefake/gleamfc/blob/main/docs/migrate.md).
 
 Commit the generated `.gleam` files. In CI, run `gleam run -m gleamfc -- check` to make sure that they are current. `gleam run -m gleamfc -- format` formats the script and the arguments of each component file, and `format --check` examines it in CI.
 
@@ -177,29 +177,29 @@ All top-level content outside `<script>` and `<style>` is the markup of the `vie
 | `<clicker.element start="3" />` | Use a component with local state. |
 | `<script component="my-clicker">` | Make a component with local state: a Lustre component that works with CSR, SSR, and SSG. |
 
-The [spec](docs/spec.md) gives the full rules.
+The [spec](https://github.com/danceinthefake/gleamfc/blob/main/docs/spec.md) gives the full rules.
 
 <a id="readme-docs"></a>
 ## Documents
 
 | Document | Content |
 | --- | --- |
-| [docs/tutorial.md](docs/tutorial.md) | Make a small app, step by step. Start here. |
-| [docs/pages.md](docs/pages.md) | Make an app with pages that have their own addresses, load data from a server, and send a form. |
-| [docs/testing.md](docs/testing.md) | Test the functions, the components, and the app with `gleam test`. |
-| [docs/from-svelte-or-vue.md](docs/from-svelte-or-vue.md) | One app in Svelte, Vue, and gleamfc, and the steps to move your own component. |
-| [docs/migrate.md](docs/migrate.md) | Move an existing Lustre app, one view at a time. |
-| [docs/how-it-works.md](docs/how-it-works.md) | The pipeline, with diagrams. |
-| [docs/spec.md](docs/spec.md) | The `.gleamfc` format, version 0. |
-| [docs/rendering-modes.md](docs/rendering-modes.md) | CSR, SSR, and SSG with one component, and server components. |
-| [docs/editors.md](docs/editors.md) | Set up VS Code, Vim, or Neovim. |
-| [docs/plan.md](docs/plan.md) | The phases, the decisions, and the open questions. |
-| [examples/counter](examples/counter) | A Lustre app with three components (CSR). |
-| [examples/tracker](examples/tracker) | An issue tracker: a larger app with pages, loaded data, forms, a dialog, and a chart (CSR). |
-| [examples/habits](examples/habits) | A habit tracker: data that stays in the browser, items that you move with the mouse, and keyboard shortcuts (CSR). |
-| [examples/timer](examples/timer) | A focus timer: a clock with its own state, a sound, and a chart (CSR). |
-| [examples/chat](examples/chat) | A chat for more than one person: a Lustre server component on Erlang, with no compiled JavaScript. |
-| [examples/fullstack](examples/fullstack) | One component in CSR, SSR, and SSG, and server components, with a server on the BEAM. |
+| [docs/tutorial.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/tutorial.md) | Make a small app, step by step. Start here. |
+| [docs/pages.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/pages.md) | Make an app with pages that have their own addresses, load data from a server, and send a form. |
+| [docs/testing.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/testing.md) | Test the functions, the components, and the app with `gleam test`. |
+| [docs/from-svelte-or-vue.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/from-svelte-or-vue.md) | One app in Svelte, Vue, and gleamfc, and the steps to move your own component. |
+| [docs/migrate.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/migrate.md) | Move an existing Lustre app, one view at a time. |
+| [docs/how-it-works.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/how-it-works.md) | The pipeline, with diagrams. |
+| [docs/spec.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/spec.md) | The `.gleamfc` format, version 0. |
+| [docs/rendering-modes.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/rendering-modes.md) | CSR, SSR, and SSG with one component, and server components. |
+| [docs/editors.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/editors.md) | Set up VS Code, Vim, or Neovim. |
+| [docs/plan.md](https://github.com/danceinthefake/gleamfc/blob/main/docs/plan.md) | The phases, the decisions, and the open questions. |
+| [examples/counter](https://github.com/danceinthefake/gleamfc/tree/main/examples/counter) | A Lustre app with three components (CSR). |
+| [examples/tracker](https://github.com/danceinthefake/gleamfc/tree/main/examples/tracker) | An issue tracker: a larger app with pages, loaded data, forms, a dialog, and a chart (CSR). |
+| [examples/habits](https://github.com/danceinthefake/gleamfc/tree/main/examples/habits) | A habit tracker: data that stays in the browser, items that you move with the mouse, and keyboard shortcuts (CSR). |
+| [examples/timer](https://github.com/danceinthefake/gleamfc/tree/main/examples/timer) | A focus timer: a clock with its own state, a sound, and a chart (CSR). |
+| [examples/chat](https://github.com/danceinthefake/gleamfc/tree/main/examples/chat) | A chat for more than one person: a Lustre server component on Erlang, with no compiled JavaScript. |
+| [examples/fullstack](https://github.com/danceinthefake/gleamfc/tree/main/examples/fullstack) | One component in CSR, SSR, and SSG, and server components, with a server on the BEAM. |
 
 <a id="readme-development"></a>
 ## Development
@@ -217,14 +217,16 @@ Then open <http://localhost:8000/>.
 
 This repository pins its tools in `mise.toml`. Run `mise install` to get them.
 
-After a change in the compiler, run `node run.mjs` in [fuzz](fuzz). It compares random components with plain HTML and CSS in Chromium. After a change in the command line, run `node run.mjs` in [quickstart](quickstart). It follows the steps for a new project in an empty folder. After a change in one of the two tutorials, run `node tutorial.mjs` or `node pages.mjs` there.
+After a change in the compiler, run `node run.mjs` in [fuzz](https://github.com/danceinthefake/gleamfc/tree/main/fuzz). It compares random components with plain HTML and CSS in Chromium. After a change in the command line, run `node run.mjs` in [quickstart](https://github.com/danceinthefake/gleamfc/tree/main/quickstart). It follows the steps for a new project in an empty folder. After a change in one of the two tutorials, run `node tutorial.mjs` or `node pages.mjs` there.
 
 <a id="readme-status"></a>
 ## Status
 
-Version 0 is a draft. The markup syntax and the component model are not locked. Syntax highlighting is available for VS Code, Vim, and Neovim. A language server shows errors, types, and completion while you type. Its setup is ready for Neovim. See [Language server](docs/editors.md#editors-lsp).
+This is the first version, so it needs the feedback of its first users. Before version 1.0.0, a new version can change the markup syntax and the component model. The [changelog](https://github.com/danceinthefake/gleamfc/blob/main/CHANGELOG.md) tells you what to change. Please report a problem or an idea in the [issues](https://github.com/danceinthefake/gleamfc/issues).
+
+Syntax highlighting is available for VS Code, Vim, and Neovim. A language server shows errors, types, and completion while you type. It is tested with Neovim. The VS Code extension does not start it yet, so VS Code shows only the colors and the errors of `watch`. See [Language server](https://github.com/danceinthefake/gleamfc/blob/main/docs/editors.md#editors-lsp).
 
 <a id="readme-license"></a>
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/danceinthefake/gleamfc/blob/main/LICENSE).

@@ -10,12 +10,7 @@ Make a project with the name `shopping`:
 ```sh
 gleam new shopping
 cd shopping
-```
-
-Add gleamfc to `[dependencies]` in `gleam.toml`. The path is for a copy of the gleamfc repository next to `shopping`:
-
-```toml
-gleamfc = { path = "../gleamfc" }
+gleam add gleamfc
 ```
 
 Prepare the project, and start the app:

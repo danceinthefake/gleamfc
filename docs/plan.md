@@ -95,9 +95,10 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 | 8nnn. Module and value with one name | If a module and a value have the same name, such as `issue`, the list after the dot has the names of both. Before, a finished `{issue.status_name(status)}` gave only the names of the module. | Done |
 | 8ooo. List in patterns | After `{:is ` and after ` is ` in an `{#if}`, the editor lists the patterns that fit, for example `Todo` and `Done`. The list leaves out the patterns of the other branches. It also works in a pattern, such as `{:is Ok(`. `gleam lsp` has no such list, so gleamfc uses its action "Add missing patterns". | Done |
 | 8ppp. No edits for an earlier text | After some errors, `gleam lsp` does not compile a changed module, but it still offers actions with the places of the earlier text. Such an action damages the file. gleamfc now follows which text Gleam compiled. It offers an action, and permits a rename, only if that is the newest text. | Done |
+| 8qqq. Test with Gleam 1.20.0 | The complete check passes with the final version of 1.20.0 and with 1.19.2. | Done |
 | 8e. Language server in VS Code | The VS Code extension starts the language server. | Open |
 | 8b. Slots | `{#slot name}` gives markup to an argument of a component call. The compiler scopes nested CSS rules, and it reports markup that a browser changes. See [Slots](spec.md#spec-template-slots). | Done |
-| 9. Release | Publish `gleamfc` to Hex. Hex had no package named `gleamfc` on 2026-12-22. | Open |
+| 9. Release | [gleamfc](https://hex.pm/packages/gleamfc) 0.1.0 is on Hex since 2027-01-01. See the [changelog](../CHANGELOG.md). | Done |
 
 <a id="plan-decisions"></a>
 ## Decisions for version 0
@@ -145,7 +146,7 @@ gleamfc (Gleam file components) is a community tool for Gleam. It lets you autho
 <a id="plan-open"></a>
 ## Open questions
 
-No question is open for version 0. The release in phase 9 needs a decision on where to host the repository.
+No question is open for version 0.
 
 <a id="plan-proof"></a>
 ## Proof

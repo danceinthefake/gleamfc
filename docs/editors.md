@@ -20,10 +20,11 @@ A `.gleamfc` file holds four languages: HTML-like markup, Gleam, CSS, and someti
 <a id="editors-vscode"></a>
 ## VS Code
 
-The extension is not in the marketplace. Make a package and install it:
+The extension is not in the marketplace. Get a copy of the gleamfc repository, make a package, and install it:
 
 ```sh
-cd editors/vscode
+git clone https://github.com/danceinthefake/gleamfc.git
+cd gleamfc/editors/vscode
 npx @vscode/vsce package --allow-missing-repository
 code --install-extension gleamfc-0.1.0.vsix
 ```
@@ -48,7 +49,12 @@ To see the errors of gleamfc and Gleam in the Problems panel, add this task to `
 <a id="editors-vim"></a>
 ## Vim and Neovim
 
-The folder `editors/vim` is a normal Vim package. Make a link to it from the package folder of your editor. Run the command from the root of this repository.
+The folder `editors/vim` is a normal Vim package. Get a copy of the gleamfc repository, and make a link to the folder from the package folder of your editor. Keep the copy, because the editor reads it. To get a new version, run `git pull` in the copy.
+
+```sh
+git clone https://github.com/danceinthefake/gleamfc.git
+cd gleamfc
+```
 
 For Neovim:
 

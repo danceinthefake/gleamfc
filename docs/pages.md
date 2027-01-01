@@ -12,12 +12,7 @@ Make a project with the name `cookbook`:
 ```sh
 gleam new cookbook
 cd cookbook
-```
-
-Add gleamfc to `[dependencies]` in `gleam.toml`. The path is for a copy of the gleamfc repository next to `cookbook`:
-
-```toml
-gleamfc = { path = "../gleamfc" }
+gleam add gleamfc
 ```
 
 Prepare the project with the option `--router`, and start the app:

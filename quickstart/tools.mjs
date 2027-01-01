@@ -43,12 +43,13 @@ export function follow({ document, name, target, port }) {
     return { status, output: stdout + stderr };
   }
 
-  /** Makes the project with `gleam new` and adds gleamfc. */
+  /** Makes the project with `gleam new`. In place of `gleam add gleamfc`, it adds this repository, to test the newest code. */
   async function makeProject() {
     if (await isServed()) throw new Error(`Stop the program that uses port ${port} first.`);
     rmSync(folder, { recursive: true, force: true });
     mkdirSync(folder, { recursive: true });
     run(`gleam new ${name}`, folder);
+    words("gleam add gleamfc");
     const path = `${project}/gleam.toml`;
     const toml = readFileSync(path, "utf8").replace("[dependencies]\n", '[dependencies]\ngleamfc = { path = "../../../.." }\n');
     const isErlang = target === "erlang";

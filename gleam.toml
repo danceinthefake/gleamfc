@@ -4,8 +4,8 @@ target = "javascript"
 
 description = "gleamfc (Gleam file components): a community tool that compiles HTML-like single-file components to Lustre views."
 licences = ["MIT"]
-# Set the repository before you publish to Hex.
-# repository = { type = "github", user = "", repo = "" }
+repository = { type = "github", user = "danceinthefake", repo = "gleamfc" }
+gleam = ">= 1.19.0"
 
 # Apps use only `gleamfc/component`, `gleamfc/document`, `gleamfc/event`, and
 # `gleamfc/hydration`.
