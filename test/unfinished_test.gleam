@@ -88,7 +88,7 @@ fn complete(text: String) -> Result(String, Nil) {
   let assert Ok(#(before, after)) = string.split_once(text, "|")
   let lines = string.split(before, "\n")
   let last = list.last(lines) |> result.unwrap("")
-  let at = Position(list.length(lines) - 1, string.length(last))
+  let at = Position(list.length(lines) - 1, positions.utf16_length(last))
   complete_text.at(before <> after, at)
 }
 
@@ -105,7 +105,7 @@ pub fn the_text_after_the_cursor_becomes_complete_test() {
     #("<a.view b={c.|", "<a.view b={c.} />"),
     #("<a.view>{#slot b}{c.|", "<a.view>{#slot b}{c.}{/slot}</a.view>"),
     #("{#if a.|", "{#if a.}{/if}"),
-    #("{#if a}b{:else if c.|", "{#if a}b{:else if c.}{/if}"),
+    #("{#if a}b{:else if c.|", "{#if a} {:else if c.}{/if}"),
     #("<p {#if a} id={b.|", "<p {#if a} id={b.}{/if}></p>"),
     #("<p {#if a.|", "<p {#if a.}{/if}></p>"),
     #("{#each a.|", "{#each a. as _}{/each}"),
@@ -117,8 +117,36 @@ pub fn the_text_after_the_cursor_becomes_complete_test() {
     #("{@render a.|", "{@render a.}"),
     #(
       "{a.|}\n<b>\n\n{#view c()}d{/view}\n<script>\nimport e\n</script>",
-      "{a.}\n\n\n\n<script>\nimport e\n</script>\n{#view c()}d{/view}",
+      "{a.}\n\n\n\n<script>\nimport e\n</script>\n{#view c()}{/view}",
     ),
+  ])
+  assert #(text, complete(text)) == #(text, Ok(expected))
+}
+
+pub fn only_the_needed_parts_before_the_cursor_stay_test() {
+  use #(text, expected) <- list.each([
+    // Finished parts, also with errors.
+    #("<b>a</b>\n {c and} {d.|", "        \n         {d.}"),
+    #("{#if a and b}c{/if}{d.|", "                   {d.}"),
+    #("<!-- {a --><img a>{b.|", "                  {b.}"),
+    #("<style>\n.a {{</style>\n{b.|", "       \n             \n{b.}"),
+    #("é😀{b.|", "   {b.}"),
+    // Open items. A condition with a pattern gives a name.
+    #("<p a={b and}>c<i>{d.|", "<p          > <i>{d.}</i></p>"),
+    #("<a.view b={c}>d{e.|", "<a.view b={c}> {e.}</a.view>"),
+    #("{#if a and b}c{d.|", "{#if True   } {d.}{/if}"),
+    #("{#if a is Ok(b)}c{d.|", "{#if a is Ok(b)} {d.}{/if}"),
+    #("{#if abc}{d.|", "{#if abc}{d.}{/if}"),
+    #("{#if a}b{:else if c and d}{e.|", "{#if a} {:else if True   }{e.}{/if}"),
+    // Only the branch of the cursor.
+    #("{#case a}{:is b}c{:is d}{e.|", "{#case a}        {:is d}{e.}{/case}"),
+    // A name of `{@let}` ends with the item around it.
+    #("{@let a = b}c{d.|", "{@let a = b} {d.}"),
+    #("<p>{@let a = b}</p>{d.|", "                   {d.}"),
+    #("<p>{@let a = b}<b>c</b>{d.|", "<p>{@let a = b}        {d.}</p>"),
+    // The start of each small view, and the script.
+    #("{#view a(b: C)}{d and}{/view}{e.|", "{#view a(b: C)}       {/view}{e.}"),
+    #("<script>\nlet a</script>b{c.|", "<script>\nlet a</script> {c.}"),
   ])
   assert #(text, complete(text)) == #(text, Ok(expected))
 }
@@ -130,6 +158,10 @@ pub fn each_complete_text_compiles_test() {
     "{#each a as b (b.|", "{#case a.|", "{#case a}{:is b}{b.|", "{#key a.|",
     "{@let a = b.|", "{@render a.|", "{|", "{#if |", "{a <> |", "{f(|",
     "{a.|}\n<b>\n{#view c()}d{/view}\n<script>\nimport e\n</script>",
+    "{#if a and b}c{d.|", "{#if a}b{:else if c and d}{e.|",
+    "{#case a}{:is b}{c and}{:is d}{e.|", "<p a={b and}><i>{c.|",
+    "{#view a(b: C)}{d and}{/view}<ul>x<li><b></li>{e.|",
+    "{a.|}\n{#view c(d: E)}{f and}{/view}",
   ])
   let assert Ok(source) = complete(text)
   let compiled =

@@ -9,6 +9,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import gleamfc/cursor.{type Cursor}
+import gleamfc/language_server/positions
 import gleamfc/template
 import gleamfc/text
 
@@ -26,7 +27,14 @@ pub type Place {
   /// Gleam code in the markup, from its `{` to the cursor. Only `at_exact_end`
   /// has it. `block` is the block that starts with this code, for example `if`
   /// or `@let`. `closing` is the text that closes all other open items.
-  OpenCode(code: String, block: String, closing: String, in_class: Bool)
+  /// `needed` has the parts of the text that can give names to this code.
+  OpenCode(
+    code: String,
+    block: String,
+    closing: String,
+    in_class: Bool,
+    needed: List(Part),
+  )
   /// The name after `{#`, `{:`, `{/`, or `{@`. The prefix has these signs.
   Block(prefix: String, open: List(Open))
   /// The same in a tag, where only `{#if}` is permitted. `in_if` is True after
@@ -44,6 +52,15 @@ pub type Open {
   OpenBlock(name: String)
 }
 
+/// A part of the text before the cursor. `chars` has as many characters and
+/// lines as the part in the file, but an error in it can be gone. The `scope`
+/// tells when the code at the cursor no longer needs the part: 0 is never, 1 is
+/// the top of the file, and each open item has one for its start and one for
+/// its content.
+pub type Part {
+  Part(scope: Int, line: Int, column: Int, chars: List(String))
+}
+
 /// The place at the end of a text. The first item of `open` is the innermost
 /// one.
 pub fn at_end(text: String) -> Place {
@@ -55,31 +72,34 @@ pub fn at_end(text: String) -> Place {
 
 /// The same as `at_end`, but code in the markup has more data.
 pub fn at_exact_end(text: String) -> Place {
-  content(cursor.new(text, 1, 1), [])
+  content(cursor.new(text, 1, 1), [], [])
 }
 
-fn content(cur: Cursor, open: List(Open)) -> Place {
+/// Reads text, tags, and blocks. `needed` has the parts that the code after the
+/// cursor can need, the last one first.
+fn content(cur: Cursor, open: List(Open), needed: List(Part)) -> Place {
   let #(_, cur) = cursor.take_while(cur, fn(c) { c != "<" && c != "{" })
   use <- bool.guard(cursor.is_end(cur), Other)
   let is_comment = cursor.starts_with(cur, "<!--")
-  use <- bool.lazy_guard(is_comment, fn() { skip_to(cur, "-->", open, Other) })
+  use <- bool.lazy_guard(is_comment, fn() {
+    case cursor.take_until(cur, "-->") {
+      Ok(#(_, rest)) -> content(cursor.skip(rest, "-->"), open, needed)
+      Error(Nil) -> Other
+    }
+  })
   use <- bool.lazy_guard(cursor.starts_with(cur, "</"), fn() {
     let #(name, rest) = cursor.take_while(cursor.skip(cur, "</"), is_tag_char)
     case cursor.is_end(rest) {
       True -> ClosingTag(name, open)
-      False -> content(rest, close(open, OpenTag(name)))
+      False -> {
+        let open = close(open, OpenTag(name))
+        content(rest, open, still_needed(needed, open))
+      }
     }
   })
   case cursor.peek(cur) {
-    Ok("<") -> tag(cur, open)
-    _ -> braces(cur, open)
-  }
-}
-
-fn skip_to(cur: Cursor, stop: String, open: List(Open), or: Place) -> Place {
-  case cursor.take_until(cur, stop) {
-    Ok(#(_, rest)) -> content(cursor.skip(rest, stop), open)
-    Error(Nil) -> or
+    Ok("<") -> tag(cur, open, needed)
+    _ -> braces(cur, open, needed)
   }
 }
 
@@ -98,11 +118,11 @@ fn is_tag_char(char: String) -> Bool {
 
 // TAGS ------------------------------------------------------------------------
 
-fn tag(cur: Cursor, open: List(Open)) -> Place {
+fn tag(cur: Cursor, open: List(Open), needed: List(Part)) -> Place {
   let is_block = open == [] && template.is_block_start(cur)
   let #(name, rest) = cursor.take_while(cursor.advance(cur), is_tag_char)
   use <- bool.guard(cursor.is_end(rest), Tag(name, open))
-  use <- bool.lazy_guard(name == "", fn() { content(rest, open) })
+  use <- bool.lazy_guard(name == "", fn() { content(rest, open, needed) })
   let block_name = case is_block {
     True -> "<" <> name
     False -> name
@@ -114,18 +134,36 @@ fn tag(cur: Cursor, open: List(Open)) -> Place {
         True -> " />"
         False -> "></" <> name <> ">"
       }
-      place |> closed_by(end) |> closed_by(closing(open))
+      place |> closed_by(end) |> in_item(cur, open, needed)
     }
     Ok(#(is_closed, rest)) -> {
-      let in_text = case is_block && name == "script" {
-        True -> Code
-        False -> Other
-      }
+      let is_script = is_block && name == "script"
       let is_closed = is_closed || is_void(name)
       case name {
-        _ if is_closed -> content(rest, open)
-        "script" | "style" -> skip_to(rest, "</" <> name <> ">", open, in_text)
-        _ -> content(rest, [OpenTag(name), ..open])
+        _ if is_closed && is_script ->
+          content(rest, open, [part(cur, between(cur, rest), 0), ..needed])
+        _ if is_closed -> content(rest, open, needed)
+        "script" | "style" -> {
+          let stop = "</" <> name <> ">"
+          case cursor.take_until(rest, stop), is_script {
+            Error(Nil), True -> Code
+            Error(Nil), False -> Other
+            Ok(#(_, rest)), _ -> {
+              let rest = cursor.skip(rest, stop)
+              let needed = case is_script {
+                True -> [part(cur, between(cur, rest), 0), ..needed]
+                False -> needed
+              }
+              content(rest, open, needed)
+            }
+          }
+        }
+        _ -> {
+          let open = [OpenTag(name), ..open]
+          let start = tag_start(between(cur, rest), name)
+          let scope = content_scope(open) - 1
+          content(rest, open, [part(cur, start, scope), ..needed])
+        }
       }
     }
   }
@@ -140,6 +178,22 @@ fn closed_by(place: Place, end: String) -> Place {
   case place {
     OpenCode(..) -> OpenCode(..place, closing: place.closing <> end)
     _ -> place
+  }
+}
+
+/// Adds what is around the tag or the braces that start at `start`.
+fn in_item(
+  place: Place,
+  start: Cursor,
+  open: List(Open),
+  needed: List(Part),
+) -> Place {
+  case closed_by(place, closing(open)) {
+    OpenCode(..) as place -> {
+      let needed = [part(start, start.chars, content_scope(open)), ..needed]
+      OpenCode(..place, needed: list.reverse(needed))
+    }
+    place -> place
   }
 }
 
@@ -250,12 +304,15 @@ fn block_expression(
     "#" -> name
     _ -> ""
   }
-  Error(OpenCode(
-    string.concat(code.chars),
-    block:,
-    closing: "",
-    in_class: False,
-  ))
+  Error(
+    OpenCode(
+      string.concat(code.chars),
+      block:,
+      closing: "",
+      in_class: False,
+      needed: [],
+    ),
+  )
 }
 
 /// An expression in the value of an attribute.
@@ -318,7 +375,7 @@ fn quoted(
 
 // BLOCKS ----------------------------------------------------------------------
 
-fn braces(cur: Cursor, open: List(Open)) -> Place {
+fn braces(cur: Cursor, open: List(Open), needed: List(Part)) -> Place {
   let rest = cursor.advance(cur)
   case cursor.peek(rest) {
     Ok("#" as sign) | Ok(":" as sign) | Ok("/" as sign) | Ok("@" as sign) -> {
@@ -329,22 +386,59 @@ fn braces(cur: Cursor, open: List(Open)) -> Place {
         Error(Nil) if sign == "#" && name == "slot" -> slot(after, open)
         Error(Nil) ->
           case block_expression(cur, sign, name) {
-            Error(place) -> closed_by(place, closing(open))
+            Error(place) -> in_item(place, cur, open, needed)
             Ok(_) -> Code
           }
-        Ok(#(_, rest)) ->
-          case sign {
-            "#" -> content(rest, [OpenBlock(name), ..open])
-            "/" if name != "" -> content(rest, close(open, OpenBlock(name)))
-            _ -> content(rest, open)
-          }
+        Ok(#(_, rest)) -> after_block(cur, rest, sign, name, open, needed)
       }
     }
     _ ->
       case expression(cur) {
-        Ok(rest) -> content(rest, open)
-        Error(place) -> closed_by(place, closing(open))
+        Ok(rest) -> content(rest, open, needed)
+        Error(place) -> in_item(place, cur, open, needed)
       }
+  }
+}
+
+/// Goes on after the braces of a block. Code after a small view can call it, so
+/// its start and its end stay, but its markup does not.
+fn after_block(
+  start: Cursor,
+  rest: Cursor,
+  sign: String,
+  name: String,
+  open: List(Open),
+  needed: List(Part),
+) -> Place {
+  let chars = between(start, rest)
+  case sign {
+    "#" -> {
+      let open = [OpenBlock(name), ..open]
+      let scope = case name {
+        "view" -> 0
+        _ -> content_scope(open) - 1
+      }
+      let needed = [part(start, block_start(chars, name), scope), ..needed]
+      content(rest, open, needed)
+    }
+    "/" if name != "" -> {
+      let open = close(open, OpenBlock(name))
+      let needed = still_needed(needed, open)
+      case name {
+        "view" -> content(rest, open, [part(start, chars, 0), ..needed])
+        _ -> content(rest, open, needed)
+      }
+    }
+    // The names of one branch do not go to the next one.
+    ":" -> {
+      let scope = content_scope(open)
+      let needed = list.filter(needed, fn(part) { part.scope < scope })
+      let branch = part(start, block_start(chars, name), scope)
+      content(rest, open, [branch, ..needed])
+    }
+    _ if name == "let" ->
+      content(rest, open, [part(start, chars, content_scope(open)), ..needed])
+    _ -> content(rest, open, needed)
   }
 }
 
@@ -358,6 +452,86 @@ fn slot(cur: Cursor, open: List(Open)) -> Place {
     True -> Slot(name, call)
     False -> Code
   }
+}
+
+// NEEDED PARTS ----------------------------------------------------------------
+
+/// The parts that stay after the end of an item.
+fn still_needed(needed: List(Part), open: List(Open)) -> List(Part) {
+  let content = content_scope(open)
+  list.filter(needed, fn(part) { part.scope <= content })
+}
+
+/// The scope of the content of the innermost open item.
+fn content_scope(open: List(Open)) -> Int {
+  2 * list.length(open) + 1
+}
+
+fn part(start: Cursor, chars: List(String), scope: Int) -> Part {
+  Part(scope:, line: start.line, column: start.column, chars:)
+}
+
+/// The characters between two cursors of the same text.
+fn between(start: Cursor, end: Cursor) -> List(String) {
+  between_loop(start, end, [])
+}
+
+fn between_loop(cur: Cursor, end: Cursor, found: List(String)) -> List(String) {
+  let is_before =
+    cur.line < end.line || cur.line == end.line && cur.column < end.column
+  case cursor.peek(cur) {
+    Ok(char) if is_before ->
+      between_loop(cursor.advance(cur), end, [char, ..found])
+    _ -> list.reverse(found)
+  }
+}
+
+/// White space with the size of a character, so that no position changes.
+pub fn blank(char: String) -> String {
+  case char {
+    "\n" -> char
+    _ -> string.repeat(" ", positions.utf16_length(char))
+  }
+}
+
+/// An opening tag. Only the arguments of a component can give names and types
+/// to its content, so an HTML element has no attributes here.
+fn tag_start(chars: List(String), name: String) -> List(String) {
+  use <- bool.guard(string.contains(name, "."), chars)
+  let #(start, rest) = list.split(chars, string.length(name) + 1)
+  let attributes = list.take(rest, list.length(rest) - 1)
+  list.flatten([start, list.map(attributes, blank), [">"]])
+}
+
+/// The start of a block or of a branch. A condition with no pattern gives no
+/// names, so `True` takes its place. Then, an error in it stops nothing.
+fn block_start(chars: List(String), name: String) -> List(String) {
+  let #(start, code) = case name {
+    "if" -> list.split(chars, string.length("{#if"))
+    "else" -> list.split(chars, string.length("{:else if"))
+    _ -> #(chars, [])
+  }
+  let #(space, condition) = list.split_while(code, cursor.is_space)
+  let #(first, rest) = list.split(condition, 4)
+  let words =
+    list.map(condition, fn(char) {
+      case cursor.is_space(char) {
+        True -> " "
+        False -> char
+      }
+    })
+    |> string.concat
+    |> string.split(" ")
+  let has_space = list.length(first) == 4 && rest != []
+  use <- bool.guard(!has_space || list.contains(words, "is"), chars)
+  let rest = list.take(rest, list.length(rest) - 1)
+  list.flatten([
+    start,
+    space,
+    ["T", "r", "u", "e"],
+    list.map(rest, blank),
+    ["}"],
+  ])
 }
 
 // AFTER THE CURSOR ------------------------------------------------------------

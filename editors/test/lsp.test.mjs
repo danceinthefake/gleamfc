@@ -312,6 +312,8 @@ async function completesUnfinishedText(client, edit) {
     "<b>{model.|", "<b title={model.|", "{#if model.|", "{#each model.|", "{#case model.|",
     "{@let count = model.|", "{int.to_string(model.|", "<panel.view items={model.|",
     "<panel.view items={model.|} />",
+    // An error above the cursor, in a finished part or in an open item.
+    "{#if a and b}é{/if}<i>{f(</i>}</i><b>{model.|", "{#if a and b}<b title={c and}>{model.|",
   ];
   for (const typed of cases) {
     const text = edit(`${typed.replace("|", "")}CUT`).replace(typed.endsWith("/>") ? "CUT" : /CUT[^]*/, "");
