@@ -10,6 +10,7 @@ import gleam/result
 import gleam/string
 import gleamfc/language_server/place.{OpenCode}
 import gleamfc/language_server/positions.{type Position}
+import gleamfc/sfc
 import gleamfc/text
 import gleamfc/unfinished
 
@@ -36,6 +37,20 @@ pub fn at(source: String, at: Position) -> Result(String, Nil) {
     _ -> "}"
   }
   before <> name <> ending <> end <> closing <> other_blocks(after)
+}
+
+/// A component with the script of a file and no markup. If the file has no
+/// complete script, the component is empty.
+pub fn only_script(source: String) -> String {
+  let script = {
+    use block <- result.try(sfc.only_block(source, "script"))
+    let #(line, column) = block.tag
+    let lines = string.split(source, "\n") |> list.drop(line - 1)
+    let text = string.join(lines, "\n") |> text.drop_start(column - 1)
+    use #(script, _) <- result.map(string.split_once(text, "</script>"))
+    script <> "</script>"
+  }
+  result.unwrap(script, "")
 }
 
 /// The script and the views after the cursor, because the code before it can

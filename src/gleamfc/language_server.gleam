@@ -906,7 +906,7 @@ fn ask_unfinished(
   file: String,
 ) -> Result(#(State, List(Action)), Nil) {
   use document <- result.try(dict.get(state.documents, file))
-  use <- bool.guard(document.version == 0, Error(Nil))
+  use #(document, new_files) <- result.try(with_module(state, document, file))
   let source = string.replace(document.source, "\r\n", "\n")
   let is_complete = document.positions != None
   use <- bool.guard(is_complete && !components.has_call(source), Error(Nil))
@@ -947,6 +947,7 @@ fn ask_unfinished(
     |> with_document(file, Document(..document, version:))
   let actions =
     list.flatten([
+      new_files,
       [ToGleam(module_text(uri, version - 1, output.module))],
       question,
       [
@@ -955,6 +956,33 @@ fn ask_unfinished(
       ],
     ])
   #(state, actions)
+}
+
+/// Finds a correct module for a file that had an error from the start. It is the
+/// generated module on the disk. If there is none, only the script makes a new
+/// one, because `gleam lsp` needs a file for each module.
+fn with_module(
+  state: State,
+  document: Document,
+  file: String,
+) -> Result(#(Document, List(Action)), Nil) {
+  use <- bool.guard(document.version > 0, Ok(#(document, [])))
+  use path <- result.try(to_path(module_uri(file)))
+  case state.read(path) {
+    Ok(module) ->
+      case string.starts_with(module, codegen.header_prefix) {
+        True -> Ok(#(Document(..document, module:), []))
+        False -> Error(Nil)
+      }
+    Error(Nil) -> {
+      let script = complete_text.only_script(document.source)
+      use output <- result.map(
+        compile(state, script, file) |> result.replace_error(Nil),
+      )
+      let module = output.module
+      #(Document(..document, module:), new_module(state, file, 1, module))
+    }
+  }
 }
 
 /// A question with a short answer. `gleam lsp` answers after it read the module.

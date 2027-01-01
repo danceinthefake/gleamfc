@@ -1253,6 +1253,52 @@ pub fn a_completion_does_not_replace_the_text_of_the_trial_test() {
     == Ok(Range(Position(0, 4), Position(0, 4)))
 }
 
+/// The answers after a request in a file that has an error from the start.
+fn typed_at_start(disk: Result(String, Nil)) -> List(Action) {
+  let read = fn(path) {
+    case path {
+      "/p/src/ui/a.gleam" -> disk
+      _ -> Error(Nil)
+    }
+  }
+  let state =
+    language_server.new(read:, files: fn(_) { [] }, format: fn(code) {
+      Ok(code)
+    })
+  let text = "<script args='a: B'></script><p>{a.|"
+  let #(state, _) =
+    change(state, "didOpen", file, string.replace(text, "|", ""))
+  typed(state, "completion", text).1
+}
+
+fn opened_text(action: Action) -> Result(String, Nil) {
+  let assert ToGleam(message) = action
+  json_value.get_string(message, ["params", "textDocument", "text"])
+}
+
+pub fn a_completion_in_a_file_with_an_error_from_the_start_test() {
+  // The base is the generated module on the disk.
+  let assert Ok(output) =
+    compiler.compile("<p>b</p>", "src/ui/a.gleamfc", "ui/a")
+  let assert [trial, ToGleam(_), last, ToGleam(_)] =
+    typed_at_start(Ok(output.module))
+  let assert Ok(text) = opened_text(trial)
+  assert string.contains(text, "a.")
+  assert sent_text(last) == output.module
+
+  // Without a module, the script makes one.
+  let assert [WriteModule(path:, text:), trial, ToGleam(_), last, ToGleam(_)] =
+    typed_at_start(Error(Nil))
+  assert path == "/p/src/ui/a.gleam"
+  assert string.contains(text, "pub fn view(a a: B)")
+  assert sent_text(last) == text
+  assert opened_text(trial) != Ok(text)
+
+  // A module that a person wrote does not change.
+  let assert [ToEditor(answer)] = typed_at_start(Ok("pub fn view() { 1 }"))
+  assert json_value.get(answer, ["result"]) == Ok(json_value.Null)
+}
+
 pub fn a_call_with_an_omitted_argument_gets_a_trial_test() {
   let component = "file:///p/src/ui/b.gleamfc"
   let args = "<script args='c: Int, d: Int'></script>"

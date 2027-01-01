@@ -24,12 +24,8 @@ for (const target of ["javascript", "erlang"]) {
       const { capabilities } = await client.start();
       assert.equal(capabilities.hoverProvider, true);
 
-      // An error of Gleam, with characters that are not ASCII before it.
-      const wrong = edit("é😀 {model.count}");
-      client.open(file, wrong);
-      const [error] = await client.waitFor(file, (items) => items.length > 0);
-      assert.match(error.message, /Type mismatch/);
-      assert.equal(textOf(wrong, error.range), "model.count");
+      // blessing-perf: allow the steps change the same open file in this order
+      await opensFileWithError(client);
 
       // Gleam reports a wrong condition at the generated `True` and `False`.
       const condition = edit("{#if model.count + 1}a{/if}");
@@ -291,6 +287,21 @@ async function runNeovim(name) {
   const result = JSON.parse(output);
   assert.equal(result.failed, undefined);
   return result;
+}
+
+// Opens a file that has an error from the start, and then makes another error.
+async function opensFileWithError(client) {
+  const started = edit("{model.CUT").replace(/CUT[^]*/, "");
+  client.open(file, started);
+  const names = await client.at("completion", file, started, "{model.|");
+  assert.equal((names.items ?? names).length, 4);
+
+  // An error of Gleam, with characters that are not ASCII before it.
+  const wrong = edit("é😀 {model.count}");
+  client.change(file, wrong);
+  const isMismatch = (items) => /Type mismatch/.test(items[0]?.message);
+  const [error] = await client.waitFor(file, isMismatch);
+  assert.equal(textOf(wrong, error.range), "model.count");
 }
 
 // Asks for the names after a dot in text that a person still types: an end

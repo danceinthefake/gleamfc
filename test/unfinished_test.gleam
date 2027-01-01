@@ -145,6 +145,22 @@ pub fn no_complete_text_in_other_places_test() {
   assert #(text, complete(text)) == #(text, Error(Nil))
 }
 
+pub fn only_the_script_of_a_text_with_an_error_test() {
+  use #(source, script) <- list.each([
+    #("<p>{a", ""),
+    #(
+      "<script args='a: Int'>\nimport b\n</script>\n<p>{a.",
+      "<script args='a: Int'>\nimport b\n</script>",
+    ),
+    #(
+      "<!-- <script>c</script> -->\n <script>d</script>{e",
+      "<script>d</script>",
+    ),
+    #("<script>\nimport b", ""),
+  ])
+  assert #(source, complete_text.only_script(source)) == #(source, script)
+}
+
 pub fn a_trial_makes_each_argument_optional_test() {
   let source =
     components.ComponentFile(

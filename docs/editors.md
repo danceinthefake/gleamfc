@@ -154,6 +154,8 @@ In Gleam code, for example in `{model.}`, the list comes from `gleam lsp`.
 
 You do not have to write the end of a tag or a block first. After `<p class={string.append(model.`, the list has the fields of the model, although a `)`, a `}`, and the end tag are missing. For the question to `gleam lsp`, the server closes all that is open at the cursor. If a component call does not have all its arguments yet, the server also adds them. It does this only for the question and does not change your file.
 
+This also works if the file has an error when you open it. If the file has no generated module yet, the server writes one that has only your script. The next `compile` replaces it.
+
 An error after the cursor does not stop the list. In Gleam code, an error before the cursor can stop it. The help for the arguments of a function works in the same way.
 
 In a pattern, for example after `{:is`, `gleam lsp` gives no list.
