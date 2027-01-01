@@ -1018,7 +1018,7 @@ fn ask_typed(state: State, typed: Typed) -> #(State, List(Action)) {
     list.partition(state.waiting, fn(other) { other.method == typed.method })
   let old = list.map(old, fn(other) { ToEditor(answer(other.id, Null)) })
   let state = State(..state, waiting:)
-  let needs_trial = !typed.is_complete || components.has_call(typed.source)
+  let needs_trial = !typed.is_complete || omits_argument(state, typed)
   let #(state, actions) = case needs_trial, state.trial {
     True, Some(_) -> #(
       State(..state, waiting: list.append(waiting, [typed])),
@@ -1030,6 +1030,19 @@ fn ask_typed(state: State, typed: Typed) -> #(State, List(Action)) {
     False, _ -> ask_complete(state, typed)
   }
   #(state, list.append(old, actions))
+}
+
+/// True if a component call in a complete text does not have all its arguments.
+fn omits_argument(state: State, typed: Typed) -> Bool {
+  case dict.get(state.documents, typed.file) {
+    Ok(Document(positions: Some(positions), ..)) ->
+      components.omits_argument(
+        typed.source,
+        positions.views(positions),
+        source_of(state, typed.file, _),
+      )
+    _ -> False
+  }
 }
 
 /// Asks with no trial. If the text changed after the question, no module has

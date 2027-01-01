@@ -187,7 +187,7 @@ fn block_view(node: Node) -> Result(codegen.View, Nil) {
 
 /// Finds the component calls in the markup and reads the component file of
 /// each of them. The result has the arguments that each call can omit.
-fn optional_arguments(
+pub fn optional_arguments(
   source: String,
   script: String,
   components: fn(String) -> Result(String, Nil),

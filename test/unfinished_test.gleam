@@ -213,6 +213,68 @@ pub fn a_trial_makes_each_argument_optional_test() {
   assert output.css == None
 }
 
+/// A complete text needs a trial only if a call omits an argument that has no
+/// default. In all other cases, the trial module is the same as the module.
+pub fn a_call_that_omits_an_argument_needs_a_trial_test() {
+  let source_of = fn(module) {
+    case module {
+      "x" ->
+        Ok(components.ComponentFile(
+          "<script args=\"a: String, b: Int = 1\"></script>\n{#view c(d: Element(m), children: List(Element(m)))}e{/view}",
+        ))
+      "y" ->
+        Ok(components.GleamModule(
+          "pub fn f(g g: Int) -> Element(m) {\n  todo\n}\n",
+        ))
+      _ -> Error(Nil)
+    }
+  }
+  let compile = fn(source, components) {
+    let assert Ok(output) =
+      compiler.compile_in_project(
+        source:,
+        path: "src/a.gleamfc",
+        module_name: "a",
+        components:,
+      )
+    output
+  }
+  use #(markup, omits) <- list.each([
+    #("<p>b</p>", False),
+    #("<x.view a=\"1\" />", False),
+    #("<x.view a />", False),
+    #("<x.view a=\"1\" b={2} />", False),
+    #("<x.view b={2} />", True),
+    #("{#if c}<p><x.view /></p>{/if}", True),
+    #("{#if c}<p>d</p>{:else}<x.view />{/if}", True),
+    #("<x.c>{#slot d}e{/slot}f</x.c>", False),
+    #("<x.c>{#slot d}e{/slot}</x.c>", True),
+    #("<x.c>f</x.c>", True),
+    #("<x.c>{#slot d}<x.view />{/slot}f</x.c>", True),
+    #("<y.f g={1} />", False),
+    #("<y.f />", True),
+    // gleamfc does not know these.
+    #("<z.view />", False),
+    #("<x.other />", False),
+  ])
+  let source = "<script>\nimport x\nimport y\nimport z\n</script>\n" <> markup
+  let output =
+    compile(source, fn(module) {
+      case source_of(module) {
+        Ok(components.ComponentFile(text)) -> Ok(text)
+        _ -> Error(Nil)
+      }
+    })
+  let trial =
+    compile(source, fn(module) {
+      source_of(module)
+      |> result.map(components.with_optional_arguments(module, _))
+    })
+  assert #(markup, components.omits_argument(source, output.views, source_of))
+    == #(markup, omits)
+  assert #(markup, output.module != trial.module) == #(markup, omits)
+}
+
 pub fn only_a_component_name_is_a_call_test() {
   assert components.has_call("<p><a.view /></p>")
   assert components.has_call("<.row />")

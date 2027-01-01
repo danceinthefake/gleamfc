@@ -15,7 +15,7 @@ import gleam/string
 import gleamfc/codegen
 import gleamfc/compiler
 import gleamfc/language_server/json_value.{type JsonValue, Int, Object}
-import gleamfc/sourcemap.{type SourceMap}
+import gleamfc/sourcemap.{type Places, type SourceMap}
 import gleamfc/text
 
 pub type Position {
@@ -30,8 +30,8 @@ pub opaque type Positions {
   Positions(
     map: SourceMap,
     /// The markup positions of the source map, in both directions.
-    to_source: Dict(#(Int, Int), #(Int, Int)),
-    to_generated: Dict(#(Int, Int), #(Int, Int)),
+    to_source: Places,
+    to_generated: Places,
     script: Option(Script),
     source_lines: Dict(Int, String),
     generated_lines: Dict(Int, String),
@@ -63,7 +63,7 @@ pub fn new(
   let to_source = sourcemap.markup_positions(map)
   let to_generated =
     dict.fold(to_source, dict.new(), fn(found, from, to) {
-      dict.insert(found, to, from)
+      dict.insert(found, sourcemap.key(to.0, to.1), sourcemap.from_key(from))
     })
   let script = {
     use #(content, line) <- option.then(output.script)
@@ -139,13 +139,13 @@ pub fn generated(positions: Positions, at: Position) -> Result(Position, Nil) {
 /// function goes to the left over white space, to the end of a character that
 /// has a position.
 fn near(
-  places: Dict(#(Int, Int), #(Int, Int)),
+  places: Places,
   text: String,
   line: Int,
   column: Int,
 ) -> Result(#(Int, Int), Nil) {
-  use <- result.lazy_or(dict.get(places, #(line, column)))
-  case dict.get(places, #(line, column - 1)) {
+  use <- result.lazy_or(dict.get(places, sourcemap.key(line, column)))
+  case dict.get(places, sourcemap.key(line, column - 1)) {
     Ok(#(line, column)) -> Ok(#(line, column + 1))
     Error(Nil) ->
       case string.slice(text, column - 2, 1) {
@@ -204,12 +204,12 @@ pub fn source_range(positions: Positions, range: Range) -> Result(Range, Nil) {
   case source_place(positions, start.0, start.1), last {
     Ok(from), Ok(to) -> Ok(between(positions, from, to))
     from, _ -> {
+      let start = sourcemap.key(start.0, start.1)
+      let end = sourcemap.key(end.0, end.1)
       let inside =
         dict.to_list(positions.to_source)
-        |> list.filter(fn(pair) {
-          compare(pair.0, start) != order.Lt && compare(pair.0, end) == order.Lt
-        })
-        |> list.sort(fn(a, b) { compare(a.0, b.0) })
+        |> list.filter(fn(pair) { pair.0 >= start && pair.0 < end })
+        |> list.sort(fn(a, b) { int.compare(a.0, b.0) })
       case from, inside {
         Ok(from), _ -> {
           let to = list.last(inside) |> result.map(fn(pair) { pair.1 })

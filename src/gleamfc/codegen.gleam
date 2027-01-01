@@ -999,7 +999,7 @@ fn labeled_call(
   scope: Option(String),
 ) -> String {
   let #(slots, children) = split_slots(children)
-  let slots =
+  let slot_arguments =
     list.map(slots, fn(slot) {
       let #(name, parameters, nodes) = slot
       let body = group(nodes, aliases, scope)
@@ -1014,7 +1014,7 @@ fn labeled_call(
       }
     })
   let arguments =
-    list.filter_map(attributes, call_argument) |> list.append(slots)
+    list.filter_map(attributes, call_argument) |> list.append(slot_arguments)
   let arguments = case children {
     [] -> arguments
     _ ->
@@ -1030,16 +1030,52 @@ fn labeled_call(
     _ -> #(module <> ".", function)
   }
   let omitted =
-    list.key_find(aliases.optional, function)
-    |> result.unwrap([])
-    |> list.filter(fn(label) {
-      !list.any(arguments, string.starts_with(_, label <> ": "))
-    })
+    omitted(function, attributes, slots, children, aliases.optional)
     |> list.map(fn(label) {
       label <> ": " <> module <> default_function(name, label) <> "()"
     })
   let arguments = list.append(arguments, omitted)
   called <> "(" <> string.join(arguments, ", ") <> ")"
+}
+
+/// The arguments in `optional` that a call does not give.
+fn omitted(
+  function: String,
+  attributes: List(Attribute),
+  slots: List(#(String, List(String), List(Node))),
+  children: List(Node),
+  optional: List(#(String, List(String))),
+) -> List(String) {
+  use label <- list.filter(
+    list.key_find(optional, function) |> result.unwrap([]),
+  )
+  let is_attribute =
+    list.any(attributes, fn(attribute) {
+      case attribute {
+        Value(name:, ..) | Flag(name:) -> name == label
+        _ -> False
+      }
+    })
+  let is_slot = list.any(slots, fn(slot) { slot.0 == label })
+  let is_children = label == "children" && children != []
+  !is_attribute && !is_slot && !is_children
+}
+
+/// True if a component call in the views omits an argument in `optional`.
+pub fn omits_argument(
+  views: List(View),
+  optional: List(#(String, List(String))),
+) -> Bool {
+  use <- bool.guard(list.all(optional, fn(view) { view.1 == [] }), False)
+  use view <- list.any(views)
+  use node <- list.any(all_nodes(view.nodes))
+  case node {
+    Call(function:, attributes:, children:) -> {
+      let #(slots, children) = split_slots(children)
+      omitted(function, attributes, slots, children, optional) != []
+    }
+    _ -> False
+  }
 }
 
 /// Splits the children of a component call into the slots and the others.

@@ -23,10 +23,15 @@ import gleamfc/template.{
 }
 import gleamfc/text
 
+/// Positions by the `key` of a different position.
+pub type Places =
+  Dict(Int, #(Int, Int))
+
 pub opaque type SourceMap {
   SourceMap(
-    /// The source position of each character of the markup code.
-    markup: Dict(#(Int, Int), #(Int, Int)),
+    /// The source position of each character of the markup code. The key is
+    /// the `key` of its position in the generated module.
+    markup: Places,
     /// The script lines of the generated module and of the source, for a
     /// position in the script.
     generated_lines: List(String),
@@ -190,12 +195,12 @@ fn view_source(
 
 /// Finds the name of a `{#view}`, so that an editor can go to it.
 fn locate_name(
-  found: Dict(#(Int, Int), #(Int, Int)),
+  found: Places,
   view: codegen.View,
   code: List(Mark),
   source: List(Mark),
   shadowed: List(String),
-) -> Dict(#(Int, Int), #(Int, Int)) {
+) -> Places {
   let name = squeeze(view.name)
   let function = codegen.function_name(view.name, shadowed)
   let prefix = string.drop_end(function, string.length(view.name))
@@ -223,13 +228,25 @@ pub fn lookup(
     True ->
       lookup_script(map, line, column)
       |> result.lazy_or(fn() { lookup_statement(map, line, column) })
-    False -> dict.get(map.markup, #(line, column))
+    False -> dict.get(map.markup, key(line, column))
   }
+}
+
+/// One number for a line and a column. A large file has thousands of positions,
+/// and a `Dict` is much faster with a number than with a tuple. No line has ten
+/// million characters.
+pub fn key(line: Int, column: Int) -> Int {
+  line * 10_000_000 + column
+}
+
+/// The line and the column of a `key`.
+pub fn from_key(key: Int) -> #(Int, Int) {
+  #(key / 10_000_000, key % 10_000_000)
 }
 
 /// Each character of the markup code: its place in the generated module and
 /// its place in the component file.
-pub fn markup_positions(map: SourceMap) -> Dict(#(Int, Int), #(Int, Int)) {
+pub fn markup_positions(map: SourceMap) -> Places {
   map.markup
 }
 
@@ -601,13 +618,13 @@ type Mark {
 /// search continues after the previous fragment. If it finds nothing there,
 /// it starts again at the start of the text.
 fn locate(
-  found: Dict(#(Int, Int), #(Int, Int)),
+  found: Places,
   fragments: List(Fragment),
   generated: List(Mark),
   source: List(Mark),
   all_generated: List(Mark),
   all_source: List(Mark),
-) -> Dict(#(Int, Int), #(Int, Int)) {
+) -> Places {
   case fragments {
     [] -> found
     [Swapped(moved:, others:), ..rest] -> {
@@ -642,13 +659,9 @@ fn locate(
 }
 
 /// Adds the positions of code that is in both files.
-fn pair_marks(
-  found: Dict(#(Int, Int), #(Int, Int)),
-  from: List(Mark),
-  to: List(Mark),
-) -> Dict(#(Int, Int), #(Int, Int)) {
+fn pair_marks(found: Places, from: List(Mark), to: List(Mark)) -> Places {
   use found, #(from, to) <- list.fold(list.zip(from, to), found)
-  dict.insert(found, #(from.line, from.column), #(to.line, to.column))
+  dict.insert(found, key(from.line, from.column), #(to.line, to.column))
 }
 
 /// Finds the fragments one after the other. A fragment that is not there has
@@ -716,11 +729,11 @@ fn in_source(
 /// Finds the default of each optional argument. In the generated module, it is
 /// the body of its own function.
 fn locate_defaults(
-  found: Dict(#(Int, Int), #(Int, Int)),
+  found: Places,
   view: codegen.View,
   generated: List(Mark),
   source: List(Mark),
-) -> Dict(#(Int, Int), #(Int, Int)) {
+) -> Places {
   use found, parameter <- list.fold(text.split_top_level(view.args, ","), found)
   let places = {
     use #(declaration, code) <- result.try(string.split_once(parameter, "="))
@@ -978,7 +991,7 @@ fn blank_loop(source: String, done: List(String)) -> String {
     Ok(#(before, open, rest, close)) -> {
       let #(tag, content) = case open {
         "<!--" -> #("", rest)
-        _ -> split_tag(text.graphemes(rest), "", [])
+        _ -> split_tag(rest, "")
       }
       let #(content, rest) =
         string.split_once(content, close) |> result.unwrap(#(content, ""))
@@ -989,32 +1002,33 @@ fn blank_loop(source: String, done: List(String)) -> String {
 
 /// Splits the text after `<script` or `<style` at the end of the tag. A `>`
 /// in a quoted value does not end the tag.
-fn split_tag(
-  chars: List(String),
-  quote: String,
-  taken: List(String),
-) -> #(String, String) {
-  case chars {
-    [] -> #(string.concat(list.reverse(taken)), "")
-    [">", ..rest] if quote == "" -> #(
-      string.concat(list.reverse([">", ..taken])),
-      string.concat(rest),
-    )
-    [char, ..rest] -> {
-      let quote = case char, quote {
-        "\"", "" | "'", "" -> char
-        _, _ if char == quote -> ""
-        _, _ -> quote
+fn split_tag(content: String, before: String) -> #(String, String) {
+  case string.split_once(content, ">") {
+    Error(Nil) -> #(before <> content, "")
+    Ok(#(part, rest)) -> {
+      let tag = before <> part <> ">"
+      case open_quote(text.graphemes(tag), "") {
+        "" -> #(tag, rest)
+        _ -> split_tag(rest, tag)
       }
-      split_tag(rest, quote, [char, ..taken])
     }
   }
 }
 
-fn spaces(text: String) -> String {
-  text
+/// The quote that has no end, or an empty text.
+fn open_quote(chars: List(String), quote: String) -> String {
+  use quote, char <- list.fold(chars, quote)
+  case char, quote {
+    "\"", "" | "'", "" -> char
+    _, _ if char == quote -> ""
+    _, _ -> quote
+  }
+}
+
+fn spaces(content: String) -> String {
+  content
   |> string.split("\n")
-  |> list.map(fn(line) { string.repeat(" ", string.length(line)) })
+  |> list.map(fn(line) { string.repeat(" ", text.length(line)) })
   |> string.join("\n")
 }
 
@@ -1199,12 +1213,12 @@ fn places_between(
   start: #(Int, Int),
   end: #(Int, Int),
 ) -> List(#(Int, Int)) {
+  let start = key(start.0, start.1)
+  let end = key(end.0, end.1)
   map.markup
   |> dict.to_list
-  |> list.filter(fn(pair) {
-    compare(pair.0, start) != order.Lt && compare(pair.0, end) != order.Gt
-  })
-  |> list.sort(fn(a, b) { compare(a.0, b.0) })
+  |> list.filter(fn(pair) { pair.0 >= start && pair.0 <= end })
+  |> list.sort(fn(a, b) { int.compare(a.0, b.0) })
   |> list.map(fn(pair) { pair.1 })
 }
 
@@ -1279,7 +1293,7 @@ pub fn condition(
     })
     |> list.reverse
     |> before_open_brace(0)
-    |> list.map(fn(mark) { dict.get(map.markup, #(mark.line, mark.column)) })
+    |> list.map(fn(mark) { dict.get(map.markup, key(mark.line, mark.column)) })
     |> list.take_while(result.is_ok)
     |> result.values
   use last <- result.try(list.first(places))

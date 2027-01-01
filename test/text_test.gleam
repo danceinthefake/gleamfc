@@ -17,6 +17,7 @@ pub fn graphemes_are_the_same_as_in_the_standard_library_test() {
   use c <- list.each(parts)
   let whole = a <> b <> c
   assert text.graphemes(whole) == string.to_graphemes(whole)
+  assert text.length(whole) == string.length(whole)
 }
 
 /// All characters that the fast function can take without a search for groups.

@@ -184,6 +184,11 @@ pub fn graphemes(text: String) -> List(String) {
   graphemes_of(text, string.to_graphemes)
 }
 
+/// The number of characters. It is the same as `string.length`, but faster.
+pub fn length(text: String) -> Int {
+  list.length(graphemes(text))
+}
+
 @external(erlang, "gleamfc_text_ffi", "graphemes")
 @external(javascript, "../gleamfc_text_ffi.mjs", "graphemes")
 fn graphemes_of(text: String, slow: fn(String) -> List(String)) -> List(String)

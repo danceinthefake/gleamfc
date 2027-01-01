@@ -7,6 +7,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import gleamfc/codegen
+import gleamfc/compiler
 import gleamfc/language_server/outline
 import gleamfc/sfc
 import gleamfc/text
@@ -268,6 +269,44 @@ pub fn with_optional_arguments(module: String, source: Source) -> String {
     "{#view " <> view.name <> "(" <> string.join(args, ", ") <> ")}{/view}"
   }
   string.concat(views)
+}
+
+/// True if a component call in the markup omits an argument that has no default.
+/// `views` has the views of `source`.
+pub fn omits_argument(
+  source: String,
+  views: List(codegen.View),
+  source_of: fn(String) -> Result(Source, Nil),
+) -> Bool {
+  // This check is fast, and many files call no component.
+  use <- bool.guard(!has_call(source), False)
+  let script =
+    sfc.only_block(source, "script")
+    |> result.map(fn(block) { block.content })
+    |> result.unwrap("")
+  let optional = fn(components) {
+    compiler.optional_arguments(source, script, components)
+  }
+  let all =
+    optional(fn(module) {
+      source_of(module) |> result.map(with_optional_arguments(module, _))
+    })
+  let with_default =
+    optional(fn(module) {
+      case source_of(module) {
+        Ok(ComponentFile(text)) -> Ok(text)
+        _ -> Error(Nil)
+      }
+    })
+  let needed = {
+    use #(function, labels) <- list.map(all)
+    let has_default = list.key_find(with_default, function) |> result.unwrap([])
+    #(
+      function,
+      list.filter(labels, fn(label) { !list.contains(has_default, label) }),
+    )
+  }
+  codegen.omits_argument(views, needed)
 }
 
 /// The type and the default of a parameter.
