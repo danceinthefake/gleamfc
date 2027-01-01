@@ -833,6 +833,136 @@ pub fn an_action_can_add_text_before_a_space_test() {
   assert after_action("<p>{size(xs)}</p>", "{|size|", place) == Error(Nil)
 }
 
+/// Asks for the actions of `<p>{|a|}</p>`. Gleam answers with one action.
+fn action_titles(
+  state: language_server.State,
+  source: String,
+) -> #(language_server.State, List(String)) {
+  let #(start, end) = range(source, "{|a|}")
+  let range = "{\"start\":" <> start <> ",\"end\":" <> end <> "}"
+  let request =
+    json("{\"id\":8,\"method\":\"textDocument/codeAction\"}")
+    |> with_params([
+      #("textDocument", json("{\"uri\":\"" <> file <> "\"}")),
+      #("range", json(range)),
+      #("context", json("{\"diagnostics\":[],\"only\":[\"quickfix\"]}")),
+    ])
+  let #(state, _) = language_server.from_editor(state, request)
+  let assert Ok(output) = compiler.compile(source, "a", "a")
+  let result =
+    "[{\"title\":\"b\",\"edit\":{\"changes\":{\""
+    <> module
+    <> "\":["
+    <> edit_of(output.module, "(|a|)")
+    <> "]}}}]"
+  let #(state, actions) =
+    language_server.from_gleam(
+      state,
+      json("{\"id\":8,\"result\":" <> result <> "}"),
+    )
+  let assert [ToEditor(message)] = actions
+  let assert Ok(json_value.Array(items)) = json_value.get(message, ["result"])
+  #(state, list.filter_map(items, json_value.get_string(_, ["title"])))
+}
+
+pub fn an_action_for_an_earlier_text_is_not_offered_test() {
+  let source = "<p>{a}</p>"
+  let publish = fn(state, module, title) {
+    let items = case title {
+      "" -> "[]"
+      _ ->
+        "[{\"message\":\""
+        <> title
+        <> "\",\"range\":{\"start\":"
+        <> position(0, 0)
+        <> ",\"end\":"
+        <> position(0, 1)
+        <> "}}]"
+    }
+    language_server.from_gleam(
+      state,
+      json("{\"method\":\"textDocument/publishDiagnostics\"}")
+        |> with_params([
+          #("uri", json_value.String(module)),
+          #("diagnostics", json(items)),
+        ]),
+    ).0
+  }
+  let #(state, _) = open(source)
+  let #(state, titles) = action_titles(state, source)
+  assert titles == ["b"]
+  use #(place, title) <- list.each([
+    #("file:///p/src/ui/c.gleam", "Syntax error"),
+    #(module, "Imported module with errors"),
+  ])
+  // Gleam compiled this text before the error.
+  let state = publish(state, place, title)
+  let #(state, titles) = action_titles(state, source)
+  assert titles == ["b"]
+  // It did not compile this one.
+  let changed = "<b>1</b>" <> source
+  let #(state, _) = change(state, "didChange", file, changed)
+  let #(state, titles) = action_titles(state, changed)
+  assert titles == []
+  let state = publish(state, place, "")
+  assert action_titles(state, changed).1 == ["b"]
+}
+
+pub fn an_import_with_an_error_stops_a_rename_test() {
+  let #(state, _) = open("<p>{a}</p>")
+  let #(state, _) =
+    language_server.from_gleam(
+      state,
+      json("{\"method\":\"textDocument/publishDiagnostics\"}")
+        |> with_params([
+          #("uri", json_value.String(module)),
+          #(
+            "diagnostics",
+            json("[{\"message\":\"Imported module with errors\"}]"),
+          ),
+        ]),
+    )
+  let #(state, actions) = rename(state, "<p>{a}</p>", "{|a|}")
+  let assert [ToGleam(message)] = actions
+  let #(_, actions) = gleam_renames(state, message, "a", [])
+  assert string.starts_with(
+    error_of(actions),
+    "Gleam cannot read the new text of a.gleamfc.",
+  )
+}
+
+/// Before a change of a second file, a question shows that Gleam compiled the
+/// first one.
+pub fn a_change_of_a_second_file_asks_about_the_first_one_test() {
+  let other = "file:///p/src/ui/d.gleamfc"
+  let #(state, _) = open("<p>a</p>")
+  let #(state, _) = change(state, "didOpen", other, "<p>d</p>")
+  let questions = fn(actions) {
+    use action <- list.filter_map(actions)
+    case action {
+      ToGleam(message) ->
+        case json_value.get_string(message, ["method"]) {
+          Ok("textDocument/hover") -> Ok(message)
+          _ -> Error(Nil)
+        }
+      _ -> Error(Nil)
+    }
+  }
+  let #(state, actions) = change(state, "didChange", file, "<p>b</p>")
+  assert questions(actions) == []
+  let #(state, actions) = change(state, "didChange", file, "<p>c</p>")
+  assert questions(actions) == []
+  let #(state, actions) = change(state, "didChange", other, "<p>e</p>")
+  let assert [question] = questions(actions)
+  let assert Ok(id) = json_value.get(question, ["id"])
+  // The editor does not see the answer.
+  let answer = json_value.set(json("{\"result\":null}"), "id", id)
+  let #(state, actions) = language_server.from_gleam(state, answer)
+  assert actions == []
+  let #(_, actions) = change(state, "didChange", other, "<p>f</p>")
+  assert questions(actions) == []
+}
+
 pub fn a_new_import_goes_to_the_script_test() {
   let import_int = fn(_) { #("||import lustre", "import gleam/int\n") }
   let markup = "<p>{int.to_string(1)}</p>"

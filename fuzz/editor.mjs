@@ -60,6 +60,15 @@ function sorted(answer) {
   return JSON.stringify(list ? list.map((item) => JSON.stringify(item)).sort() : answer);
 }
 
+/** The text without spaces and commas, because Gleam formats the code that it moves. */
+const compact = (text) => text.replace(/[\s,]/g, "");
+
+const partOf = (text, { start, end }) => {
+  const lines = text.split("\n");
+  const offset = ({ line, character }) => lines.slice(0, line).join("\n").length + (line && 1) + character;
+  return text.slice(offset(start), offset(end));
+};
+
 export async function edit(name, steps) {
   const root = copy(name);
   const original = {};
@@ -112,6 +121,17 @@ export async function edit(name, steps) {
         for (const { range, newText } of edits) {
           const old = textOf(uri).split("\n")[range.start.line].slice(range.start.character, range.end.character);
           if (old !== word && old !== "" && !/ as |:/.test(newText)) fail(`rename replaces ${old}`, file, offset);
+        }
+      }
+    }
+    if (method === "codeAction") {
+      const moved = (result ?? []).filter(({ title }) => /^(Extract|Wrap in block)/.test(title));
+      for (const { title, edit } of moved) {
+        for (const [uri, edits] of Object.entries(edit?.changes ?? {})) {
+          const old = edits.map(({ range }) => compact(partOf(textOf(uri), range))).join("");
+          const added = compact(edits.map(({ newText }) => newText).join(""));
+          // blessing-perf: allow the texts of one action are short
+          if (!added.includes(old)) fail(`"${title}" replaces ${old}`, file, offset);
         }
       }
     }

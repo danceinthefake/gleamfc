@@ -11,7 +11,7 @@ The generator makes two texts at the same time: the `.gleamfc` file, and the HTM
 | `positions` | The place of each string in the component file and the place that the source map gives for it. |
 | `broken` | Files with random errors. The compiler must not crash, must stop in 2 seconds, and must give each error a position in the file. |
 | `errors` | Files with a known set of errors. The compiler must report each of them at the correct place, and no other error. |
-| `editor` | The language server, during random edits of a copy of one example. Each place in an answer must be in its file, and a rename must replace only the name. After the edits, the correct files must have no errors, and the answers must be the same as before. |
+| `editor` | The language server, during random edits of a copy of one example. Each place in an answer must be in its file, a rename must replace only the name, and an action that moves code must keep that code. After the edits, the correct files must have no errors, and the answers must be the same as before. |
 
 ## Run it
 

@@ -274,6 +274,50 @@ for (const target of ["javascript", "erlang"]) {
 
 const has_neovim = spawnSync("nvim", ["--version"]).status === 0;
 
+// With an error in the panel, Gleam does not read a new text of the counter.
+// An action for the earlier text damages the file, so there must be none.
+async function offersNoOldPlaces(t, client) {
+  const panel = "src/components/panel.gleamfc";
+  const text = readFileSync(join(root, panel), "utf8");
+  const broken = (code) => text.replace("import gleam/list\n", `import gleam/list\n${code}\n`);
+  const unread = /new text of (counter|panel)\.gleamfc/;
+  const errors = {
+    "a syntax error": [broken("fn probe( {"), /syntax error in panel\.gleamfc/],
+    "an import cycle": [broken("import components/counter"), /import cycle in/],
+    "a wrong type": [broken('fn probe() { 1 + "" }'), unread],
+    "an unknown module": [broken("import no/such"), unread],
+    "two functions with one name": [broken("fn probe() { 1 }\nfn probe() { 2 }"), unread],
+    "two types with one name": [broken("type One { One }\ntype One { Two }"), unread],
+    "an alias of itself": [broken("type One = Two\ntype Two = One"), unread],
+  };
+  const changed = source.replace("model.count + 1", "1 + model.count");
+  const cursor = "step(model, |0)";
+  const extracts = (content) => client.action(file, content, cursor, "Extract variable");
+  const hasError = (items) => items.some((item) => item.severity === 1);
+  const check = async ([wrong, reason]) => {
+    client.change(panel, wrong);
+    await Promise.any([panel, file].map((path) => client.waitFor(path, hasError)));
+    // Gleam knows this text from the time before the error.
+    assert.ok(await extracts(source));
+    client.change(file, changed);
+    assert.equal(await extracts(changed), undefined);
+    const at = ["rename", file, changed, "mod|el.count", { newName: "a" }];
+    const answer = await client.answerAt(...at);
+    assert.match(answer.error?.message ?? "", reason);
+    client.change(panel, text);
+    assert.ok(await extracts(changed));
+    client.change(file, source);
+    assert.ok(await extracts(source));
+  };
+  client.open(panel, text);
+  client.change(file, source);
+  assert.ok(await extracts(source));
+  for (const [name, error] of Object.entries(errors)) {
+    // blessing-perf: allow the cases change the same open files in this order
+    await t.test(`${name} in an import`, () => check(error));
+  }
+}
+
 // Runs a script in Neovim. The result is the JSON line that it prints.
 async function runNeovim(name) {
   const vim = join(import.meta.dirname, "../vim");
@@ -493,6 +537,7 @@ test("gleamfc knows the messages of this version of Gleam", async (t) => {
       const answer = await client.answerAt("rename", file, text, "mod|el.count", { newName: "a" });
       assert.match(answer.error?.message ?? "", /syntax error/);
     });
+    await offersNoOldPlaces(t, client);
   } finally {
     await client.stop();
   }

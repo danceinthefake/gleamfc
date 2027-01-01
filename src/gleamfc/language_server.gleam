@@ -28,6 +28,7 @@ import gleamfc/formatter
 import gleamfc/language_server/actions
 import gleamfc/language_server/case_to_if
 import gleamfc/language_server/classes
+import gleamfc/language_server/compiled.{type Compiled}
 import gleamfc/language_server/complete_text
 import gleamfc/language_server/components
 import gleamfc/language_server/corrections.{Checked, Messages}
@@ -92,9 +93,13 @@ pub opaque type State {
     /// only after the answer, so the state keeps the newest ones until then.
     /// Before the last question, its ID is `Null`.
     held: Dict(String, #(JsonValue, Option(JsonValue))),
-    /// The modules with a syntax error of Gleam. For these, `gleam lsp` answers
-    /// with the places of an earlier text.
+    /// The modules with a syntax error of Gleam in their correct text.
     syntax_errors: List(String),
+    /// The text of each module that `gleam lsp` compiled last. After some
+    /// errors, its answers have the places of an earlier text.
+    compiled: Compiled,
+    /// The component file that the editor changed last.
+    last_changed: String,
     /// Reads a file on disk.
     read: fn(String) -> Result(String, Nil),
     /// Gives the paths of all files in a directory.
@@ -209,6 +214,8 @@ pub fn new(
     waiting: [],
     held: dict.new(),
     syntax_errors: [],
+    compiled: compiled.new(),
+    last_changed: "",
     read:,
     files:,
     format:,
@@ -353,6 +360,23 @@ fn new_text(message: JsonValue) -> Result(String, Nil) {
 
 /// Handles one message from the editor.
 pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
+  edited(state, message) |> follow
+}
+
+/// Keeps which texts `gleam lsp` gets.
+fn follow(next: #(State, List(Action))) -> #(State, List(Action)) {
+  let #(state, actions) = next
+  let compiled = {
+    use compiled, action <- list.fold(actions, state.compiled)
+    case action {
+      ToGleam(message) -> compiled.sent(compiled, message)
+      _ -> compiled
+    }
+  }
+  #(State(..state, compiled:), actions)
+}
+
+fn edited(state: State, message: JsonValue) -> #(State, List(Action)) {
   let id = json_value.get(message, ["id"])
   let file =
     json_value.get_string(message, ["params", "textDocument", "uri"])
@@ -378,11 +402,13 @@ pub fn from_editor(state: State, message: JsonValue) -> #(State, List(Action)) {
     }
     Ok("textDocument/didChange"), _ -> {
       let #(state, stopped) = stop_requests(state)
+      let question = question_about_previous(state, file)
+      let state = State(..state, last_changed: file)
       let #(state, actions) = case new_text(message) {
         Ok(text) -> change(state, file, text)
         Error(Nil) -> #(state, [])
       }
-      #(state, list.append(stopped, actions))
+      #(state, list.flatten([stopped, question, actions]))
     }
     Ok("textDocument/didClose"), _ -> close(state, file)
     Ok("textDocument/formatting"), Ok(id) -> #(state, [
@@ -530,6 +556,20 @@ fn not_supported(id: JsonValue, method: String) -> JsonValue {
       #("message", String("gleamfc does not support " <> method <> ".")),
     ])
   Object([#("jsonrpc", String("2.0")), #("id", id), #("error", error)])
+}
+
+/// A question about the file that the editor changed before `file`. Its answer
+/// shows that `gleam lsp` compiled that text, before `file` can have an error
+/// that prevents this. Usually, `gleam lsp` did it after the last key, so the
+/// question needs almost no time.
+fn question_about_previous(state: State, file: String) -> List(Action) {
+  let previous = state.last_changed
+  let module = module_uri(previous)
+  let is_open = dict.has_key(state.documents, previous)
+  case is_open && previous != file && !is_compiled(state, module) {
+    True -> [ToGleam(last_question(String("gleamfc-read-" <> module), module))]
+    False -> []
+  }
 }
 
 /// Compiles the new text of a component file. If gleamfc finds an error,
@@ -1408,7 +1448,8 @@ fn ask_messages(
   use document <- result.try(dict.get(state.documents, file))
   use positions <- result.try(option.to_result(document.positions, Nil))
   let missing = missing_messages(document, positions)
-  use <- bool.guard(missing == [], Error(Nil))
+  let is_compiled = is_compiled(state, module_uri(file))
+  use <- bool.guard(missing == [] || !is_compiled, Error(Nil))
   use owner <- result.try(
     messages.owner(document.source, fn(module) {
       // A component file with its own `Msg` has local state.
@@ -2198,6 +2239,11 @@ fn stop_actions(state: State) -> #(State, List(Action)) {
 
 /// Handles one message from `gleam lsp`.
 pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
+  let compiled = compiled.received(state.compiled, message)
+  State(..state, compiled:) |> replied(message) |> follow
+}
+
+fn replied(state: State, message: JsonValue) -> #(State, List(Action)) {
   let id = json_value.get(message, ["id"])
   case json_value.get_string(message, ["method"]), id {
     Ok("textDocument/publishDiagnostics"), _ -> {
@@ -2212,6 +2258,7 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
       }
     }
     Error(Nil), Ok(String("gleamfc-held-" <> _) as id) -> release(state, id)
+    Error(Nil), Ok(String("gleamfc-read-" <> _)) -> #(state, [])
     Error(Nil), Ok(String("gleamfc-view-" <> _) as id) -> {
       use state <- with_correct_module(state)
       let key = json_value.to_string(id)
@@ -2220,9 +2267,13 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
           let selections = dict.delete(state.selections, key)
           let state = State(..state, selections:)
           let id = request_id(selected.message)
-          let action =
+          let module = module_uri(selected.file)
+          let action = {
+            let is_blocked = compiled.is_blocked(state.compiled, module)
+            use <- bool.guard(is_blocked, Error(Nil))
             json_value.get(message, ["result"])
             |> result.try(new_view_action(state, selected, _))
+          }
           with_prepared(
             state,
             json_value.to_string(id),
@@ -2244,18 +2295,8 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
       let rest = State(..state, searches: dict.delete(state.searches, key))
       case dict.get(state.searches, key) {
         Ok(search) ->
-          case search.is_rename(search), state.syntax_errors {
-            True, [module, ..] -> {
-              let reason =
-                "Correct the syntax error in "
-                <> {
-                  string.split(module, "/") |> list.last |> result.unwrap("")
-                }
-                <> case dict.has_key(state.documents, module <> "fc") {
-                  True -> "fc"
-                  False -> ""
-                }
-                <> " before you rename."
+          case search.is_rename(search), rename_obstacle(state) {
+            True, Ok(reason) -> {
               let request = search.request(search)
               #(rest, [ToEditor(search.refuse(request, reason))])
             }
@@ -2315,6 +2356,40 @@ pub fn from_gleam(state: State, message: JsonValue) -> #(State, List(Action)) {
     }
     // Requests and other notifications, for example the progress.
     _, _ -> #(state, [ToEditor(message)])
+  }
+}
+
+/// The reason why a rename is not safe. After some errors, `gleam lsp` does not
+/// compile the newest text, so it gives the places of an earlier one.
+fn rename_obstacle(state: State) -> Result(String, Nil) {
+  let name = fn(module) {
+    let extension = case dict.has_key(state.documents, module <> "fc") {
+      True -> "fc"
+      False -> ""
+    }
+    { string.split(module, "/") |> list.last |> result.unwrap("") } <> extension
+  }
+  case compiled.stopping_error(state.compiled) {
+    Ok(#(module, title)) ->
+      Ok(
+        "Correct the "
+        <> string.lowercase(title)
+        <> " in "
+        <> name(module)
+        <> " before you rename.",
+      )
+    Error(Nil) -> {
+      use file <- result.map(
+        list.find(dict.keys(state.documents), fn(file) {
+          let module = module_uri(file)
+          compiled.is_blocked(state.compiled, module)
+          && !is_compiled(state, module)
+        }),
+      )
+      "Gleam cannot read the new text of "
+      <> name(module_uri(file))
+      <> ". Correct the errors in this file and in its imports before you rename."
+    }
   }
 }
 
@@ -2442,11 +2517,17 @@ fn answered(
       completion(positions, at, result)
     "textDocument/signatureHelp", _ -> usual_names(result)
     "textDocument/codeAction", Ok(_) -> {
-      let has_error = list.contains(state.syntax_errors, module_uri(file))
       let own = own_actions(state, file, range)
-      use <- bool.guard(has_error, Array(own))
+      use <- bool.guard(!is_compiled(state, module_uri(file)), Array(own))
+      let module_of = fn(module) {
+        case is_compiled(state, module) {
+          True -> module_at(state, module)
+          // The places of the edits are for an earlier text.
+          False -> search.Broken(module <> "fc")
+        }
+      }
       let changed =
-        actions.changed(result, module_at(state, _), fn(file, source) {
+        actions.changed(result, module_of, fn(file, source) {
           compile(state, source, file) |> result.is_ok
         })
       case own, changed {
@@ -2585,6 +2666,15 @@ fn component_of(
         False -> Error(Nil)
       }
     }
+  }
+}
+
+/// True if the last answer of `gleam lsp` is for the newest text of a module.
+fn is_compiled(state: State, module: String) -> Bool {
+  case dict.get(state.documents, module <> "fc") {
+    Ok(document) -> compiled.is_current(state.compiled, module, document.module)
+    // `gleam lsp` reads a module that is not open from the disk.
+    Error(Nil) -> !compiled.is_blocked(state.compiled, module)
   }
 }
 
