@@ -50,6 +50,7 @@ import gleamfc/language_server/search.{type Search}
 import gleamfc/language_server/style
 import gleamfc/language_server/tokens
 import gleamfc/misspelled
+import gleamfc/sfc
 import gleamfc/sourcemap
 import gleamfc/text
 import simplifile
@@ -127,6 +128,9 @@ type Typed {
     file: String,
     source: String,
     is_complete: Bool,
+    /// True if `gleam lsp` takes the name before the cursor only as a module,
+    /// but it is a value too.
+    hides_value: Bool,
   )
 }
 
@@ -948,8 +952,11 @@ fn ask(
     || method == "textDocument/signatureHelp"
   case dict.get(state.documents, file) {
     Ok(Document(source:, positions:, ..)) if is_typed -> {
+      let hides_value =
+        method == "textDocument/completion"
+        && option.map(positions, hides_value(source, message, _)) == Some(True)
       let is_complete = positions != None
-      Typed(message:, id:, method:, file:, source:, is_complete:)
+      Typed(message:, id:, method:, file:, source:, is_complete:, hides_value:)
       |> ask_typed(state, _)
     }
     _ -> ask_correct(state, message, id, method, file)
@@ -1018,7 +1025,8 @@ fn ask_typed(state: State, typed: Typed) -> #(State, List(Action)) {
     list.partition(state.waiting, fn(other) { other.method == typed.method })
   let old = list.map(old, fn(other) { ToEditor(answer(other.id, Null)) })
   let state = State(..state, waiting:)
-  let needs_trial = !typed.is_complete || omits_argument(state, typed)
+  let needs_trial =
+    !typed.is_complete || typed.hides_value || omits_argument(state, typed)
   let #(state, actions) = case needs_trial, state.trial {
     True, Some(_) -> #(
       State(..state, waiting: list.append(waiting, [typed])),
@@ -1030,6 +1038,33 @@ fn ask_typed(state: State, typed: Typed) -> #(State, List(Action)) {
     False, _ -> ask_complete(state, typed)
   }
   #(state, list.append(old, actions))
+}
+
+/// True if the name before the cursor is a module and a value, for example
+/// `issue` in `{issue.status_name(status)}`. If the module has the name after
+/// the dot, `gleam lsp` does not list the fields of the value.
+fn hides_value(
+  source: String,
+  message: JsonValue,
+  positions: Positions,
+) -> Bool {
+  let name = {
+    use at <- result.try(json_value.get(message, ["params", "position"]))
+    use at <- result.try(positions.from_json(at))
+    let source = string.replace(source, "\r\n", "\n")
+    place.name_before_dot(positions.split_at(source, at).0)
+  }
+  case name {
+    Ok(name) ->
+      codegen.has_value(positions.views(positions), name)
+      && {
+        sfc.only_block(source, "script")
+        |> result.map(fn(block) { codegen.imports(block.content) })
+        |> result.unwrap([])
+        |> list.any(fn(module) { module.1 == name })
+      }
+    Error(Nil) -> False
+  }
 }
 
 /// True if a component call in a complete text does not have all its arguments.
@@ -1070,10 +1105,18 @@ fn ask_unfinished(
   let source = string.replace(typed.source, "\r\n", "\n")
   use at <- result.try(json_value.get(message, ["params", "position"]))
   use at <- result.try(positions.from_json(at))
-  let name = place.rest_of_code_name(positions.split_at(source, at).1)
-  use source <- result.try(case is_complete {
-    True -> Ok(source)
-    False -> complete_text.at(source, at)
+  let #(before, after) = positions.split_at(source, at)
+  let name = place.rest_of_code_name(after)
+  use source <- result.try(case typed.hides_value, is_complete {
+    // With one more sign, the name is usually not in the module. Then
+    // `gleam lsp` looks at the value too.
+    True, _ ->
+      complete_text.at(
+        before <> name <> "_" <> text.drop_start(after, string.length(name)),
+        at,
+      )
+    False, True -> Ok(source)
+    False, False -> complete_text.at(source, at)
   })
   use output <- result.try(
     compile_with(source, file, fn(module) {

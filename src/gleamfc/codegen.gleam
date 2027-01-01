@@ -360,17 +360,27 @@ pub fn shadowed(views: List(View)) -> List(String) {
         }
       })
     use <- bool.guard(calls == [], [])
-    let values =
-      list.flat_map(nodes, bound_code)
-      |> list.append(
-        parse_parameters(view.args)
-        |> list.map(fn(parameter) { parameter.names }),
-      )
-      |> list.flat_map(names_in)
-    list.filter(calls, list.contains(values, _))
+    list.filter(calls, list.contains(values(view, nodes), _))
   })
   |> list.unique
   |> list.filter(list.contains(names, _))
+}
+
+/// The names that a view gives to values: its arguments and the names in its
+/// markup.
+fn values(view: View, nodes: List(Node)) -> List(String) {
+  list.flat_map(nodes, bound_code)
+  |> list.append(
+    parse_parameters(view.args)
+    |> list.map(fn(parameter) { parameter.names }),
+  )
+  |> list.flat_map(names_in)
+}
+
+/// True if a view has a value with this name.
+pub fn has_value(views: List(View), name: String) -> Bool {
+  use view <- list.any(views)
+  list.contains(values(view, all_nodes(view.nodes)), name)
 }
 
 fn all_nodes(nodes: List(Node)) -> List(Node) {

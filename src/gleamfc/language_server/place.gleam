@@ -548,6 +548,22 @@ pub fn rest_of_code_name(after: String) -> String {
   }).0
 }
 
+/// The name before the dot if the cursor is in the name after it, for example
+/// `issue` in `issue.st`.
+pub fn name_before_dot(before: String) -> Result(String, Nil) {
+  let line = string.split(before, "\n") |> list.last |> result.unwrap("")
+  let chars = list.reverse(text.graphemes(line))
+  let is_name = fn(char) { text.is_name_char(string.lowercase(char)) }
+  case list.drop_while(chars, is_name) {
+    [".", ..rest] ->
+      case list.split_while(rest, is_name) {
+        #([], _) | #(_, [".", ..]) -> Error(Nil)
+        #(name, _) -> Ok(string.concat(list.reverse(name)))
+      }
+    _ -> Error(Nil)
+  }
+}
+
 /// The names of the attributes from the cursor to the end of the tag.
 pub fn names_after(text: String) -> List(String) {
   names_loop(cursor.new(text, 1, 1), [])

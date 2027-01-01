@@ -1243,6 +1243,32 @@ pub fn a_completion_in_text_that_is_not_complete_test() {
   let assert #(_, [ToEditor(_)]) = language_server.from_gleam(state, answer)
 }
 
+pub fn a_name_of_a_module_and_of_a_value_gets_both_lists_test() {
+  use #(imported, markup, is_trial) <- list.each([
+    #("ui/b", "{#each c as b}{b.|view(1)}{/each}", True),
+    #("ui/b", "{#each c as b}{b.vi|ew(1)}{/each}", True),
+    // Only a module, or only a value.
+    #("ui/b", "{#each c as d}{b.|view(1)}{/each}", False),
+    #("ui/e", "{#each c as b}{b.|view(1)}{/each}", False),
+    // The dot belongs to a different name.
+    #("ui/b", "{#each c as b}{d.b.|view(1)}{/each}", False),
+    #("ui/b", "{#each c as b}{b|.view(1)}{/each}", False),
+  ])
+  let #(state, _) = open("<p>f</p>")
+  let text = "<script>import " <> imported <> "</script>" <> markup
+  let #(_, actions) = typed(state, "completion", text)
+  case actions {
+    [trial, ToGleam(_)] if is_trial -> {
+      // The module does not have this name.
+      assert string.contains(sent_text(trial), "b.view_")
+    }
+    _ -> {
+      let assert #(_, _, [ToGleam(_)]) = #(imported, markup, actions)
+      Nil
+    }
+  }
+}
+
 pub fn only_the_newest_question_waits_for_a_trial_test() {
   let #(state, actions) = open("<p>{a.b}</p>")
   let correct = module_text(actions)

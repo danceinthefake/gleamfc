@@ -324,6 +324,12 @@ async function completesUnfinishedText(client, edit) {
     assert.deepEqual(names, ["count", "draft", "history", "note"], typed);
   }
   await answersTheNewestQuestion(client, file, edit);
+  // `int` is a module and a value, and the module has the name after the dot.
+  const both = edit("{#each [model] as int}{int.to_string(1)}{/each}");
+  client.change(file, both);
+  const names = await client.at("completion", file, both, "{int.|to_string(1)");
+  const labels = (names.items ?? names).map((item) => item.label);
+  assert.ok(labels.includes("draft") && labels.includes("int.to_string"), labels.join(" "));
   const call = edit("Now: {int.to_string(CUT").replace(/CUT[^]*/, "");
   client.change(file, call);
   const help = await client.at("signatureHelp", file, call, "Now: {int.to_string(|");
